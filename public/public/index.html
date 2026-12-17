@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10243d">
+  <meta name="description" content="GESTORA - Votre entreprise, votre gestion.">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <title>GESTORA — Gestion commerciale</title>
+</head>
+<body>
+  <div id="toast" class="toast" role="status"></div>
+  <main id="authView" class="auth-shell">
+    <section class="brand-panel">
+      <div class="brand-mark">G</div>
+      <p class="eyebrow">GESTION COMMERCIALE</p>
+      <h1>GESTORA</h1>
+      <p class="tagline">Votre entreprise, votre gestion.</p>
+      <div class="brand-points"><span>✓ Ventes & facturation</span><span>✓ Stocks & produits</span><span>✓ Gestion multi-entreprises</span></div>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="mobile-brand"><b>GESTORA</b><span>Votre entreprise, votre gestion.</span></div>
+        <div class="auth-tabs"><button class="tab active" data-tab="login">Connexion</button><button class="tab" data-tab="register">Créer un compte</button></div>
+        <form id="loginForm" class="auth-form">
+          <h2>Content de vous revoir</h2><p class="muted">Connectez-vous à votre espace de gestion.</p>
+          <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required autocomplete="email"></label>
+          <label>Mot de passe<input name="password" type="password" placeholder="Votre mot de passe" required autocomplete="current-password"></label>
+          <button class="primary full" type="submit">Se connecter <span>→</span></button>
+        </form>
+        <form id="registerForm" class="auth-form hidden">
+          <h2>Créer votre espace</h2><p class="muted">Votre entreprise disposera de son propre espace privé.</p>
+          <label>Nom de l'entreprise<input name="company" placeholder="Ex. Boutique Diallo" required></label>
+          <label>Nom complet du responsable<input name="name" placeholder="Votre nom complet" required></label>
+          <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required></label>
+          <label>Téléphone <span class="optional"> (facultatif)</span><input name="phone" type="tel" placeholder="+224 ..."></label>
+          <label>Adresse <span class="optional">(facultatif)</span><input name="address" placeholder="Ville, quartier"></label>
+          <label>Mot de passe <span class="optional">(8 caractères minimum)</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+          <button class="primary full" type="submit">Créer mon compte <span>→</span></button>
+        </form>
+        <p class="legal">En continuant, vous utilisez un espace de gestion réservé à votre entreprise.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-brand"><div class="small-mark">G</div><div><b>GESTORA</b><small>Gestion commerciale</small></div></div>
+      <div class="company-chip"><span class="company-dot"></span><span id="companyLabel">Mon entreprise</span></div>
+      <nav>
+        <button class="nav-item active" data-page="dashboard"><span>▦</span> Tableau de bord</button>
+        <button class="nav-item" data-page="products"><span>▤</span> Produits & stocks</button>
+        <button class="nav-item" data-page="invoices"><span>▧</span> Facturation</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="avatar">U</div><div><b id="userName">Utilisateur</b><small id="userRole">Administrateur</small></div></div><button id="logoutBtn" class="logout">↪ Déconnexion</button></div>
+    </aside>
+    <section class="workspace">
+      <header class="topbar"><button id="menuBtn" class="menu-btn" aria-label="Ouvrir le menu">☰</button><div><span class="top-kicker">ESPACE DE TRAVAIL</span><h2 id="pageTitle">Tableau de bord</h2></div><div class="top-right"><span class="status-dot"></span><span>Compte sécurisé</span></div></header>
+      <main class="content">
+        <section id="dashboardPage" class="page">
+          <div class="welcome"><div><p class="eyebrow blue">VUE D'ENSEMBLE</p><h1>Bonjour, <span id="welcomeName">!</span></h1><p class="muted">Voici la situation de votre entreprise aujourd'hui.</p></div><div class="date-pill" id="today"></div></div>
+          <div class="stats-grid">
+            <article class="stat-card"><div class="stat-top"><span>Chiffre d'affaires du jour</span><i>↗</i></div><strong id="salesToday">0 GNF</strong><small>Ventes enregistrées aujourd'hui</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Produits enregistrés</span><i>▤</i></div><strong id="productCount">0</strong><small>Références dans votre catalogue</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Unités en stock</span><i>▦</i></div><strong id="stockUnits">0</strong><small>Total des quantités disponibles</small></article>
+            <article class="stat-card"><div class="stat-top"><span>Alertes de stock</span><i class="warning">!</i></div><strong id="lowStock">0</strong><small>Produits avec 5 unités ou moins</small></article>
+          </div>
+          <div class="section-heading"><div><h3>Accès rapide</h3><p class="muted">Les opérations les plus courantes.</p></div></div>
+          <div class="quick-grid"><button class="quick-card" data-goto="products"><span class="quick-icon">＋</span><b>Ajouter un produit</b><small>Enrichir votre catalogue</small></button><button class="quick-card" data-goto="invoices"><span class="quick-icon">▧</span><b>Créer une facture</b><small>Enregistrer une vente</small></button></div>
+          <div class="note-card"><div class="note-icon">✦</div><div><b>Bienvenue sur GESTORA</b><p>Votre espace est prêt. Commencez par enregistrer vos produits, puis créez vos premières factures.</p></div></div>
+        </section>
+
+        <section id="productsPage" class="page hidden">
+          <div class="section-heading"><div><p class="eyebrow blue">CATALOGUE</p><h1>Produits & stocks</h1><p class="muted">Gérez les articles et leurs quantités disponibles.</p></div><button class="primary" id="showProductForm">＋ Nouveau produit</button></div>
+          <form id="productForm" class="form-card hidden">
+            <h3 id="productFormTitle">Ajouter un produit</h3><input type="hidden" name="id">
+            <div class="form-grid"><label>Nom du produit<input name="name" required placeholder="Ex. Riz 50 kg"></label><label>Référence / code<input name="sku" placeholder="Facultatif"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" required></label><label>Prix de vente conseillé (GNF)<input name="suggestedPrice" type="number" min="0" step="1" required></label><label>Stock initial<input name="stock" type="number" min="0" step="0.01" required></label></div>
+            <div class="form-actions"><button type="button" class="secondary" id="cancelProduct">Annuler</button><button class="primary" type="submit">Enregistrer</button></div>
+          </form>
+          <div class="table-card"><div class="table-toolbar"><h3>Votre catalogue</h3><input id="productSearch" class="search" placeholder="Rechercher un produit…"></div><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Référence</th><th>Prix d'achat</th><th>Prix conseillé</th><th>Stock</th><th>Actions</th></tr></thead><tbody id="productsBody"></tbody></table></div><div id="emptyProducts" class="empty-state">Aucun produit pour le moment. Ajoutez votre premier article.</div></div>
+        </section>
+
+        <section id="invoicesPage" class="page hidden">
+          <div class="section-heading"><div><p class="eyebrow blue">VENTES</p><h1>Facturation</h1><p class="muted">Créez une facture contenant plusieurs produits.</p></div><button class="primary" id="showInvoiceForm">＋ Nouvelle facture</button></div>
+          <form id="invoiceForm" class="form-card hidden">
+            <h3>Nouvelle facture</h3>
+            <div class="form-grid"><label>Nom du client<input name="customerName" placeholder="Client comptoir"></label><label>Mode de paiement<select name="paymentMethod"><option>Espèces</option><option>Orange Money</option><option>MTN MoMo</option><option>Virement</option><option>Autre</option></select></label></div>
+            <div class="line-head"><h4>Articles de la facture</h4><button type="button" class="secondary small" id="addInvoiceLine">＋ Ajouter une ligne</button></div>
+            <div id="invoiceLines"></div>
+            <div class="invoice-summary"><label>Remise (GNF)<input name="discount" type="number" min="0" value="0"></label><label>Montant reçu (GNF)<input name="paid" type="number" min="0" value="0"></label><div class="total-box"><small>Total à payer</small><strong id="invoiceTotal">0 GNF</strong></div></div>
+            <div class="form-actions"><button type="button" class="secondary" id="cancelInvoice">Annuler</button><button class="primary" type="submit">Valider la facture</button></div>
+          </form>
+          <div class="table-card"><div class="table-toolbar"><h3>Factures récentes</h3><button class="secondary small" id="refreshInvoices">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>N° facture</th><th>Client</th><th>Date</th><th>Total</th><th>Payé</th><th>Reste</th></tr></thead><tbody id="invoicesBody"></tbody></table></div><div id="emptyInvoices" class="empty-state">Aucune facture enregistrée.</div></div>
+        </section>
+      </main>
+      <footer>© <span id="year"></span> GESTORA · Votre entreprise, votre gestion.</footer>
+    </section>
+  </div>
+  <script src="/app.js"></script>
+</body>
+                                                                     </html>
