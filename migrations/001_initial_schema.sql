@@ -1,4 +1,4 @@
--- Schéma initial idempotent repris de la version actuellement déployée.
+ -- Schéma initial idempotent repris de la version actuellement déployée.
 CREATE TABLE IF NOT EXISTS companies (
       id SERIAL PRIMARY KEY,
       name TEXT NOT NULL,
