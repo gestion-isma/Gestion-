@@ -1,0 +1,10 @@
+{
+  "name": "ISMAGLOBAL - Gestion commerciale",
+  "short_name": "ISMAGLOBAL",
+  "description": "Votre entreprise, votre gestion.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#10243d",
+  "icons": []
+}
