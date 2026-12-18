@@ -138,3 +138,23 @@ Dans Render > Environment, la variable `ISMAGLOBAL_ORANGE_MONEY_NUMBER` est facu
 **Limite volontaire de cette version :** aucun paiement n'est vérifié automatiquement par Orange Money, aucun SMS/e-mail n'est envoyé et aucune API de paiement n'est appelée. La validation est manuelle et doit intervenir uniquement après vérification réelle de la réception des fonds. Le code affiché dans l'administration doit être transmis au client par téléphone ou par un canal privé.
 
 La migration `006_manual_orange_money_subscriptions.sql` est exécutée automatiquement au démarrage par le mécanisme de migrations déjà présent. Sauvegardez la base PostgreSQL avant le déploiement.
+
+## Version 2.0.0 — ventes rapides et portail central séparé
+
+Cette version ajoute :
+- un module **Ventes rapides** (encaissement immédiat sans facture A4), avec contrôle du stock et mouvement de stock atomiques ;
+- un **historique global** qui rassemble les ventes rapides et les factures ; les rapports, le tableau de bord et le solde de caisse incluent les ventes rapides ;
+- un portail central indépendant à `/admin`, avec tableau de bord des entreprises et validation/refus des paiements ;
+- le dépôt d'une preuve Orange Money (image ou PDF, 6 Mo maximum), conservée en base et accessible uniquement à l'administration centrale ;
+- l'activation automatique de l'abonnement mensuel dès que l'administrateur confirme avoir reçu réellement le dépôt ; aucun code d'activation n'est demandé au client ;
+- séparation des API : un administrateur central ne peut pas utiliser les API métier d'une boutique et un compte boutique ne peut pas appeler les API centrales.
+
+### Déploiement sur Render
+1. Remplacez les fichiers du dépôt GitHub par le contenu de cette version.
+2. Conservez vos variables existantes `DATABASE_URL` et `SESSION_SECRET`.
+3. Vérifiez les variables `ISMAGLOBAL_ADMIN_EMAIL` et `ISMAGLOBAL_ADMIN_PASSWORD` (mot de passe d'au moins 12 caractères). Elles créent ou reconnaissent le compte central au démarrage.
+4. Facultatif : définissez `ISMAGLOBAL_ORANGE_MONEY_NUMBER` ; sinon le numéro configuré par défaut est `610497763`.
+5. Au redémarrage, le serveur applique automatiquement la migration `007_quick_sales_and_payment_proofs.sql`. Ne supprimez pas les migrations déjà présentes.
+6. L'espace des entreprises reste à `/` et le portail central est à `/admin`.
+
+**Important :** la preuve de paiement n'est pas une confirmation bancaire. L'administrateur doit vérifier lui-même la réception réelle des fonds dans son portefeuille Orange Money avant de cliquer sur « Valider ».

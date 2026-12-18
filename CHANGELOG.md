@@ -50,3 +50,11 @@ Limite : les formulaires métier détaillés et certains messages restent en fra
 - Génération de codes d'activation à usage unique, stockés sous forme hachée et expirant après 7 jours.
 - Blocage des modules métier après expiration de l'essai ou de l'abonnement, tout en conservant l'accès à la page d'abonnement.
 - Paiements en ligne/API non activés dans cette version.
+
+## 2.0.0 — Ventes rapides et portail central autonome
+- Ajout du module de ventes rapides sans facture A4, avec stock et caisse synchronisés.
+- Historique commun réunissant ventes rapides et factures ; intégration au tableau de bord et aux rapports.
+- Portail central indépendant sur `/admin`, authentification séparée par rôle et API réservées.
+- Preuve Orange Money obligatoire (image/PDF) stockée en privé et accessible uniquement au portail central.
+- Validation du paiement avec activation automatique de l'abonnement mensuel ; refus avec motif.
+- Migration PostgreSQL `007_quick_sales_and_payment_proofs.sql` appliquée automatiquement au démarrage.
