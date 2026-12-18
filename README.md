@@ -116,3 +116,25 @@ La migration `005_company_settings_suite.sql` ajoute les établissements, moyens
 ## Version 1.8.1 — Menu des paramètres et langues
 
 Les paramètres sont désormais organisés dans un menu vertical de rubriques, au lieu d’une rangée d’onglets. La rubrique « Langue et région » permet de choisir français, anglais, espagnol, portugais ou arabe, ainsi que le fuseau horaire. La préférence est enregistrée pour l’entreprise. Les principaux éléments de navigation, les titres de pages et les rubriques de paramètres sont traduits ; certains formulaires métier et messages restent encore en français.
+
+
+## Abonnements et encaissement manuel (Guinée)
+
+La version 1.9.0 utilise le parcours manuel suivant :
+
+1. Chaque nouvelle entreprise bénéficie d'un essai gratuit de 21 jours.
+2. Les deux formules mensuelles sont Starter (80 000 GNF) et Pro (110 000 GNF).
+3. Le client effectue lui-même un dépôt Orange Money au numéro configuré, puis déclare son numéro expéditeur et, si disponible, la référence de transaction dans « Mon abonnement ».
+4. La demande apparaît dans l'administration centrale. L'administrateur doit vérifier le crédit directement dans son compte Orange Money avant de cliquer sur « Valider ».
+5. Le serveur génère alors un code aléatoire à usage unique, n'en conserve que l'empreinte SHA-256 et l'affiche une seule fois à l'administrateur. Celui-ci communique le code au responsable de l'entreprise.
+6. Le responsable saisit le code dans « Mon abonnement ». L'abonnement est alors activé pour un mois.
+
+Le code expire après 7 jours et ne peut être utilisé qu'une seule fois, uniquement par l'entreprise concernée. L'accès aux fonctions métier est bloqué après l'expiration de l'essai ou de la période payée, mais la page d'abonnement reste accessible pour effectuer le renouvellement.
+
+### Configuration du numéro Orange Money
+
+Dans Render > Environment, la variable `ISMAGLOBAL_ORANGE_MONEY_NUMBER` est facultative. Si elle n'est pas définie, l'application affiche `610497763`. Pour changer le numéro plus tard, définissez la variable avec le numéro marchand/encaisseur autorisé, puis redéployez.
+
+**Limite volontaire de cette version :** aucun paiement n'est vérifié automatiquement par Orange Money, aucun SMS/e-mail n'est envoyé et aucune API de paiement n'est appelée. La validation est manuelle et doit intervenir uniquement après vérification réelle de la réception des fonds. Le code affiché dans l'administration doit être transmis au client par téléphone ou par un canal privé.
+
+La migration `006_manual_orange_money_subscriptions.sql` est exécutée automatiquement au démarrage par le mécanisme de migrations déjà présent. Sauvegardez la base PostgreSQL avant le déploiement.

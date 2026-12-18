@@ -41,3 +41,12 @@ Les établissements sont actuellement gérés comme unités organisationnelles a
 - Cache PWA renouvelé pour forcer le chargement des nouveaux fichiers.
 
 Limite : les formulaires métier détaillés et certains messages restent en français ; la traduction complète de chaque écran est une étape ultérieure.
+
+
+## v1.9.0 — Abonnements Guinée et validation manuelle
+- Essai gratuit de 21 jours.
+- Deux formules mensuelles : Starter 80 000 GNF et Pro 110 000 GNF.
+- Déclaration de dépôt Orange Money et validation manuelle depuis l'administration centrale.
+- Génération de codes d'activation à usage unique, stockés sous forme hachée et expirant après 7 jours.
+- Blocage des modules métier après expiration de l'essai ou de l'abonnement, tout en conservant l'accès à la page d'abonnement.
+- Paiements en ligne/API non activés dans cette version.
