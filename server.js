@@ -355,6 +355,8 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
   if (!requestKey || requestKey.length > 100) return res.status(400).json({ error: "Clé de requête invalide. Veuillez réessayer." });
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: "Ajoutez au moins un produit à la facture." });
   const cid = companyId(req);
+  const invoicePrefs=await pool.query("SELECT require_customer_on_invoice FROM company_settings WHERE company_id=$1",[cid]);
+  if(invoicePrefs.rows[0]?.require_customer_on_invoice&&!String(customerName||"").trim())return res.status(400).json({error:"Le paramétrage exige un nom de client sur chaque facture."});
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -457,6 +459,9 @@ app.post('/api/trash/:type/:id/restore', requirePermission('audit.view'), async(
 app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,res)=>{
   const table=trashTables[req.params.type]; if(!table)return res.status(400).json({error:'Type de document invalide.'});
   try {
+    if(req.session.user.role!=='Administrateur')return res.status(403).json({error:'La suppression définitive est réservée à l’administrateur de l’entreprise.'});
+    const actor=await pool.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
+    if(!actor.rowCount||!(await bcrypt.compare(String(req.body?.currentPassword||''),actor.rows[0].password_hash)))return res.status(403).json({error:'Mot de passe actuel incorrect.'});
     if(table==='invoices'){
       const inv=await pool.query('SELECT id FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!inv.rowCount)return res.status(404).json({error:'Facture introuvable dans la corbeille.'});
@@ -471,6 +476,7 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
       const links=await pool.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[Number(req.params.id),companyId(req)]);
       if(links.rows[0].linked)return res.status(409).json({error:'Suppression définitive bloquée : ce fournisseur possède un historique d’achats ou de paiements.'});
     }
+    await audit(req,'trash.permanent_delete',{type:req.params.type,id:Number(req.params.id)});
     const r=await pool.query(`DELETE FROM ${table} WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL RETURNING id`,[Number(req.params.id),companyId(req)]);
     if(!r.rowCount)return res.status(404).json({error:'Élément introuvable dans la corbeille.'});res.json({ok:true});
   }catch(e){if(e.code==='23503')return res.status(409).json({error:'Suppression définitive impossible : cet élément est lié à des opérations conservées.'});console.error(e);res.status(500).json({error:'Suppression définitive impossible.'})}
@@ -508,9 +514,15 @@ async function audit(req, action, details = {}) {
 
 // Abonnement ISMAGLOBAL : essai de 21 jours et paiement manuel Orange Money.
 const SUBSCRIPTION_PLANS = {
-  starter: { name: 'Starter', monthly: 80000 },
-  pro: { name: 'Pro', monthly: 110000 }
+  starter: { name: 'Starter', cycles: { monthly: 80000 } },
+  pro: { name: 'Pro', cycles: { monthly: 110000, semiannual: 460000, yearly: 600000 } }
 };
+const SUBSCRIPTION_CYCLES = {
+  monthly: { label: '1 mois', interval: '1 month' },
+  semiannual: { label: '6 mois', interval: '6 months' },
+  yearly: { label: '12 mois', interval: '12 months' }
+};
+const subscriptionPrice = (planCode, cycle) => SUBSCRIPTION_PLANS[planCode]?.cycles?.[cycle] ?? null;
 const ORANGE_MONEY_NUMBER = process.env.ISMAGLOBAL_ORANGE_MONEY_NUMBER || '610497763';
 app.get('/api/subscription', requireAuth, async (req,res) => {
   try {
@@ -522,7 +534,7 @@ app.get('/api/subscription', requireAuth, async (req,res) => {
     const trialDays = c.trial_ends_at ? Math.max(0, Math.ceil((new Date(c.trial_ends_at).getTime()-now)/86400000)) : 0;
     res.json({...c, trial_days_remaining:trialDays, trial_expired:c.subscription_status==='trialing' && trialDays===0,
       orange_money_number: ORANGE_MONEY_NUMBER,
-      plans:[{code:'starter',name:'Starter',monthly:80000},{code:'pro',name:'Pro',monthly:110000}]});
+      plans:Object.entries(SUBSCRIPTION_PLANS).map(([code,plan])=>({code,name:plan.name,cycles:Object.entries(plan.cycles).map(([cycle,price])=>({code:cycle,label:SUBSCRIPTION_CYCLES[cycle].label,price}))}))});
   } catch(e) { console.error('Abonnement :',e); res.status(500).json({error:'Impossible de charger votre abonnement.'}); }
 });
 app.get('/api/subscription/payments', requireAuth, async (req,res) => {
@@ -531,11 +543,13 @@ app.get('/api/subscription/payments', requireAuth, async (req,res) => {
   res.json(r.rows);
 });
 app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin, async (req,res) => {
-  const { planCode, senderPhone, transactionReference, note, proofData } = req.body || {};
-  const plan = SUBSCRIPTION_PLANS[String(planCode || '').toLowerCase()];
+  const { planCode, billingCycle, senderPhone, transactionReference, note, proofData } = req.body || {};
+  const code = String(planCode || '').toLowerCase();
+  const cycle = String(billingCycle || 'monthly').toLowerCase();
+  const price = subscriptionPrice(code, cycle);
   const phone = String(senderPhone || '').trim();
   const reference = String(transactionReference || '').trim();
-  if (!plan) return res.status(400).json({error:'Choisissez une formule valide.'});
+  if (price === null) return res.status(400).json({error:'Cette durée n’est pas disponible pour la formule choisie.'});
   if (!/^\+?[0-9 ]{8,18}$/.test(phone)) return res.status(400).json({error:'Saisissez le numéro Orange Money utilisé pour le dépôt.'});
   if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
   if (!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(String(proofData||'')) || String(proofData).length>8*1024*1024) return res.status(400).json({error:'Joignez une preuve au format image ou PDF (taille maximale 6 Mo).'});
@@ -543,9 +557,9 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
   if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
   try {
     const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,sender_phone,payment_note,proof_data,status)
-      VALUES($1,$2,$3,'monthly','Orange Money','manual',$4,$5,$6,$7,'pending') RETURNING id,plan_code,amount_gnf,status,created_at`,
-      [companyId(req),String(planCode).toLowerCase(),plan.monthly,reference || null,phone,String(note || '').trim(),String(proofData)]);
-    await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode,amount:plan.monthly}).catch(()=>{});
+      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
+      [companyId(req),code,price,cycle,reference || null,phone,String(note || '').trim(),String(proofData)]);
+    await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode:code,billingCycle:cycle,amount:price}).catch(()=>{});
     res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
   } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
 });
@@ -561,12 +575,12 @@ app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, asyn
       WHERE ac.code_hash=$1 AND ac.company_id=$2 AND ac.redeemed_at IS NULL AND ac.expires_at>NOW() AND p.status='paid' FOR UPDATE OF ac`,[codeHash,companyId(req)]);
     if(!found.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Code incorrect, expiré, déjà utilisé ou associé à une autre entreprise.'});}
     const item=found.rows[0];
-    const plan=SUBSCRIPTION_PLANS[item.plan_code];
-    if(!plan || Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond plus à une formule valide.'});}
+    const legacyPrice=subscriptionPrice(item.plan_code,'monthly');
+    if(legacyPrice===null || Number(item.amount_gnf)!==legacyPrice){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond plus à une formule mensuelle valide.'});}
     await client.query(`UPDATE subscription_activation_codes SET redeemed_at=NOW() WHERE id=$1`,[item.id]);
     const updated=await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,
       subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active'
-      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,[item.plan_code,plan.monthly,companyId(req)]);
+      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,[item.plan_code,legacyPrice,companyId(req)]);
     await client.query('COMMIT');
     await audit(req,'subscription.code_redeemed',{paymentId:item.payment_id,planCode:item.plan_code}).catch(()=>{});
     res.json({ok:true,subscription:updated.rows[0],message:'Code accepté. Votre abonnement est maintenant actif pour un mois.'});
@@ -611,11 +625,12 @@ app.post('/api/platform/payments/:id/approve', requirePlatformAdmin, async(req,r
  const client=await pool.connect(); try{await client.query('BEGIN');
  const p=await client.query(`SELECT p.*,c.name company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id WHERE p.id=$1 FOR UPDATE OF p`,[Number(req.params.id)]);
  if(!p.rowCount||p.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'Cette demande n’est plus en attente.'});}
- const item=p.rows[0],plan=SUBSCRIPTION_PLANS[item.plan_code]; if(!plan||Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Montant ou formule invalide.'});}
+ const item=p.rows[0],cycle=String(item.billing_cycle||'monthly'),price=subscriptionPrice(item.plan_code,cycle),cycleConfig=SUBSCRIPTION_CYCLES[cycle];
+ if(price===null || !cycleConfig || Number(item.amount_gnf)!==price){await client.query('ROLLBACK');return res.status(400).json({error:'Montant, formule ou durée invalide.'});}
  await client.query(`UPDATE platform_payments SET status='paid',paid_at=NOW(),rejection_reason=NULL WHERE id=$1`,[item.id]);
- await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active' WHERE id=$3`,[item.plan_code,plan.monthly,item.company_id]);
+ await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle=$2,subscription_price_gnf=$3,subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+$4::interval,status='active' WHERE id=$5`,[item.plan_code,cycle,price,cycleConfig.interval,item.company_id]);
  await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.payment.approved',$3)`,[req.session.user.companyId,req.session.user.id,JSON.stringify({paymentId:item.id,companyId:item.company_id,amount:item.amount_gnf})]);
- await client.query('COMMIT'); res.json({ok:true,company_name:item.company_name,plan_code:item.plan_code,amount_gnf:item.amount_gnf,message:'Paiement confirmé et abonnement activé automatiquement pour un mois.'});
+ await client.query('COMMIT'); res.json({ok:true,company_name:item.company_name,plan_code:item.plan_code,billing_cycle:cycle,amount_gnf:item.amount_gnf,message:`Paiement confirmé et abonnement activé automatiquement pour ${cycleConfig.label.toLowerCase()}.`});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Validation paiement:',e);res.status(500).json({error:'Impossible de valider ce paiement.'});}finally{client.release();}
 });
 app.post('/api/platform/payments/:id/reject', requirePlatformAdmin, async(req,res)=>{
@@ -706,7 +721,7 @@ app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (r
     WHERE s.company_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`,[companyId(req)]); res.json(r.rows);
 });
 app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res) => {
-  const {supplierId,reference,note,paid=0,items}=req.body||{}; if(!Array.isArray(items)||!items.length) return res.status(400).json({error:'Ajoutez au moins un article à la livraison.'});
+  const {supplierId,reference,note,paid=0,items}=req.body||{}; if(!Array.isArray(items)||!items.length) return res.status(400).json({error:'Ajoutez au moins un article à la livraison.'}); const purchasePrefs=await pool.query('SELECT require_supplier_on_purchase FROM company_settings WHERE company_id=$1',[companyId(req)]); if(purchasePrefs.rows[0]?.require_supplier_on_purchase&&!supplierId)return res.status(400).json({error:'Le paramétrage exige de sélectionner un fournisseur pour chaque achat.'});
   const client=await pool.connect(); try { await client.query('BEGIN'); const cid=companyId(req); let total=0; const prepared=[];
     for(const it of items){const pid=Number(it.productId),q=Number(it.quantity),cost=Number(it.unitCost); if(!Number.isInteger(pid)||q<=0||cost<0||!Number.isFinite(q)||!Number.isFinite(cost)) throw new Error('Vérifiez les articles, quantités et coûts.');
       const pr=await client.query('SELECT * FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]); if(!pr.rowCount) throw new Error('Produit introuvable dans cette entreprise.'); total+=q*cost; prepared.push({p:pr.rows[0],q,cost}); }
@@ -748,16 +763,83 @@ app.get('/api/security/activity',requireCompanyAdmin,async(req,res)=>{const r=aw
 app.post('/api/security/password',requireAuth,async(req,res)=>{const {currentPassword,newPassword}=req.body||{};if(typeof newPassword!=='string'||newPassword.length<10)return res.status(400).json({error:'Le nouveau mot de passe doit contenir au moins 10 caractères.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);if(!r.rowCount||!(await bcrypt.compare(String(currentPassword||''),r.rows[0].password_hash)))return res.status(400).json({error:'Mot de passe actuel incorrect.'});const hash=await bcrypt.hash(newPassword,12);await pool.query('UPDATE users SET password_hash=$1 WHERE id=$2 AND company_id=$3',[hash,req.session.user.id,companyId(req)]);await audit(req,'security.password.change');res.json({ok:true,message:'Mot de passe modifié. Déconnectez vos autres appareils depuis la liste des sessions.'})});
 app.get('/api/security/sessions',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT sid,expire,(sid=$1) AS current FROM user_sessions WHERE sess->'user'->>'id'=$2 AND expire>NOW() ORDER BY expire DESC`,[req.sessionID,String(req.session.user.id)]);res.json(r.rows.map(x=>({id:x.sid,expires_at:x.expire,current:x.current}))) });
 app.delete('/api/security/sessions/:sid',requireAuth,async(req,res)=>{if(req.params.sid===req.sessionID)return res.status(400).json({error:'La session actuelle ne peut pas être supprimée ici.'});const r=await pool.query(`DELETE FROM user_sessions WHERE sid=$1 AND sess->'user'->>'id'=$2 RETURNING sid`,[req.params.sid,String(req.session.user.id)]);if(!r.rowCount)return res.status(404).json({error:'Session introuvable.'});await audit(req,'security.session.revoke');res.json({ok:true})});
+
+app.get('/api/profile',requireAuth,async(req,res)=>{
+  const r=await pool.query('SELECT id,full_name,email,phone,role,created_at FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
+  if(!r.rowCount)return res.status(404).json({error:'Profil introuvable.'});
+  res.json(r.rows[0]);
+});
+app.patch('/api/profile',requireAuth,async(req,res)=>{
+  const name=String(req.body?.fullName||'').trim();
+  const email=String(req.body?.email||'').trim().toLowerCase();
+  const phone=String(req.body?.phone||'').trim();
+  if(name.length<2||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||phone.length>40)
+    return res.status(400).json({error:'Vérifiez le nom, l’adresse e-mail et le téléphone.'});
+  try{
+    const r=await pool.query('UPDATE users SET full_name=$1,email=$2,phone=$3 WHERE id=$4 AND company_id=$5 AND active=TRUE RETURNING id,full_name,email,phone,role,created_at',[name,email,phone,req.session.user.id,companyId(req)]);
+    if(!r.rowCount)return res.status(404).json({error:'Compte introuvable ou désactivé.'});
+    req.session.user.name=r.rows[0].full_name;
+    req.session.user.email=r.rows[0].email;
+    await audit(req,'profile.update');
+    res.json(r.rows[0]);
+  }catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cette adresse e-mail est déjà utilisée.':'Mise à jour du profil impossible.'})}
+});
+app.delete('/api/profile',requireAuth,async(req,res)=>{
+  const password=String(req.body?.currentPassword||'');
+  const confirmEmail=String(req.body?.confirmEmail||'').trim().toLowerCase();
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const u=await client.query('SELECT id,company_id,full_name,email,password_hash,role FROM users WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.session.user.id,companyId(req)]);
+    if(!u.rowCount)throw new Error('Compte introuvable.');
+    const user=u.rows[0];
+    if(confirmEmail!==user.email.toLowerCase()||!(await bcrypt.compare(password,user.password_hash)))throw new Error('Mot de passe ou adresse e-mail de confirmation incorrect.');
+    if(user.role==='Administrateur'){
+      const others=await client.query("SELECT COUNT(*)::int n FROM users WHERE company_id=$1 AND id<>$2 AND active=TRUE AND role='Administrateur'",[user.company_id,user.id]);
+      if(others.rows[0].n===0)throw new Error('Vous êtes le dernier administrateur actif. Transférez d’abord le rôle Administrateur à un autre compte ou supprimez séparément l’entreprise.');
+    }
+    await client.query("INSERT INTO platform_deletion_log(entity_type,entity_id,company_id,actor_user_id,entity_label,metadata) VALUES('user',$1,$2,$1,$3,$4)",[user.id,user.company_id,user.email,JSON.stringify({reason:'self_service_account_deletion'})]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.id)]);
+    await client.query('DELETE FROM users WHERE id=$1 AND company_id=$2',[user.id,user.company_id]);
+    await client.query('COMMIT');
+    req.session.destroy(()=>{});
+    res.json({ok:true,message:'Votre compte personnel a été supprimé.'});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Suppression du compte impossible.'})}
+  finally{client.release()}
+});
+app.delete('/api/company',requireAuth,async(req,res)=>{
+  if(req.session.user.isPlatformAdmin||req.session.user.role!=='Administrateur')
+    return res.status(403).json({error:'Seul l’administrateur principal de cet espace peut supprimer l’entreprise.'});
+  const password=String(req.body?.currentPassword||'');
+  const confirmName=String(req.body?.confirmCompanyName||'').trim();
+  if(req.body?.exportConfirmed!==true)return res.status(400).json({error:'Confirmez d’abord avoir exporté et conservé vos données.'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const u=await client.query('SELECT u.password_hash,c.id company_id,c.name company_name FROM users u JOIN companies c ON c.id=u.company_id WHERE u.id=$1 AND c.id=$2 FOR UPDATE OF u,c',[req.session.user.id,companyId(req)]);
+    if(!u.rowCount)throw new Error('Entreprise introuvable.');
+    const row=u.rows[0];
+    if(confirmName!==row.company_name||!(await bcrypt.compare(password,row.password_hash)))throw new Error('Le nom exact de l’entreprise ou le mot de passe est incorrect.');
+    await client.query("INSERT INTO platform_deletion_log(entity_type,entity_id,company_id,actor_user_id,entity_label,metadata) VALUES('company',$1,$1,$2,$3,$4)",[row.company_id,req.session.user.id,row.company_name,JSON.stringify({reason:'owner_requested_permanent_deletion',export_confirmed:true})]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'companyId'=$1",[String(row.company_id)]);
+    await client.query('DELETE FROM companies WHERE id=$1',[row.company_id]);
+    await client.query('COMMIT');
+    req.session.destroy(()=>{});
+    res.json({ok:true,message:'L’espace entreprise et ses données ont été supprimés définitivement.'});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(e.code==='23503'?409:400).json({error:e.code==='23503'?'Suppression bloquée : certaines données sont liées à des éléments qui doivent être traités séparément. Contactez le support ISMAGLOBAL.':(e.message||'Suppression de l’entreprise impossible.')})}
+  finally{client.release()}
+});
+
 app.get('/api/data/export',requireCompanyAdmin,async(req,res)=>{try{const cid=companyId(req),data={format:'ISMAGLOBAL-JSON-1',exported_at:new Date().toISOString(),company_id:cid,tables:{}};let count=0;for(const table of SETTINGS_TABLES){const r=await pool.query(`SELECT * FROM ${table} WHERE company_id=$1`,[cid]);data.tables[table]=r.rows;count+=r.rowCount}const invoiceLines=await pool.query('SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[cid]);const purchaseLines=await pool.query('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[cid]);data.tables.invoice_items=invoiceLines.rows;data.tables.purchase_items=purchaseLines.rows;count+=invoiceLines.rowCount+purchaseLines.rowCount;const fileName=`ismaglobal-sauvegarde-${cid}-${new Date().toISOString().slice(0,10)}.json`;await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'export_json',fileName,count]);await audit(req,'data.export',{recordCount:count});res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition',`attachment; filename="${fileName}"`);res.send(JSON.stringify(data,null,2))}catch(e){console.error('Export:',e);res.status(500).json({error:'Exportation impossible.'})}});
 app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{const payload=req.body||{};const cid=companyId(req);if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object')return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','invoices','purchases','invoice_items','purchase_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_sessions','cash_movements','role_permissions','notification_preferences','app_notifications'];const child={invoice_items:{parent:'invoices',key:'invoice_id'},purchase_items:{parent:'purchases',key:'purchase_id'}};const allowed=new Set([...SETTINGS_TABLES,'invoice_items','purchase_items']);const client=await pool.connect();let restored=0;try{await client.query('BEGIN');for(const table of order){if(!allowed.has(table))continue;const rows=payload.tables[table]||[];if(!Array.isArray(rows)||rows.length>50000)throw new Error('Archive trop volumineuse ou structure incorrecte.');for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Ligne d’archive invalide.');if(child[table]){const chk=await client.query(`SELECT 1 FROM ${child[table].parent} WHERE id=$1 AND company_id=$2`,[row[child[table].key],cid]);if(!chk.rowCount)continue;if(row.product_id){const product=await client.query('SELECT 1 FROM products WHERE id=$1 AND company_id=$2',[row.product_id,cid]);if(!product.rowCount)continue}}else if(Number(row.company_id)!==Number(cid))throw new Error('L’archive contient des données d’une autre entreprise.');const cols=Object.keys(row);if(!cols.length)continue;const values=cols.map(k=>row[k]);const placeholders=cols.map((_,i)=>`$${i+1}`).join(',');const colSql=cols.map(k=>'"'+k.replace(/"/g,'')+'"').join(',');let conflict='ON CONFLICT DO NOTHING';if(table==='company_settings')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');if(table==='notification_preferences')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');const result=await client.query(`INSERT INTO ${table} (${colSql}) VALUES (${placeholders}) ${conflict}`,values);restored+=result.rowCount;}}
 for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});}await client.query('COMMIT');await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);await audit(req,'data.restore',{restored});res.json({ok:true,restored,message:`Restauration fusionnée terminée : ${restored} enregistrement(s) ajouté(s). Les enregistrements existants n’ont pas été supprimés ni écrasés, sauf les paramètres généraux.`});}catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Restauration impossible.'})}finally{client.release()}});
 app.get('/api/data/backups',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,backup_type,file_name,record_count,created_at FROM backup_history WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[companyId(req)]);res.json(r.rows)});
 app.get('/api/data/summary',requireCompanyAdmin,async(req,res)=>{const counts={};for(const t of SETTINGS_TABLES){const r=await pool.query(`SELECT COUNT(*)::int n FROM ${t} WHERE company_id=$1`,[companyId(req)]);counts[t]=r.rows[0].n}const a=await pool.query('SELECT COUNT(*)::int n FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[companyId(req)]);const b=await pool.query('SELECT COUNT(*)::int n FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[companyId(req)]);counts.invoice_items=a.rows[0].n;counts.purchase_items=b.rows[0].n;res.json(counts)});
-app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=companyId(req);const [company,methods,locations,prefs,sub]=await Promise.all([pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.tax_rate,0) tax_rate,COALESCE(cs.tax_enabled,FALSE) tax_enabled FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[cid]),pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[cid]),pool.query('SELECT * FROM company_locations WHERE company_id=$1 ORDER BY name',[cid]),pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[cid]),pool.query('SELECT plan,subscription_status,billing_cycle,trial_ends_at,current_period_end,subscription_price_gnf FROM companies WHERE id=$1',[cid])]);res.json({company:company.rows[0],methods:methods.rows,locations:locations.rows,notifications:prefs.rows[0]||null,subscription:sub.rows[0]})});
+app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=companyId(req);const [company,methods,locations,prefs,sub]=await Promise.all([pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.tax_rate,0) tax_rate,COALESCE(cs.tax_enabled,FALSE) tax_enabled,COALESCE(cs.require_customer_on_invoice,FALSE) require_customer_on_invoice,COALESCE(cs.require_supplier_on_purchase,FALSE) require_supplier_on_purchase,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[cid]),pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[cid]),pool.query('SELECT * FROM company_locations WHERE company_id=$1 ORDER BY name',[cid]),pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[cid]),pool.query('SELECT plan,subscription_status,billing_cycle,trial_ends_at,current_period_end,subscription_price_gnf FROM companies WHERE id=$1',[cid])]);res.json({company:company.rows[0],methods:methods.rows,locations:locations.rows,notifications:prefs.rows[0]||null,subscription:sub.rows[0]})});
 
 app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const range=req.query.range==='year'?"date_trunc('year',NOW())":req.query.range==='month'?"date_trunc('month',NOW())":"date_trunc('day',NOW())";const cid=companyId(req);const [sales,expenses,purchases,receivables,stock,margin]=await Promise.all([pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected,COALESCE(SUM(total-paid),0) receivables FROM (SELECT total,paid,created_at FROM invoices WHERE company_id=$1 UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1) s WHERE created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total),0) total FROM purchases WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total-paid),0) total FROM invoices WHERE company_id=$1`,[cid]),pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(stock*purchase_price),0) valuation FROM products WHERE company_id=$1`,[cid]),pool.query(`SELECT COALESCE(SUM(margin),0) gross_margin FROM (SELECT ii.line_total-(ii.quantity*ii.purchase_price) margin,i.created_at FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 UNION ALL SELECT qi.line_total-(qi.quantity*qi.purchase_price),qs.created_at FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1) m WHERE created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
-app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
-app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false}=req.body||{};if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,logoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
+app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
+app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,logoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
 app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role) VALUES($1,$2,$3,$4,'Administrateur')`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
 
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });

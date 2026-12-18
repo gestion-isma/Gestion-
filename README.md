@@ -49,13 +49,13 @@ Les tables et index sont créés automatiquement au démarrage avec des instruct
 Cette version ajoute les modules métier principaux mais n’est pas un logiciel comptable certifié. Les permissions par rôle peuvent être personnalisées depuis Équipe & accès. Les fonctions non couvertes par une permission dédiée restent protégées par les règles de rôle générales. Les rapports sont des agrégats de gestion, pas des états comptables ou fiscaux certifiés. La caisse rapproche les encaissements espèces et les mouvements manuels ; les rapprochements multi-modes de paiement, les sauvegardes/restaurations pilotées depuis l’interface, les exports Excel/PDF avancés, les tests de charge et un audit de sécurité indépendant restent à réaliser avant un usage critique. Effectuer des sauvegardes PostgreSQL avant toute mise à jour.
 
 
-## ISMAGLOBAL — abonnements (version initiale)
+## ISMAGLOBAL — abonnements et tarification actuelle
 
-- Toute nouvelle entreprise reçoit un essai gratuit de 7 jours à la création.
-- Les formules affichées sont Starter (50 000 GNF/mois), Pro (100 000 GNF/mois), Business (200 000 GNF/mois) et Enterprise (sur devis). Les tarifs annuels sont paramétrés dans le serveur.
-- L'espace « Mon abonnement » affiche la formule, l'état de l'essai et l'historique des paiements.
-- L'administration centrale peut gérer la formule et le statut d'abonnement des entreprises, et consulter le journal des paiements.
-- Les paiements réels Orange Money, MTN Mobile Money, Visa/Mastercard et PayPal ne sont pas encore activés. Il faut ouvrir/valider les comptes marchands et ajouter les clés API ainsi que les webhooks sécurisés avant tout encaissement. L'interface indique explicitement que le paiement en ligne est en préparation.
+- Toute nouvelle entreprise bénéficie d'un essai gratuit de 21 jours.
+- Starter : 80 000 GNF pour 1 mois.
+- Pro : 110 000 GNF pour 1 mois, 460 000 GNF pour 6 mois ou 600 000 GNF pour 12 mois.
+- Les paiements sont déclarés par le client via Orange Money, puis vérifiés manuellement par l'administration centrale avant activation automatique.
+- L'espace « Mon abonnement » affiche la formule, la durée, l'échéance et l'historique des paiements.
 - Les anciennes variables GESTORA_ADMIN_EMAIL, GESTORA_ADMIN_PASSWORD et GESTORA_ADMIN_NAME restent acceptées comme alias pour préserver le déploiement existant.
 
 
@@ -120,24 +120,24 @@ Les paramètres sont désormais organisés dans un menu vertical de rubriques, a
 
 ## Abonnements et encaissement manuel (Guinée)
 
-La version 1.9.0 utilise le parcours manuel suivant :
+Le parcours d'abonnement utilise une validation manuelle Orange Money :
 
 1. Chaque nouvelle entreprise bénéficie d'un essai gratuit de 21 jours.
-2. Les deux formules mensuelles sont Starter (80 000 GNF) et Pro (110 000 GNF).
-3. Le client effectue lui-même un dépôt Orange Money au numéro configuré, puis déclare son numéro expéditeur et, si disponible, la référence de transaction dans « Mon abonnement ».
-4. La demande apparaît dans l'administration centrale. L'administrateur doit vérifier le crédit directement dans son compte Orange Money avant de cliquer sur « Valider ».
-5. Le serveur génère alors un code aléatoire à usage unique, n'en conserve que l'empreinte SHA-256 et l'affiche une seule fois à l'administrateur. Celui-ci communique le code au responsable de l'entreprise.
-6. Le responsable saisit le code dans « Mon abonnement ». L'abonnement est alors activé pour un mois.
+2. Starter est proposé à 80 000 GNF pour 1 mois.
+3. Pro est proposé à 110 000 GNF pour 1 mois, 460 000 GNF pour 6 mois ou 600 000 GNF pour 12 mois.
+4. Le client effectue le dépôt Orange Money au numéro configuré, puis déclare la formule, la durée, son numéro expéditeur, la référence éventuelle et une preuve du dépôt.
+5. La demande apparaît dans l'administration centrale. L'administrateur vérifie la réception réelle des fonds dans son portefeuille Orange Money avant de cliquer sur « Valider ».
+6. Le serveur active automatiquement l'abonnement pour la durée payée et calcule l'échéance correspondante. Aucun code d'activation n'est demandé au client.
 
-Le code expire après 7 jours et ne peut être utilisé qu'une seule fois, uniquement par l'entreprise concernée. L'accès aux fonctions métier est bloqué après l'expiration de l'essai ou de la période payée, mais la page d'abonnement reste accessible pour effectuer le renouvellement.
+L'accès aux fonctions métier est bloqué après l'expiration de l'essai ou de la période payée, mais la page d'abonnement reste accessible pour effectuer le renouvellement.
 
 ### Configuration du numéro Orange Money
 
 Dans Render > Environment, la variable `ISMAGLOBAL_ORANGE_MONEY_NUMBER` est facultative. Si elle n'est pas définie, l'application affiche `610497763`. Pour changer le numéro plus tard, définissez la variable avec le numéro marchand/encaisseur autorisé, puis redéployez.
 
-**Limite volontaire de cette version :** aucun paiement n'est vérifié automatiquement par Orange Money, aucun SMS/e-mail n'est envoyé et aucune API de paiement n'est appelée. La validation est manuelle et doit intervenir uniquement après vérification réelle de la réception des fonds. Le code affiché dans l'administration doit être transmis au client par téléphone ou par un canal privé.
+**Limite volontaire de cette version :** aucun paiement n'est vérifié automatiquement par Orange Money, aucun SMS/e-mail n'est envoyé et aucune API de paiement n'est appelée. La validation est manuelle et doit intervenir uniquement après vérification réelle de la réception des fonds.
 
-La migration `006_manual_orange_money_subscriptions.sql` est exécutée automatiquement au démarrage par le mécanisme de migrations déjà présent. Sauvegardez la base PostgreSQL avant le déploiement.
+La migration `009_subscription_durations.sql` étend les durées autorisées pour les paiements sans supprimer ni modifier les paiements historiques. Elle est exécutée automatiquement au démarrage par le mécanisme de migrations déjà présent. Sauvegardez la base PostgreSQL avant le déploiement.
 
 ## Version 2.0.0 — ventes rapides et portail central séparé
 
@@ -158,3 +158,14 @@ Cette version ajoute :
 6. L'espace des entreprises reste à `/` et le portail central est à `/admin`.
 
 **Important :** la preuve de paiement n'est pas une confirmation bancaire. L'administrateur doit vérifier lui-même la réception réelle des fonds dans son portefeuille Orange Money avant de cliquer sur « Valider ».
+
+## Paramètres, profil et suppressions
+
+Les paramètres avancés sont propres à chaque entreprise : identité et documents, langue et fuseau horaire, établissements, moyens de paiement, notifications, sécurité, sauvegardes et abonnement.
+
+Les règles opérationnelles disponibles permettent notamment d'exiger un client sur une facture, d'exiger un fournisseur sur un achat, de choisir le moyen de paiement proposé par défaut et de définir le seuil de stock faible proposé lors de la création d'un produit. Les contrôles client/fournisseur sont appliqués côté serveur.
+
+Chaque utilisateur dispose d'un profil personnel distinct des coordonnées de l'entreprise. La suppression du profil ne supprime pas l'entreprise. La suppression de l'entreprise est une opération distincte réservée à son administrateur, avec revalidation du mot de passe et confirmation de l'export des données.
+
+Les éléments archivés dans la corbeille peuvent être restaurés ou supprimés séparément. Les factures et achats qui portent une traçabilité comptable ou de stock ne sont pas effacés définitivement par ce mécanisme.
+Le workflow GitHub Actions `.github/workflows/validate.yml` exécute `node --check` sur le serveur et le JavaScript de l’interface lors des mises à jour de la branche et des pull requests.
