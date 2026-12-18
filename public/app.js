@@ -17,7 +17,7 @@ $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"
 $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp()}catch(err){toast(err.message,true)}});
 $("#registerForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/register",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;currentUser.companyName=formData(e.target).company;showApp();toast("Votre espace ISMAGLOBAL a été créé.")}catch(err){toast(err.message,true)}});
 $("#logoutBtn").addEventListener("click",async()=>{await api("/api/logout",{method:"POST"});currentUser=null;showAuth()});
-async function loadSubscription(){try{const [s,payments]=await Promise.all([api('/api/subscription'),api('/api/subscription/payments')]);$('#subPlan').textContent=(s.plan||'Essai').toUpperCase();$('#subCycle').textContent='Mensuel';$('#subStatus').textContent=s.subscription_status==='trialing'?'Essai gratuit':s.subscription_status==='active'?'Actif':s.subscription_status==='suspended'?'Suspendu':s.subscription_status;$('#subEnd').textContent=s.subscription_status==='trialing'?(s.trial_ends_at?'Fin de l’essai : '+new Date(s.trial_ends_at).toLocaleDateString('fr-FR'):'—'):(s.current_period_end?'Échéance : '+new Date(s.current_period_end).toLocaleDateString('fr-FR'):'—');$('#subDays').textContent=s.trial_days_remaining;$('#subPrice').textContent=money(s.subscription_price_gnf||0);$('#orangeMoneyNumber').textContent=s.orange_money_number||'610497763';$('#myPaymentsBody').innerHTML=payments.map(p=>`<tr><td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${esc(p.plan_code.toUpperCase())}</td><td>${money(p.amount_gnf)}</td><td>${esc(p.payment_method)}</td><td>${esc(p.provider_reference||'—')}</td><td>${p.status==='pending'?'En vérification':p.status==='paid'?'Paiement validé':p.status==='failed'?'Refusé':esc(p.status)}${p.rejection_reason?'<small>'+esc(p.rejection_reason)+'</small>':''}</td></tr>`).join('')||'<tr><td colspan="6">Aucun paiement enregistré.</td></tr>'}catch(e){toast(e.message,true)}}
+async function loadSubscription(){try{const [s,payments]=await Promise.all([api('/api/subscription'),api('/api/subscription/payments')]);$('#subPlan').textContent=(s.plan||'Essai').toUpperCase();$('#subCycle').textContent=({monthly:'1 mois',semiannual:'6 mois',yearly:'12 mois'}[s.billing_cycle]||'—');$('#subStatus').textContent=s.subscription_status==='trialing'?'Essai gratuit':s.subscription_status==='active'?'Actif':s.subscription_status==='suspended'?'Suspendu':s.subscription_status;$('#subEnd').textContent=s.subscription_status==='trialing'?(s.trial_ends_at?'Fin de l’essai : '+new Date(s.trial_ends_at).toLocaleDateString('fr-FR'):'—'):(s.current_period_end?'Échéance : '+new Date(s.current_period_end).toLocaleDateString('fr-FR'):'—');$('#subDays').textContent=s.trial_days_remaining;$('#subPrice').textContent=money(s.subscription_price_gnf||0);$('#orangeMoneyNumber').textContent=s.orange_money_number||'610497763';$('#myPaymentsBody').innerHTML=payments.map(p=>`<tr><td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${esc(p.plan_code.toUpperCase())}</td><td>${money(p.amount_gnf)}</td><td>${esc(p.payment_method)}</td><td>${esc(p.provider_reference||'—')}</td><td>${p.status==='pending'?'En vérification':p.status==='paid'?'Paiement validé':p.status==='failed'?'Refusé':esc(p.status)}${p.rejection_reason?'<small>'+esc(p.rejection_reason)+'</small>':''}</td></tr>`).join('')||'<tr><td colspan="6">Aucun paiement enregistré.</td></tr>'}catch(e){toast(e.message,true)}}
 
 async function loadDashboard(){try{const d=await api("/api/dashboard");$("#salesToday").textContent=money(d.sales.revenue);$("#productCount").textContent=d.products.count;$("#stockUnits").textContent=d.products.units;$("#lowStock").textContent=d.lowStock}catch(e){toast(e.message,true)}}
 async function loadProducts(){try{products=await api("/api/products");renderProducts();return products}catch(e){toast(e.message,true)}}
@@ -134,7 +134,32 @@ const oldLoadModule=loadModule;
 loadModule=async function(page){if(page==='inventory'){const el=document.getElementById('inventoryPage');try{const [products,movements]=await Promise.all([api('/api/products'),api('/api/stock/movements')]);el.querySelector('#adjustProduct').innerHTML=products.map(p=>`<option value="${p.id}">${esc(p.name)} — stock actuel : ${p.stock}</option>`).join('');el.querySelector('#moduleRows').innerHTML=movements.map(m=>`<tr><td>${new Date(m.created_at).toLocaleString('fr-FR')}</td><td>${esc(m.product_name)}</td><td>${esc(m.movement_type)}</td><td>${Number(m.quantity).toLocaleString('fr-FR')}</td><td>${esc(m.note||'—')}</td></tr>`).join('')}catch(e){toast(e.message,true)}return}return oldLoadModule(page)};
 
 // Création d’entreprise depuis le compte administrateur central.
-document.querySelectorAll('[data-select-plan]').forEach(button=>button.addEventListener('click',()=>{const choice=document.getElementById('paymentPlanChoice');choice.value=button.dataset.selectPlan;document.getElementById('subscriptionPaymentForm').scrollIntoView({behavior:'smooth',block:'center'});}));
+const subscriptionOptions={starter:{monthly:80000},pro:{monthly:110000,semiannual:460000,yearly:600000}};
+const cycleLabels={monthly:'1 mois',semiannual:'6 mois',yearly:'12 mois'};
+function updateBillingCycleOptions(){
+ const plan=document.getElementById('paymentPlanChoice')?.value||'starter';
+ const cycle=document.getElementById('billingCycleChoice');
+ if(!cycle)return;
+ const available=subscriptionOptions[plan]||{};
+ const previous=cycle.value;
+ cycle.innerHTML=Object.entries(available).map(([code,price])=>`<option value="${code}">${cycleLabels[code]} — ${money(price)}</option>`).join('');
+ cycle.value=Object.prototype.hasOwnProperty.call(available,previous)?previous:(Object.keys(available)[0]||'monthly');
+ const price=available[cycle.value];
+ const preview=document.getElementById('selectedPlanPrice');
+ if(preview)preview.textContent=price?money(price)+' pour '+cycleLabels[cycle.value]:'Durée indisponible';
+}
+document.getElementById('paymentPlanChoice')?.addEventListener('change',updateBillingCycleOptions);
+document.getElementById('billingCycleChoice')?.addEventListener('change',updateBillingCycleOptions);
+updateBillingCycleOptions();
+document.querySelectorAll('[data-select-plan]').forEach(button=>button.addEventListener('click',()=>{
+ const choice=document.getElementById('paymentPlanChoice');
+ choice.value=button.dataset.selectPlan;
+ updateBillingCycleOptions();
+ const cycle=document.getElementById('billingCycleChoice');
+ if(button.dataset.selectCycle)cycle.value=button.dataset.selectCycle;
+ updateBillingCycleOptions();
+ document.getElementById('subscriptionPaymentForm').scrollIntoView({behavior:'smooth',block:'center'});
+}));
 document.getElementById('subscriptionPaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();const data=formData(e.target),file=document.getElementById('paymentProof')?.files?.[0];if(!file){toast('Joignez la preuve du dépôt.',true);return;}if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);return;}try{data.proofData=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Lecture du fichier impossible.'));reader.readAsDataURL(file)});const result=await api('/api/subscription/payment-requests',{method:'POST',body:JSON.stringify(data)});toast(result.message||'Demande envoyée.');e.target.reset();await loadSubscription()}catch(err){toast(err.message,true)}});
 
 const platformCreate=document.getElementById('platformCreateForm');
