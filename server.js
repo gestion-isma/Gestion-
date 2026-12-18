@@ -49,6 +49,12 @@ app.use(session({
 
 app.use(express.static(path.join(__dirname, "public")));
 
+// Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
+app.get("/admin", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "admin.html"));
+});
+
 async function runMigrations() {
   const client = await pool.connect();
   try {
@@ -121,10 +127,21 @@ const safeUser = (u) => ({
 const requireAuth = async (req, res, next) => {
   if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
   try {
-    const r = await pool.query('SELECT status FROM companies WHERE id = $1', [req.session.user.companyId]);
+    const r = await pool.query('SELECT status, plan, subscription_status, trial_ends_at, current_period_end FROM companies WHERE id = $1', [req.session.user.companyId]);
     if (!r.rowCount || r.rows[0].status !== 'active') {
       req.session.destroy(() => {});
       return res.status(403).json({ error: "Cet espace entreprise est suspendu ou désactivé. Contactez l'administration ISMAGLOBAL." });
+    }
+    const allowedBillingPaths = new Set(['/api/subscription','/api/subscription/payments','/api/subscription/payment-requests','/api/subscription/redeem-code']);
+    const billingPath = allowedBillingPaths.has(req.path);
+    const c = r.rows[0];
+    const inTrial = c.subscription_status === 'trialing' && c.trial_ends_at && new Date(c.trial_ends_at) > new Date();
+    const paidActive = c.subscription_status === 'active' && c.current_period_end && new Date(c.current_period_end) > new Date();
+    if (!req.session.user.isPlatformAdmin && !billingPath && !inTrial && !paidActive) {
+      if (['trialing','active'].includes(c.subscription_status)) {
+        await pool.query("UPDATE companies SET subscription_status='suspended' WHERE id=$1 AND subscription_status IN ('trialing','active')",[req.session.user.companyId]);
+      }
+      return res.status(402).json({ error: "Votre période d'essai ou votre abonnement est terminé. Choisissez une formule et effectuez le paiement pour réactiver votre espace.", subscriptionRequired: true });
     }
     next();
   } catch (error) {
@@ -155,7 +172,7 @@ app.post("/api/register", async (req, res) => {
     await client.query("BEGIN");
     const companyResult = await client.query(
       `INSERT INTO companies (name, owner_name, email, phone, address, plan, subscription_status, billing_cycle, trial_ends_at, subscription_started_at)
-       VALUES ($1, $2, $3, $4, $5, 'starter', 'trialing', 'monthly', NOW() + INTERVAL '7 days', NOW()) RETURNING id`,
+       VALUES ($1, $2, $3, $4, $5, 'starter', 'trialing', 'monthly', NOW() + INTERVAL '21 days', NOW()) RETURNING id`,
       [company.trim(), name.trim(), cleanEmail, phone || "", address || ""]
     );
     const hash = await bcrypt.hash(password, 12);
@@ -482,7 +499,12 @@ async function audit(req, action, details = {}) {
     [req.session.user.companyId, req.session.user.id, action, JSON.stringify(details)]);
 }
 
-// Abonnement courant de l'entreprise connectée.
+// Abonnement ISMAGLOBAL : essai de 21 jours et paiement manuel Orange Money.
+const SUBSCRIPTION_PLANS = {
+  starter: { name: 'Starter', monthly: 80000 },
+  pro: { name: 'Pro', monthly: 110000 }
+};
+const ORANGE_MONEY_NUMBER = process.env.ISMAGLOBAL_ORANGE_MONEY_NUMBER || '610497763';
 app.get('/api/subscription', requireAuth, async (req,res) => {
   try {
     const r = await pool.query(`SELECT id, name, plan, subscription_status, billing_cycle, trial_ends_at,
@@ -492,14 +514,55 @@ app.get('/api/subscription', requireAuth, async (req,res) => {
     const now = Date.now();
     const trialDays = c.trial_ends_at ? Math.max(0, Math.ceil((new Date(c.trial_ends_at).getTime()-now)/86400000)) : 0;
     res.json({...c, trial_days_remaining:trialDays, trial_expired:c.subscription_status==='trialing' && trialDays===0,
-      plans:[{code:'starter',name:'Starter',monthly:50000,yearly:500000},{code:'pro',name:'Pro',monthly:100000,yearly:1000000},{code:'business',name:'Business',monthly:200000,yearly:2000000},{code:'enterprise',name:'Enterprise',monthly:null,yearly:null}]});
+      orange_money_number: ORANGE_MONEY_NUMBER,
+      plans:[{code:'starter',name:'Starter',monthly:80000},{code:'pro',name:'Pro',monthly:110000}]});
   } catch(e) { console.error('Abonnement :',e); res.status(500).json({error:'Impossible de charger votre abonnement.'}); }
 });
-
-// Historique des paiements d'abonnement (les transactions restent en attente tant qu'un prestataire n'est pas connecté).
 app.get('/api/subscription/payments', requireAuth, async (req,res) => {
-  const r=await pool.query('SELECT id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status,created_at,paid_at FROM platform_payments WHERE company_id=$1 ORDER BY created_at DESC LIMIT 50',[companyId(req)]);
+  const r=await pool.query(`SELECT id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status,provider_reference,
+    sender_phone,created_at,paid_at FROM platform_payments WHERE company_id=$1 ORDER BY created_at DESC LIMIT 50`,[companyId(req)]);
   res.json(r.rows);
+});
+app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin, async (req,res) => {
+  const { planCode, senderPhone, transactionReference, note } = req.body || {};
+  const plan = SUBSCRIPTION_PLANS[String(planCode || '').toLowerCase()];
+  const phone = String(senderPhone || '').trim();
+  const reference = String(transactionReference || '').trim();
+  if (!plan) return res.status(400).json({error:'Choisissez une formule valide.'});
+  if (!/^\+?[0-9 ]{8,18}$/.test(phone)) return res.status(400).json({error:'Saisissez le numéro Orange Money utilisé pour le dépôt.'});
+  if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
+  const pending = await pool.query("SELECT id FROM platform_payments WHERE company_id=$1 AND status='pending' LIMIT 1",[companyId(req)]);
+  if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
+  try {
+    const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,sender_phone,payment_note,status)
+      VALUES($1,$2,$3,'monthly','Orange Money','manual',$4,$5,$6,'pending') RETURNING id,plan_code,amount_gnf,status,created_at`,
+      [companyId(req),String(planCode).toLowerCase(),plan.monthly,reference || null,phone,String(note || '').trim()]);
+    await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode,amount:plan.monthly}).catch(()=>{});
+    res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
+  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
+});
+app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, async (req,res) => {
+  const code=String(req.body.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'');
+  if(code.length<10 || code.length>32) return res.status(400).json({error:'Code d’activation invalide.'});
+  const codeHash=createHash('sha256').update(code).digest('hex');
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found=await client.query(`SELECT ac.id,ac.payment_id,ac.plan_code,ac.expires_at,p.company_id,p.amount_gnf
+      FROM subscription_activation_codes ac JOIN platform_payments p ON p.id=ac.payment_id
+      WHERE ac.code_hash=$1 AND ac.company_id=$2 AND ac.redeemed_at IS NULL AND ac.expires_at>NOW() AND p.status='paid' FOR UPDATE OF ac`,[codeHash,companyId(req)]);
+    if(!found.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Code incorrect, expiré, déjà utilisé ou associé à une autre entreprise.'});}
+    const item=found.rows[0];
+    const plan=SUBSCRIPTION_PLANS[item.plan_code];
+    if(!plan || Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond plus à une formule valide.'});}
+    await client.query(`UPDATE subscription_activation_codes SET redeemed_at=NOW() WHERE id=$1`,[item.id]);
+    const updated=await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,
+      subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active'
+      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,[item.plan_code,plan.monthly,companyId(req)]);
+    await client.query('COMMIT');
+    await audit(req,'subscription.code_redeemed',{paymentId:item.payment_id,planCode:item.plan_code}).catch(()=>{});
+    res.json({ok:true,subscription:updated.rows[0],message:'Code accepté. Votre abonnement est maintenant actif pour un mois.'});
+  } catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Activation code :',e);res.status(500).json({error:'Impossible d’activer ce code pour le moment.'});} finally{client.release();}
 });
 
 // Administration centrale : liste, activation, suspension et désactivation des espaces.
@@ -528,18 +591,42 @@ app.get('/api/platform/summary', requirePlatformAdmin, async (req,res) => {
   res.json({...r.rows[0],collected_month:payments.rows[0].collected});
 });
 app.get('/api/platform/payments', requirePlatformAdmin, async(req,res)=>{
-  const r=await pool.query(`SELECT p.*,c.name AS company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id ORDER BY p.created_at DESC LIMIT 200`);
+  const r=await pool.query(`SELECT p.*,c.name AS company_name,c.owner_name,c.email AS company_email FROM platform_payments p JOIN companies c ON c.id=p.company_id ORDER BY p.created_at DESC LIMIT 200`);
   res.json(r.rows);
 });
+app.post('/api/platform/payments/:id/approve', requirePlatformAdmin, async(req,res)=>{
+  const paymentId=Number(req.params.id);
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const p=await client.query(`SELECT p.*,c.name AS company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id WHERE p.id=$1 FOR UPDATE OF p`,[paymentId]);
+    if(!p.rowCount || p.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'Cette demande n’est plus en attente.'});}
+    const item=p.rows[0], plan=SUBSCRIPTION_PLANS[item.plan_code];
+    if(!plan || Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Montant ou formule invalide.'});}
+    const code='ISMA-'+randomBytes(8).toString('hex').toUpperCase();
+    const hash=createHash('sha256').update(code).digest('hex');
+    await client.query(`UPDATE platform_payments SET status='paid',paid_at=NOW() WHERE id=$1`,[paymentId]);
+    await client.query(`INSERT INTO subscription_activation_codes(company_id,payment_id,plan_code,code_hash,expires_at,created_by)
+      VALUES($1,$2,$3,$4,NOW()+INTERVAL '7 days',$5)`,[item.company_id,paymentId,item.plan_code,hash,req.session.user.id]);
+    await client.query('COMMIT');
+    res.json({ok:true,code,company_id:item.company_id,company_name:item.company_name,plan_code:item.plan_code,amount_gnf:item.amount_gnf,
+      message:'Paiement validé. Communiquez ce code à l’entreprise. Il expire dans 7 jours et ne peut être utilisé qu’une seule fois.'});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Validation paiement:',e);res.status(500).json({error:'Impossible de valider ce paiement.'});}finally{client.release();}
+});
+app.post('/api/platform/payments/:id/reject', requirePlatformAdmin, async(req,res)=>{
+  const r=await pool.query(`UPDATE platform_payments SET status='failed' WHERE id=$1 AND status='pending' RETURNING id`,[Number(req.params.id)]);
+  if(!r.rowCount)return res.status(409).json({error:'Cette demande n’est plus en attente.'});
+  res.json({ok:true,message:'Demande refusée. Aucun abonnement n’a été activé.'});
+});
 app.patch('/api/platform/companies/:id/subscription', requirePlatformAdmin, async(req,res)=>{
-  const {plan,status,billingCycle}=req.body||{};
-  const prices={starter:{monthly:50000,yearly:500000},pro:{monthly:100000,yearly:1000000},business:{monthly:200000,yearly:2000000},enterprise:{monthly:0,yearly:0}};
-  if(!prices[plan] || !['trialing','active','past_due','suspended','cancelled'].includes(status) || !['monthly','yearly'].includes(billingCycle)) return res.status(400).json({error:'Formule, statut ou périodicité invalide.'});
-  const price=prices[plan][billingCycle];
-  const r=await pool.query(`UPDATE companies SET plan=$1,subscription_status=$2,billing_cycle=$3,subscription_price_gnf=$4,
-    current_period_end=CASE WHEN $2='active' THEN NOW()+CASE WHEN $3='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END ELSE current_period_end END,
+  const {plan,status}=req.body||{};
+  const prices={starter:80000,pro:110000};
+  if(!prices[plan] || !['trialing','active','suspended','cancelled'].includes(status)) return res.status(400).json({error:'Formule ou statut invalide.'});
+  const price=status==='active'?prices[plan]:0;
+  const r=await pool.query(`UPDATE companies SET plan=$1,subscription_status=$2,billing_cycle='monthly',subscription_price_gnf=$3,
+    current_period_end=CASE WHEN $2='active' THEN NOW()+INTERVAL '1 month' ELSE current_period_end END,
     status=CASE WHEN $2='suspended' THEN 'suspended' WHEN $2 IN ('active','trialing') THEN 'active' ELSE status END
-    WHERE id=$5 AND plan<>'platform' RETURNING id,name,plan,subscription_status,billing_cycle,subscription_price_gnf,current_period_end`,[plan,status,billingCycle,price,Number(req.params.id)]);
+    WHERE id=$4 AND plan<>'platform' RETURNING id,name,plan,subscription_status,billing_cycle,subscription_price_gnf,current_period_end`,[plan,status,price,Number(req.params.id)]);
   if(!r.rowCount)return res.status(404).json({error:'Entreprise introuvable.'});
   res.json(r.rows[0]);
 });
@@ -658,7 +745,7 @@ app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=comp
 app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const range=req.query.range==='year'?"date_trunc('year',NOW())":req.query.range==='month'?"date_trunc('month',NOW())":"date_trunc('day',NOW())";const cid=companyId(req);const [sales,expenses,purchases,receivables,stock,margin]=await Promise.all([pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected,COALESCE(SUM(total-paid),0) receivables FROM invoices WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total),0) total FROM purchases WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total-paid),0) total FROM invoices WHERE company_id=$1`,[cid]),pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(stock*purchase_price),0) valuation FROM products WHERE company_id=$1`,[cid]),pool.query(`SELECT COALESCE(SUM(ii.line_total-(ii.quantity*ii.purchase_price)),0) AS gross_margin FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 AND i.created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
 app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
 app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false}=req.body||{};if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,logoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
-app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '7 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role) VALUES($1,$2,$3,$4,'Administrateur')`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
+app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role) VALUES($1,$2,$3,$4,'Administrateur')`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
 
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
 
