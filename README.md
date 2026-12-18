@@ -158,3 +158,13 @@ Cette version ajoute :
 6. L'espace des entreprises reste à `/` et le portail central est à `/admin`.
 
 **Important :** la preuve de paiement n'est pas une confirmation bancaire. L'administrateur doit vérifier lui-même la réception réelle des fonds dans son portefeuille Orange Money avant de cliquer sur « Valider ».
+
+## Paramètres, profil et suppressions
+
+Les paramètres avancés sont propres à chaque entreprise : identité et documents, langue et fuseau horaire, établissements, moyens de paiement, notifications, sécurité, sauvegardes et abonnement.
+
+Les règles opérationnelles disponibles permettent notamment d'exiger un client sur une facture, d'exiger un fournisseur sur un achat, de choisir le moyen de paiement proposé par défaut et de définir le seuil de stock faible proposé lors de la création d'un produit. Les contrôles client/fournisseur sont appliqués côté serveur.
+
+Chaque utilisateur dispose d'un profil personnel distinct des coordonnées de l'entreprise. La suppression du profil ne supprime pas l'entreprise. La suppression de l'entreprise est une opération distincte réservée à son administrateur, avec revalidation du mot de passe et confirmation de l'export des données.
+
+Les éléments archivés dans la corbeille peuvent être restaurés ou supprimés séparément. Les factures et achats qui portent une traçabilité comptable ou de stock ne sont pas effacés définitivement par ce mécanisme.
