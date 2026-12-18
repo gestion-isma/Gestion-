@@ -168,3 +168,4 @@ Les règles opérationnelles disponibles permettent notamment d'exiger un client
 Chaque utilisateur dispose d'un profil personnel distinct des coordonnées de l'entreprise. La suppression du profil ne supprime pas l'entreprise. La suppression de l'entreprise est une opération distincte réservée à son administrateur, avec revalidation du mot de passe et confirmation de l'export des données.
 
 Les éléments archivés dans la corbeille peuvent être restaurés ou supprimés séparément. Les factures et achats qui portent une traçabilité comptable ou de stock ne sont pas effacés définitivement par ce mécanisme.
+Le workflow GitHub Actions `.github/workflows/validate.yml` exécute `node --check` sur le serveur et le JavaScript de l’interface lors des mises à jour de la branche et des pull requests.
