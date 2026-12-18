@@ -508,9 +508,15 @@ async function audit(req, action, details = {}) {
 
 // Abonnement ISMAGLOBAL : essai de 21 jours et paiement manuel Orange Money.
 const SUBSCRIPTION_PLANS = {
-  starter: { name: 'Starter', monthly: 80000 },
-  pro: { name: 'Pro', monthly: 110000 }
+  starter: { name: 'Starter', cycles: { monthly: 80000 } },
+  pro: { name: 'Pro', cycles: { monthly: 110000, semiannual: 460000, yearly: 600000 } }
 };
+const SUBSCRIPTION_CYCLES = {
+  monthly: { label: '1 mois', interval: '1 month' },
+  semiannual: { label: '6 mois', interval: '6 months' },
+  yearly: { label: '12 mois', interval: '12 months' }
+};
+const subscriptionPrice = (planCode, cycle) => SUBSCRIPTION_PLANS[planCode]?.cycles?.[cycle] ?? null;
 const ORANGE_MONEY_NUMBER = process.env.ISMAGLOBAL_ORANGE_MONEY_NUMBER || '610497763';
 app.get('/api/subscription', requireAuth, async (req,res) => {
   try {
@@ -522,7 +528,7 @@ app.get('/api/subscription', requireAuth, async (req,res) => {
     const trialDays = c.trial_ends_at ? Math.max(0, Math.ceil((new Date(c.trial_ends_at).getTime()-now)/86400000)) : 0;
     res.json({...c, trial_days_remaining:trialDays, trial_expired:c.subscription_status==='trialing' && trialDays===0,
       orange_money_number: ORANGE_MONEY_NUMBER,
-      plans:[{code:'starter',name:'Starter',monthly:80000},{code:'pro',name:'Pro',monthly:110000}]});
+      plans:Object.entries(SUBSCRIPTION_PLANS).map(([code,plan])=>({code,name:plan.name,cycles:Object.entries(plan.cycles).map(([cycle,price])=>({code:cycle,label:SUBSCRIPTION_CYCLES[cycle].label,price}))}))});
   } catch(e) { console.error('Abonnement :',e); res.status(500).json({error:'Impossible de charger votre abonnement.'}); }
 });
 app.get('/api/subscription/payments', requireAuth, async (req,res) => {
@@ -531,11 +537,13 @@ app.get('/api/subscription/payments', requireAuth, async (req,res) => {
   res.json(r.rows);
 });
 app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin, async (req,res) => {
-  const { planCode, senderPhone, transactionReference, note, proofData } = req.body || {};
-  const plan = SUBSCRIPTION_PLANS[String(planCode || '').toLowerCase()];
+  const { planCode, billingCycle, senderPhone, transactionReference, note, proofData } = req.body || {};
+  const code = String(planCode || '').toLowerCase();
+  const cycle = String(billingCycle || 'monthly').toLowerCase();
+  const price = subscriptionPrice(code, cycle);
   const phone = String(senderPhone || '').trim();
   const reference = String(transactionReference || '').trim();
-  if (!plan) return res.status(400).json({error:'Choisissez une formule valide.'});
+  if (price === null) return res.status(400).json({error:'Cette durée n’est pas disponible pour la formule choisie.'});
   if (!/^\+?[0-9 ]{8,18}$/.test(phone)) return res.status(400).json({error:'Saisissez le numéro Orange Money utilisé pour le dépôt.'});
   if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
   if (!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(String(proofData||'')) || String(proofData).length>8*1024*1024) return res.status(400).json({error:'Joignez une preuve au format image ou PDF (taille maximale 6 Mo).'});
@@ -543,9 +551,9 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
   if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
   try {
     const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,sender_phone,payment_note,proof_data,status)
-      VALUES($1,$2,$3,'monthly','Orange Money','manual',$4,$5,$6,$7,'pending') RETURNING id,plan_code,amount_gnf,status,created_at`,
-      [companyId(req),String(planCode).toLowerCase(),plan.monthly,reference || null,phone,String(note || '').trim(),String(proofData)]);
-    await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode,amount:plan.monthly}).catch(()=>{});
+      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
+      [companyId(req),code,price,cycle,reference || null,phone,String(note || '').trim(),String(proofData)]);
+    await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode:code,billingCycle:cycle,amount:price}).catch(()=>{});
     res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
   } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
 });
@@ -561,12 +569,12 @@ app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, asyn
       WHERE ac.code_hash=$1 AND ac.company_id=$2 AND ac.redeemed_at IS NULL AND ac.expires_at>NOW() AND p.status='paid' FOR UPDATE OF ac`,[codeHash,companyId(req)]);
     if(!found.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Code incorrect, expiré, déjà utilisé ou associé à une autre entreprise.'});}
     const item=found.rows[0];
-    const plan=SUBSCRIPTION_PLANS[item.plan_code];
-    if(!plan || Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond plus à une formule valide.'});}
+    const legacyPrice=subscriptionPrice(item.plan_code,'monthly');
+    if(legacyPrice===null || Number(item.amount_gnf)!==legacyPrice){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond plus à une formule mensuelle valide.'});}
     await client.query(`UPDATE subscription_activation_codes SET redeemed_at=NOW() WHERE id=$1`,[item.id]);
     const updated=await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,
       subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active'
-      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,[item.plan_code,plan.monthly,companyId(req)]);
+      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,[item.plan_code,legacyPrice,companyId(req)]);
     await client.query('COMMIT');
     await audit(req,'subscription.code_redeemed',{paymentId:item.payment_id,planCode:item.plan_code}).catch(()=>{});
     res.json({ok:true,subscription:updated.rows[0],message:'Code accepté. Votre abonnement est maintenant actif pour un mois.'});
@@ -611,11 +619,12 @@ app.post('/api/platform/payments/:id/approve', requirePlatformAdmin, async(req,r
  const client=await pool.connect(); try{await client.query('BEGIN');
  const p=await client.query(`SELECT p.*,c.name company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id WHERE p.id=$1 FOR UPDATE OF p`,[Number(req.params.id)]);
  if(!p.rowCount||p.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'Cette demande n’est plus en attente.'});}
- const item=p.rows[0],plan=SUBSCRIPTION_PLANS[item.plan_code]; if(!plan||Number(item.amount_gnf)!==plan.monthly){await client.query('ROLLBACK');return res.status(400).json({error:'Montant ou formule invalide.'});}
+ const item=p.rows[0],cycle=String(item.billing_cycle||'monthly'),price=subscriptionPrice(item.plan_code,cycle),cycleConfig=SUBSCRIPTION_CYCLES[cycle];
+ if(price===null || !cycleConfig || Number(item.amount_gnf)!==price){await client.query('ROLLBACK');return res.status(400).json({error:'Montant, formule ou durée invalide.'});}
  await client.query(`UPDATE platform_payments SET status='paid',paid_at=NOW(),rejection_reason=NULL WHERE id=$1`,[item.id]);
- await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active' WHERE id=$3`,[item.plan_code,plan.monthly,item.company_id]);
+ await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle=$2,subscription_price_gnf=$3,subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+$4::interval,status='active' WHERE id=$5`,[item.plan_code,cycle,price,cycleConfig.interval,item.company_id]);
  await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.payment.approved',$3)`,[req.session.user.companyId,req.session.user.id,JSON.stringify({paymentId:item.id,companyId:item.company_id,amount:item.amount_gnf})]);
- await client.query('COMMIT'); res.json({ok:true,company_name:item.company_name,plan_code:item.plan_code,amount_gnf:item.amount_gnf,message:'Paiement confirmé et abonnement activé automatiquement pour un mois.'});
+ await client.query('COMMIT'); res.json({ok:true,company_name:item.company_name,plan_code:item.plan_code,billing_cycle:cycle,amount_gnf:item.amount_gnf,message:`Paiement confirmé et abonnement activé automatiquement pour ${cycleConfig.label.toLowerCase()}.`});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Validation paiement:',e);res.status(500).json({error:'Impossible de valider ce paiement.'});}finally{client.release();}
 });
 app.post('/api/platform/payments/:id/reject', requirePlatformAdmin, async(req,res)=>{
