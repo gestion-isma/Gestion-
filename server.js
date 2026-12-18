@@ -457,6 +457,9 @@ app.post('/api/trash/:type/:id/restore', requirePermission('audit.view'), async(
 app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,res)=>{
   const table=trashTables[req.params.type]; if(!table)return res.status(400).json({error:'Type de document invalide.'});
   try {
+    if(req.session.user.role!=='Administrateur')return res.status(403).json({error:'La suppression définitive est réservée à l’administrateur de l’entreprise.'});
+    const actor=await pool.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
+    if(!actor.rowCount||!(await bcrypt.compare(String(req.body?.currentPassword||''),actor.rows[0].password_hash)))return res.status(403).json({error:'Mot de passe actuel incorrect.'});
     if(table==='invoices'){
       const inv=await pool.query('SELECT id FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!inv.rowCount)return res.status(404).json({error:'Facture introuvable dans la corbeille.'});
@@ -471,6 +474,7 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
       const links=await pool.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[Number(req.params.id),companyId(req)]);
       if(links.rows[0].linked)return res.status(409).json({error:'Suppression définitive bloquée : ce fournisseur possède un historique d’achats ou de paiements.'});
     }
+    await audit(req,'trash.permanent_delete',{type:req.params.type,id:Number(req.params.id)});
     const r=await pool.query(`DELETE FROM ${table} WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL RETURNING id`,[Number(req.params.id),companyId(req)]);
     if(!r.rowCount)return res.status(404).json({error:'Élément introuvable dans la corbeille.'});res.json({ok:true});
   }catch(e){if(e.code==='23503')return res.status(409).json({error:'Suppression définitive impossible : cet élément est lié à des opérations conservées.'});console.error(e);res.status(500).json({error:'Suppression définitive impossible.'})}
