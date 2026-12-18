@@ -757,6 +757,73 @@ app.get('/api/security/activity',requireCompanyAdmin,async(req,res)=>{const r=aw
 app.post('/api/security/password',requireAuth,async(req,res)=>{const {currentPassword,newPassword}=req.body||{};if(typeof newPassword!=='string'||newPassword.length<10)return res.status(400).json({error:'Le nouveau mot de passe doit contenir au moins 10 caractères.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);if(!r.rowCount||!(await bcrypt.compare(String(currentPassword||''),r.rows[0].password_hash)))return res.status(400).json({error:'Mot de passe actuel incorrect.'});const hash=await bcrypt.hash(newPassword,12);await pool.query('UPDATE users SET password_hash=$1 WHERE id=$2 AND company_id=$3',[hash,req.session.user.id,companyId(req)]);await audit(req,'security.password.change');res.json({ok:true,message:'Mot de passe modifié. Déconnectez vos autres appareils depuis la liste des sessions.'})});
 app.get('/api/security/sessions',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT sid,expire,(sid=$1) AS current FROM user_sessions WHERE sess->'user'->>'id'=$2 AND expire>NOW() ORDER BY expire DESC`,[req.sessionID,String(req.session.user.id)]);res.json(r.rows.map(x=>({id:x.sid,expires_at:x.expire,current:x.current}))) });
 app.delete('/api/security/sessions/:sid',requireAuth,async(req,res)=>{if(req.params.sid===req.sessionID)return res.status(400).json({error:'La session actuelle ne peut pas être supprimée ici.'});const r=await pool.query(`DELETE FROM user_sessions WHERE sid=$1 AND sess->'user'->>'id'=$2 RETURNING sid`,[req.params.sid,String(req.session.user.id)]);if(!r.rowCount)return res.status(404).json({error:'Session introuvable.'});await audit(req,'security.session.revoke');res.json({ok:true})});
+
+app.get('/api/profile',requireAuth,async(req,res)=>{
+  const r=await pool.query('SELECT id,full_name,email,phone,role,created_at FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
+  if(!r.rowCount)return res.status(404).json({error:'Profil introuvable.'});
+  res.json(r.rows[0]);
+});
+app.patch('/api/profile',requireAuth,async(req,res)=>{
+  const name=String(req.body?.fullName||'').trim();
+  const email=String(req.body?.email||'').trim().toLowerCase();
+  const phone=String(req.body?.phone||'').trim();
+  if(name.length<2||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||phone.length>40)
+    return res.status(400).json({error:'Vérifiez le nom, l’adresse e-mail et le téléphone.'});
+  try{
+    const r=await pool.query('UPDATE users SET full_name=$1,email=$2,phone=$3 WHERE id=$4 AND company_id=$5 AND active=TRUE RETURNING id,full_name,email,phone,role,created_at',[name,email,phone,req.session.user.id,companyId(req)]);
+    if(!r.rowCount)return res.status(404).json({error:'Compte introuvable ou désactivé.'});
+    req.session.user.name=r.rows[0].full_name;
+    req.session.user.email=r.rows[0].email;
+    await audit(req,'profile.update');
+    res.json(r.rows[0]);
+  }catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cette adresse e-mail est déjà utilisée.':'Mise à jour du profil impossible.'})}
+});
+app.delete('/api/profile',requireAuth,async(req,res)=>{
+  const password=String(req.body?.currentPassword||'');
+  const confirmEmail=String(req.body?.confirmEmail||'').trim().toLowerCase();
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const u=await client.query('SELECT id,company_id,full_name,email,password_hash,role FROM users WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.session.user.id,companyId(req)]);
+    if(!u.rowCount)throw new Error('Compte introuvable.');
+    const user=u.rows[0];
+    if(confirmEmail!==user.email.toLowerCase()||!(await bcrypt.compare(password,user.password_hash)))throw new Error('Mot de passe ou adresse e-mail de confirmation incorrect.');
+    if(user.role==='Administrateur'){
+      const others=await client.query("SELECT COUNT(*)::int n FROM users WHERE company_id=$1 AND id<>$2 AND active=TRUE AND role='Administrateur'",[user.company_id,user.id]);
+      if(others.rows[0].n===0)throw new Error('Vous êtes le dernier administrateur actif. Transférez d’abord le rôle Administrateur à un autre compte ou supprimez séparément l’entreprise.');
+    }
+    await client.query("INSERT INTO platform_deletion_log(entity_type,entity_id,company_id,actor_user_id,entity_label,metadata) VALUES('user',$1,$2,$1,$3,$4)",[user.id,user.company_id,user.email,JSON.stringify({reason:'self_service_account_deletion'})]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.id)]);
+    await client.query('DELETE FROM users WHERE id=$1 AND company_id=$2',[user.id,user.company_id]);
+    await client.query('COMMIT');
+    req.session.destroy(()=>{});
+    res.json({ok:true,message:'Votre compte personnel a été supprimé.'});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Suppression du compte impossible.'})}
+  finally{client.release()}
+});
+app.delete('/api/company',requireAuth,async(req,res)=>{
+  if(req.session.user.isPlatformAdmin||req.session.user.role!=='Administrateur')
+    return res.status(403).json({error:'Seul l’administrateur principal de cet espace peut supprimer l’entreprise.'});
+  const password=String(req.body?.currentPassword||'');
+  const confirmName=String(req.body?.confirmCompanyName||'').trim();
+  if(req.body?.exportConfirmed!==true)return res.status(400).json({error:'Confirmez d’abord avoir exporté et conservé vos données.'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const u=await client.query('SELECT u.password_hash,c.id company_id,c.name company_name FROM users u JOIN companies c ON c.id=u.company_id WHERE u.id=$1 AND c.id=$2 FOR UPDATE OF u,c',[req.session.user.id,companyId(req)]);
+    if(!u.rowCount)throw new Error('Entreprise introuvable.');
+    const row=u.rows[0];
+    if(confirmName!==row.company_name||!(await bcrypt.compare(password,row.password_hash)))throw new Error('Le nom exact de l’entreprise ou le mot de passe est incorrect.');
+    await client.query("INSERT INTO platform_deletion_log(entity_type,entity_id,company_id,actor_user_id,entity_label,metadata) VALUES('company',$1,$1,$2,$3,$4)",[row.company_id,req.session.user.id,row.company_name,JSON.stringify({reason:'owner_requested_permanent_deletion',export_confirmed:true})]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'companyId'=$1",[String(row.company_id)]);
+    await client.query('DELETE FROM companies WHERE id=$1',[row.company_id]);
+    await client.query('COMMIT');
+    req.session.destroy(()=>{});
+    res.json({ok:true,message:'L’espace entreprise et ses données ont été supprimés définitivement.'});
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(e.code==='23503'?409:400).json({error:e.code==='23503'?'Suppression bloquée : certaines données sont liées à des éléments qui doivent être traités séparément. Contactez le support ISMAGLOBAL.':(e.message||'Suppression de l’entreprise impossible.')})}
+  finally{client.release()}
+});
+
 app.get('/api/data/export',requireCompanyAdmin,async(req,res)=>{try{const cid=companyId(req),data={format:'ISMAGLOBAL-JSON-1',exported_at:new Date().toISOString(),company_id:cid,tables:{}};let count=0;for(const table of SETTINGS_TABLES){const r=await pool.query(`SELECT * FROM ${table} WHERE company_id=$1`,[cid]);data.tables[table]=r.rows;count+=r.rowCount}const invoiceLines=await pool.query('SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[cid]);const purchaseLines=await pool.query('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[cid]);data.tables.invoice_items=invoiceLines.rows;data.tables.purchase_items=purchaseLines.rows;count+=invoiceLines.rowCount+purchaseLines.rowCount;const fileName=`ismaglobal-sauvegarde-${cid}-${new Date().toISOString().slice(0,10)}.json`;await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'export_json',fileName,count]);await audit(req,'data.export',{recordCount:count});res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition',`attachment; filename="${fileName}"`);res.send(JSON.stringify(data,null,2))}catch(e){console.error('Export:',e);res.status(500).json({error:'Exportation impossible.'})}});
 app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{const payload=req.body||{};const cid=companyId(req);if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object')return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','invoices','purchases','invoice_items','purchase_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_sessions','cash_movements','role_permissions','notification_preferences','app_notifications'];const child={invoice_items:{parent:'invoices',key:'invoice_id'},purchase_items:{parent:'purchases',key:'purchase_id'}};const allowed=new Set([...SETTINGS_TABLES,'invoice_items','purchase_items']);const client=await pool.connect();let restored=0;try{await client.query('BEGIN');for(const table of order){if(!allowed.has(table))continue;const rows=payload.tables[table]||[];if(!Array.isArray(rows)||rows.length>50000)throw new Error('Archive trop volumineuse ou structure incorrecte.');for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Ligne d’archive invalide.');if(child[table]){const chk=await client.query(`SELECT 1 FROM ${child[table].parent} WHERE id=$1 AND company_id=$2`,[row[child[table].key],cid]);if(!chk.rowCount)continue;if(row.product_id){const product=await client.query('SELECT 1 FROM products WHERE id=$1 AND company_id=$2',[row.product_id,cid]);if(!product.rowCount)continue}}else if(Number(row.company_id)!==Number(cid))throw new Error('L’archive contient des données d’une autre entreprise.');const cols=Object.keys(row);if(!cols.length)continue;const values=cols.map(k=>row[k]);const placeholders=cols.map((_,i)=>`$${i+1}`).join(',');const colSql=cols.map(k=>'"'+k.replace(/"/g,'')+'"').join(',');let conflict='ON CONFLICT DO NOTHING';if(table==='company_settings')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');if(table==='notification_preferences')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');const result=await client.query(`INSERT INTO ${table} (${colSql}) VALUES (${placeholders}) ${conflict}`,values);restored+=result.rowCount;}}
 for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});}await client.query('COMMIT');await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);await audit(req,'data.restore',{restored});res.json({ok:true,restored,message:`Restauration fusionnée terminée : ${restored} enregistrement(s) ajouté(s). Les enregistrements existants n’ont pas été supprimés ni écrasés, sauf les paramètres généraux.`});}catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Restauration impossible.'})}finally{client.release()}});
