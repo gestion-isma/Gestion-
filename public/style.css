@@ -466,3 +466,121 @@ body.public-menu-open{overflow:hidden}
   #appView .date-pill{align-self:flex-start}
   #appView .quick-grid{grid-template-columns:1fr}
 }
+
+
+/* ISMAGLOBAL — adaptation mobile des formulaires, tableaux et factures. */
+@media(max-width:700px){
+  #appView .table-card{
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    overflow:hidden;
+  }
+  #appView .table-toolbar{
+    flex-wrap:wrap;
+    align-items:stretch;
+    gap:10px;
+    padding:13px 12px;
+  }
+  #appView .table-toolbar h3{
+    flex:1 1 100%;
+    line-height:1.4;
+  }
+  #appView .table-toolbar .search,
+  #appView .table-toolbar input{
+    flex:1 1 100%;
+    width:100%;
+    min-width:0;
+    min-height:42px;
+    font-size:14px;
+  }
+  #appView .table-wrap{
+    display:block;
+    width:100%;
+    max-width:100%;
+    overflow-x:auto;
+    overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-x:contain;
+    scrollbar-width:thin;
+  }
+  #appView .table-wrap table{
+    width:max-content;
+    min-width:100%;
+    white-space:nowrap;
+  }
+  #appView .table-wrap th,
+  #appView .table-wrap td{
+    padding:11px 12px;
+    font-size:11px;
+  }
+  #appView .form-card{
+    padding:14px;
+    overflow:hidden;
+  }
+  #appView .form-grid{
+    grid-template-columns:minmax(0,1fr);
+    gap:0;
+  }
+  #appView .form-grid label,
+  #appView .auth-form label,
+  #appView .invoice-summary label{
+    min-width:0;
+    width:100%;
+    overflow-wrap:anywhere;
+  }
+  #appView .form-grid input,
+  #appView .form-grid select,
+  #appView .form-grid textarea,
+  #appView input,
+  #appView select,
+  #appView textarea{
+    max-width:100%;
+    min-width:0;
+    font-size:16px;
+  }
+  #appView .form-actions{
+    flex-wrap:wrap;
+    justify-content:stretch;
+    gap:8px;
+  }
+  #appView .form-actions button{
+    flex:1 1 130px;
+    min-height:42px;
+  }
+  #appView .invoice-line{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:9px;
+    padding:10px;
+  }
+  #appView .invoice-line label{
+    min-width:0;
+    overflow-wrap:anywhere;
+  }
+  #appView .invoice-line input,
+  #appView .invoice-line select{
+    min-width:0;
+    width:100%;
+    font-size:16px;
+  }
+  #appView .invoice-summary{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:10px;
+  }
+  #appView .invoice-summary>*{
+    min-width:0;
+  }
+  #appView .invoice-summary input{
+    width:100%;
+    min-width:0;
+    font-size:16px;
+  }
+}
+@media(max-width:380px){
+  #appView .table-wrap th,
+  #appView .table-wrap td{padding:10px 9px}
+  #appView .invoice-summary{grid-template-columns:minmax(0,1fr)}
+  #appView .invoice-summary .total-box{grid-column:auto}
+  #appView .invoice-line{padding:8px;gap:7px}
+  #appView .form-card{padding:12px}
+}
