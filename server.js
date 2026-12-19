@@ -998,7 +998,65 @@ app.patch('/api/platform/companies/:id/subscription', requirePlatformAdmin, asyn
 app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||quantity::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||quantity::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id) FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
 // Ventes rapides : transaction atomique, stock décrémenté une seule fois, sans facture A4.
 app.get('/api/quick-sales',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT s.*,u.full_name cashier, (SELECT json_agg(json_build_object('product_name',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FROM quick_sale_items i WHERE i.sale_id=s.id) items FROM quick_sales s LEFT JOIN users u ON u.id=s.created_by WHERE s.company_id=$1 ORDER BY s.created_at DESC LIMIT 150`,[companyId(req)]);res.json(r.rows)});
-app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=>{const {items,paymentMethod='Espèces'}=req.body||{};if(!Array.isArray(items)||!items.length||items.length>30)return res.status(400).json({error:'Ajoutez entre 1 et 30 articles.'});const c=await pool.connect();try{await c.query('BEGIN');const cid=companyId(req);let total=0;const lines=[];for(const it of items){const id=Number(it.productId),qty=Number(it.quantity),requestedPrice=Number(it.unitPrice);if(!Number.isInteger(id)||!Number.isFinite(qty)||qty<=0||!Number.isFinite(requestedPrice)||requestedPrice<0)throw new Error('Produit, quantité ou prix invalide.');const r=await c.query('SELECT id,name,stock,suggested_price,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[id,cid]);if(!r.rowCount)throw new Error('Produit introuvable.');const p=r.rows[0],price=requestedPrice;if(Math.abs(price-Number(p.suggested_price||0))>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');if(Number(p.stock)<qty)throw new Error('Stock insuffisant pour '+p.name+'.');if(price<=0)throw new Error('Définissez un prix de vente valide pour '+p.name+'.');total+=price*qty;lines.push({p,qty,price});}const sale=await c.query(`INSERT INTO quick_sales(company_id,total,paid,payment_method,created_by) VALUES($1,$2,$2,$3,$4) RETURNING *`,[cid,total,String(paymentMethod).slice(0,40),req.session.user.id]);for(const x of lines){await c.query('INSERT INTO quick_sale_items(sale_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[sale.rows[0].id,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);await c.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[x.qty,x.p.id,cid]);await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,[cid,x.p.id,x.qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);}await c.query('COMMIT');await audit(req,'quick_sale.create',{saleId:sale.rows[0].id,total});res.status(201).json({sale:sale.rows[0],items:lines.map(x=>({name:x.p.name,quantity:x.qty,unitPrice:x.price,lineTotal:x.qty*x.price}))});}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Vente impossible.'});}finally{c.release()}});
+app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=>{
+ const {items,paymentMethod='Espèces'}=req.body||{};
+ const requestKey=String(req.body?.requestKey||'').trim();
+ if(!requestKey||requestKey.length>100)return res.status(400).json({error:'Clé de requête invalide. Veuillez réessayer.'});
+ if(!Array.isArray(items)||!items.length||items.length>30)return res.status(400).json({error:'Ajoutez entre 1 et 30 articles.'});
+ if(!['Espèces','Orange Money','MTN Mobile Money'].includes(paymentMethod))return res.status(400).json({error:'Mode de paiement invalide.'});
+ const client=await pool.connect();
+ try{
+   await client.query('BEGIN');
+   const cid=companyId(req);
+   const prior=await client.query('SELECT * FROM quick_sales WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[cid,requestKey]);
+   if(prior.rowCount){
+     const oldItems=await client.query('SELECT product_name AS name,quantity,unit_price AS "unitPrice",line_total AS "lineTotal" FROM quick_sale_items WHERE sale_id=$1 ORDER BY id',[prior.rows[0].id]);
+     await client.query('COMMIT');
+     return res.json({sale:prior.rows[0],items:oldItems.rows,duplicate:true});
+   }
+   let total=0;
+   const lines=[];
+   const quantitiesByProduct=new Map();
+   for(const it of items){
+     const id=Number(it.productId),qty=Number(it.quantity),requestedPrice=Number(it.unitPrice);
+     if(!Number.isInteger(id)||id<=0||!Number.isFinite(qty)||qty<=0||!Number.isFinite(requestedPrice)||requestedPrice<=0)
+       throw new Error('Produit, quantité ou prix invalide.');
+     const r=await client.query('SELECT id,name,stock,suggested_price,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[id,cid]);
+     if(!r.rowCount)throw new Error('Produit introuvable.');
+     const p=r.rows[0],price=requestedPrice;
+     if(Math.abs(price-Number(p.suggested_price||0))>0.0001&&!(await hasPermission(req,'invoices.price_override')))
+       throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
+     total+=price*qty;
+     lines.push({p,qty,price});
+     quantitiesByProduct.set(id,(quantitiesByProduct.get(id)||0)+qty);
+   }
+   for(const [id,qty] of quantitiesByProduct){
+     const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
+     if(Number(product.stock)<qty)throw new Error('Stock insuffisant pour '+product.name+'. Disponible : '+product.stock+'.');
+   }
+   const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,total,paid,payment_method,created_by)
+     VALUES($1,$2,$3,$3,$4,$5) RETURNING *`,[cid,requestKey,total,paymentMethod,req.session.user.id]);
+   for(const x of lines){
+     await client.query('INSERT INTO quick_sale_items(sale_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',
+       [sale.rows[0].id,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
+   }
+   for(const [id,qty] of quantitiesByProduct){
+     await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
+     await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
+       [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
+   }
+   await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
+     [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
+   await client.query('COMMIT');
+   res.status(201).json({sale:sale.rows[0],items:lines.map(x=>({name:x.p.name,quantity:x.qty,unitPrice:x.price,lineTotal:x.qty*x.price}))});
+ }catch(e){
+   await client.query('ROLLBACK').catch(()=>{});
+   if(e.code==='23505')return res.status(409).json({error:'Cette vente a peut-être déjà été enregistrée. Actualisez l’historique avant de réessayer.'});
+   if(e.message&&/Produit|Stock insuffisant|prix|mode de paiement/i.test(e.message))return res.status(400).json({error:e.message});
+   console.error('Vente rapide :',e);
+   res.status(500).json({error:'Impossible d’enregistrer cette vente.'});
+ }finally{client.release();}
+});
 
 // Annuaire clients et fournisseurs, isolé par entreprise.
 for (const [kind, table] of [['customers','customers'],['suppliers','suppliers']]) {
