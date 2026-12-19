@@ -129,7 +129,8 @@ const safeUser = (u) => ({
   name: u.full_name,
   email: u.email,
   role: u.role,
-  isPlatformAdmin: Boolean(u.is_platform_admin)
+  isPlatformAdmin: Boolean(u.is_platform_admin),
+  platformAdminType: u.platform_admin_type || 'owner'
 });
 const requireAuth = async (req, res, next) => {
   if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
@@ -602,11 +603,32 @@ app.get("/api/invoices/:id", requirePermission("invoices.view"), async (req, res
 });
 
 
-const requirePlatformAdmin = (req, res, next) => {
+const requirePlatformAdmin = async (req, res, next) => {
   if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
   if (!req.session.user.isPlatformAdmin) return res.status(403).json({ error: "Accès réservé à l'administration centrale ISMAGLOBAL." });
-  next();
+  try {
+    const current = await pool.query('SELECT active,is_platform_admin,platform_admin_type FROM users WHERE id=$1', [req.session.user.id]);
+    if (!current.rowCount || !current.rows[0].active || !current.rows[0].is_platform_admin) {
+      req.session.destroy(() => {});
+      return res.status(403).json({ error: "Votre accès à l'administration centrale a été retiré." });
+    }
+    const adminType = current.rows[0].platform_admin_type || 'owner';
+    req.session.user.platformAdminType = adminType;
+    if (adminType === 'secondary') {
+      const allowed = (req.method === 'GET' && (req.path === '/payments' || /^\\/payments\\/\\d+\\/proof$/.test(req.path)))
+        || (req.method === 'POST' && /^\\/payments\\/\\d+\\/(approve|reject)$/.test(req.path));
+      if (!allowed) return res.status(403).json({ error: "Votre accès est limité à la validation ou au refus des abonnements." });
+    }
+    next();
+  } catch (error) {
+    console.error("Vérification administrateur central :", error);
+    res.status(503).json({ error: "Vérification des accès indisponible." });
+  }
 };
+const requirePlatformOwner = (req, res, next) => requirePlatformAdmin(req, res, () => {
+  if ((req.session.user.platformAdminType || 'owner') !== 'owner') return res.status(403).json({ error: "Cette fonction est réservée au propriétaire d'ISMAGLOBAL." });
+  next();
+});
 const requireCompanyAdmin = (req, res, next) => {
   if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
   if (!req.session.user.isPlatformAdmin && !['Administrateur','Gérant'].includes(req.session.user.role)) return res.status(403).json({ error: "Permission insuffisante." });
@@ -693,6 +715,42 @@ app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, asyn
   } catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Activation code :',e);res.status(500).json({error:'Impossible d’activer ce code pour le moment.'});} finally{client.release();}
 });
 
+// Gestion des administrateurs secondaires : seul le propriétaire peut gérer leurs accès.
+app.get('/api/platform/administrators', requirePlatformOwner, async (req,res) => {
+  const r = await pool.query("SELECT id,full_name,email,active,created_at FROM users WHERE is_platform_admin=TRUE AND platform_admin_type='secondary' ORDER BY created_at DESC");
+  res.json(r.rows);
+});
+app.post('/api/platform/administrators', requirePlatformOwner, async (req,res) => {
+  const name=String(req.body?.name||'').trim().slice(0,120);
+  const email=normalizeEmail(req.body?.email);
+  const password=String(req.body?.password||'');
+  if(!name || !validEmail(email)) return res.status(400).json({error:"Nom et adresse e-mail valide obligatoires."});
+  if(password.length<12 || password.length>128) return res.status(400).json({error:"Le mot de passe initial doit contenir entre 12 et 128 caractères."});
+  try {
+    const passwordHash=await bcrypt.hash(password,12);
+    const result=await pool.query(
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur secondaire',TRUE,'secondary',TRUE,NOW()) RETURNING id,full_name,email,active,created_at",
+      [req.session.user.companyId,name,email,passwordHash]
+    );
+    await pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.secondary_admin.created',$3)",
+      [req.session.user.companyId,req.session.user.id,JSON.stringify({secondaryAdminId:result.rows[0].id,email})]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==='23505') return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});
+    console.error("Création administrateur secondaire :",error);
+    res.status(500).json({error:"Impossible de créer cet administrateur secondaire."});
+  }
+});
+app.patch('/api/platform/administrators/:id', requirePlatformOwner, async (req,res) => {
+  const id=Number(req.params.id), active=req.body?.active;
+  if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean') return res.status(400).json({error:"Demande invalide."});
+  const result=await pool.query("UPDATE users SET active=$1 WHERE id=$2 AND is_platform_admin=TRUE AND platform_admin_type='secondary' RETURNING id,full_name,email,active,created_at",[active,id]);
+  if(!result.rowCount) return res.status(404).json({error:"Administrateur secondaire introuvable."});
+  await pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4)",
+    [req.session.user.companyId,req.session.user.id,active?'platform.secondary_admin.reactivated':'platform.secondary_admin.disabled',JSON.stringify({secondaryAdminId:id,email:result.rows[0].email})]);
+  res.json(result.rows[0]);
+});
+
 // Administration centrale : liste, activation, suspension et désactivation des espaces.
 app.get('/api/platform/companies', requirePlatformAdmin, async (req,res) => {
   const r = await pool.query(`SELECT c.id,c.name,c.owner_name,c.email,c.phone,c.status,c.plan,c.created_at,
@@ -736,7 +794,8 @@ app.get('/api/platform/summary', requirePlatformAdmin, async (req,res) => {
   res.json({...r.rows[0],collected_month:payments.rows[0].collected});
 });
 app.get('/api/platform/payments', requirePlatformAdmin, async(req,res)=>{
-  const r=await pool.query(`SELECT p.id,p.company_id,p.plan_code,p.amount_gnf,p.billing_cycle,p.payment_method,p.provider,p.provider_reference,p.detected_reference,p.sender_phone,p.payment_note,p.status,p.rejection_reason,p.created_at,p.paid_at,(p.proof_data IS NOT NULL) AS proof_available,c.name AS company_name,c.owner_name,c.email AS company_email FROM platform_payments p JOIN companies c ON c.id=p.company_id ORDER BY p.created_at DESC LIMIT 200`);
+  const pendingOnly=req.session.user.platformAdminType==='secondary' ? "WHERE p.status='pending'" : "";
+  const r=await pool.query(`SELECT p.id,p.company_id,p.plan_code,p.amount_gnf,p.billing_cycle,p.payment_method,p.provider,p.provider_reference,p.detected_reference,p.sender_phone,p.payment_note,p.status,p.rejection_reason,p.created_at,p.paid_at,(p.proof_data IS NOT NULL) AS proof_available,c.name AS company_name,c.owner_name,c.email AS company_email FROM platform_payments p JOIN companies c ON c.id=p.company_id ${pendingOnly} ORDER BY p.created_at DESC LIMIT 200`);
   res.json(r.rows);
 });
 app.get('/api/platform/payments/:id/proof', requirePlatformAdmin, async(req,res)=>{
