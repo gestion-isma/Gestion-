@@ -392,3 +392,13 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - Le déploiement Render correspondant est confirmé Live.
 - L'audit des noms de variables Render a révélé que NODE_ENV était absent et qu'une variable mal orthographiée NOD_ENVE existait. NODE_ENV=production a été ajoutée pour activer explicitement le mode production, notamment les cookies de session sécurisés et la configuration TLS PostgreSQL prévue par le serveur. Le déploiement déclenché par ce changement doit être confirmé Live avant clôture.
 - Les variables BREVO_API_KEY et EMAIL_FROM ne figurent pas parmi les variables directement déclarées ; les groupes Render liés doivent encore être vérifiés. Aucun secret n'a été inventé ni modifié.
+
+
+## 4.21 — État vérifié de la continuité des données (19 décembre 2026)
+
+- La base PostgreSQL `gestora-db` répond et reste sur le plan Free ; l'API Render indique une expiration le **16 janvier 2027 à 02 h 43 UTC**. Aucune conversion payante ni migration n'a été lancée.
+- Le dépôt contient `scripts/backup-db.sh` : il produit un dump PostgreSQL au format custom, vérifie sa lisibilité avec `pg_restore --list` et calcule une empreinte SHA-256.
+- Ce script est manuel : aucun déclenchement planifié de ce dump n'a été constaté. Il ne transfère pas non plus le fichier hors du serveur. Un fichier placé dans le système de fichiers éphémère du service Render ne constitue pas une sauvegarde durable.
+- La table `backup_history` trace les exports/restaurations JSON par entreprise dans l'application ; elle ne prouve pas l'existence d'un dump PostgreSQL complet ni d'une sauvegarde gérée par le fournisseur.
+- Aucun dump de production n'a été généré pendant cet audit et aucune restauration n'a été tentée. La production est restée en lecture seule pour les contrôles de base de données.
+- **Actions indispensables avant le 16 janvier :** réaliser un dump complet, le copier vers un stockage indépendant et chiffré, vérifier son empreinte, restaurer une copie sur une base isolée, puis décider et tester la migration ou le maintien sur une offre durable. Ne jamais tester une restauration sur la base de production.
