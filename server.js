@@ -687,9 +687,9 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
 
     for (const line of prepared) {
       await client.query(
-        `INSERT INTO invoice_items (invoice_id, product_id, product_name, quantity, unit_price, purchase_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [invoiceId, line.product.id, line.product.name, line.qty, line.price, line.product.purchase_price, line.lineTotal]
+        `INSERT INTO invoice_items (invoice_id, company_id, product_id, product_name, quantity, unit_price, purchase_price, line_total)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [invoiceId, cid, line.product.id, line.product.name, line.qty, line.price, line.product.purchase_price, line.lineTotal]
       );
     }
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
@@ -1106,8 +1106,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,request_fingerprint,cash_session_id,total,paid,payment_method,created_by)
      VALUES($1,$2,$3,$4,$5,$5,$6,$7) RETURNING *`,[cid,requestKey,requestFingerprint,cashSessionId,total,paymentMethod,req.session.user.id]);
    for(const x of lines){
-     await client.query('INSERT INTO quick_sale_items(sale_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',
-       [sale.rows[0].id,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
+     await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+       [sale.rows[0].id,cid,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
    }
    for(const [id,qty] of quantitiesByProduct){
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
@@ -1196,7 +1196,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
     const paidAmount=Math.min(Math.max(0,Number(paid)||0),total);
     if(supplierId){const sv=await client.query('SELECT id FROM suppliers WHERE id=$1 AND company_id=$2',[Number(supplierId),cid]);if(!sv.rowCount)throw new Error('Fournisseur introuvable dans cette entreprise.');}
     const pur=await client.query(`INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
-    for(const x of prepared){await client.query('INSERT INTO purchase_items(purchase_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6)',[pur.rows[0].id,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);
+    for(const x of prepared){await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);
       await client.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4',[x.q,x.cost,x.p.id,cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'purchase',$3,$4,$5)`,[cid,x.p.id,x.q,'Entrée liée à un achat',req.session.user.id]);}
     if(supplierId && paidAmount>0) await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by) VALUES($1,$2,$3,$4,$5,$6)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement à la réception',req.session.user.id]);
@@ -1512,6 +1512,9 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
         if(!cols.length)continue;
         if(cols.some(k=>!validColumns.has(k)))throw new Error('L’archive contient un champ inconnu ou interdit.');
         if(child[table]){
+          if(row.company_id!==undefined&&Number(row.company_id)!==Number(cid))
+            throw new Error('L’archive contient des lignes liées à une autre entreprise.');
+          row.company_id=cid;
           for(const [field,parent] of Object.entries(child[table])){
             const value=row[field];
             if(value===undefined||value===null)continue;
