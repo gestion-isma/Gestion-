@@ -584,3 +584,148 @@ body.public-menu-open{overflow:hidden}
   #appView .invoice-line{padding:8px;gap:7px}
   #appView .form-card{padding:12px}
 }
+
+
+/* ISMAGLOBAL — harmonisation visuelle globale, version 2026. */
+:root{
+  --navy:#142b45;
+  --blue:#3568e8;
+  --blue2:#edf3ff;
+  --ink:#1c2f46;
+  --muted:#718198;
+  --line:#e3eaf3;
+  --bg:#f4f7fc;
+  --white:#fff;
+  --green:#0b9874;
+  --shadow:0 12px 32px rgba(20,43,69,.07);
+}
+body{background:var(--bg);color:var(--ink)}
+#appView .workspace,#appView .content{background:var(--bg)}
+#appView .sidebar{
+  background:linear-gradient(165deg,#142b45 0%,#193b5d 58%,#1b4963 100%);
+  box-shadow:5px 0 24px rgba(20,43,69,.08);
+}
+#appView .side-brand{padding-bottom:24px}
+#appView .company-chip{
+  background:rgba(255,255,255,.075);
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:12px;
+}
+#appView .nav-item{
+  border-radius:11px;
+  margin:2px 4px;
+  width:calc(100% - 8px);
+  min-height:42px;
+  transition:background .18s ease,color .18s ease,transform .18s ease;
+}
+#appView .nav-item.active{
+  background:linear-gradient(100deg,#3568e8,#4b83f2);
+  box-shadow:0 7px 18px rgba(5,20,48,.25);
+}
+#appView .nav-item:hover{background:rgba(255,255,255,.12);transform:translateX(2px)}
+#appView .topbar{
+  position:relative;
+  z-index:2;
+  min-height:76px;
+  border-bottom:1px solid var(--line);
+  box-shadow:0 3px 14px rgba(20,43,69,.025);
+}
+#appView .top-kicker{color:#8293aa;letter-spacing:1.7px}
+#appView .topbar h2{color:#203751;font-weight:750}
+#appView .content{padding-top:30px;padding-bottom:34px}
+#appView .welcome h1,#appView .section-heading h1{color:#172e49;font-weight:800;letter-spacing:-.8px}
+#appView .eyebrow{letter-spacing:1.6px}
+#appView .stat-card,#appView .form-card,#appView .table-card,#appView .quick-card{
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:0 5px 20px rgba(20,43,69,.045);
+  transition:box-shadow .18s ease,border-color .18s ease,transform .18s ease;
+}
+#appView .stat-card{position:relative;overflow:hidden;padding:20px}
+#appView .stat-card:after{
+  content:"";
+  position:absolute;
+  left:0;top:0;bottom:0;width:3px;
+  background:linear-gradient(180deg,#4b83f2,#75a4ff);
+  opacity:.9;
+}
+#appView .stat-card:nth-child(4n+2):after{background:linear-gradient(180deg,#0b9874,#57c5a5)}
+#appView .stat-card:nth-child(4n+3):after{background:linear-gradient(180deg,#8761df,#b39af0)}
+#appView .stat-card:nth-child(4n):after{background:linear-gradient(180deg,#e59a32,#f4c36d)}
+#appView .stat-top i{width:34px;height:34px;border-radius:11px;background:#edf3ff;color:#3568e8}
+#appView .stat-card strong{color:#1b3451;font-size:27px;font-weight:800}
+#appView .quick-card{padding:19px}
+#appView .quick-card:hover,#appView .stat-card:hover{
+  border-color:#cbd9f0;
+  box-shadow:0 12px 28px rgba(20,43,69,.085);
+  transform:translateY(-2px);
+}
+#appView .quick-icon{width:39px;height:39px;border-radius:12px;background:#edf3ff;color:#3568e8}
+#appView .note-card{background:linear-gradient(110deg,#edf4ff,#f3f7ff);border:1px solid #dce8fb;border-radius:14px}
+#appView .form-card{padding:22px}
+#appView .form-card h3,#appView .table-toolbar h3{color:#203751;font-weight:750}
+#appView input,#appView select,#appView textarea{
+  border:1px solid #d9e3ef;
+  border-radius:10px;
+  transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
+}
+#appView input:focus,#appView select:focus,#appView textarea:focus{
+  outline:none;
+  border-color:#6b94ef;
+  box-shadow:0 0 0 3px rgba(53,104,232,.13);
+}
+#appView .primary{
+  border:1px solid #2e5fd5;
+  border-radius:10px;
+  background:linear-gradient(135deg,#3e75ee,#2e5fd5);
+  box-shadow:0 5px 13px rgba(53,104,232,.18);
+  transition:filter .16s ease,transform .16s ease,box-shadow .16s ease;
+}
+#appView .primary:hover{filter:brightness(1.04);transform:translateY(-1px);box-shadow:0 8px 18px rgba(53,104,232,.23)}
+#appView .secondary{border:1px solid #dce5ef;border-radius:10px;background:#f2f5fa;color:#3d536d}
+#appView .danger{border-radius:10px}
+#appView .table-card{background:#fff}
+#appView .table-toolbar{padding:18px 20px}
+#appView th{background:#f4f7fc;color:#77879c;font-size:10px;letter-spacing:.8px}
+#appView td{border-top:1px solid #edf1f6;color:#52647a}
+#appView tbody tr:hover td{background:#f8faff}
+#appView .date-pill{border-radius:10px;background:#fff;border-color:#e2eaf4}
+#appView .avatar{background:linear-gradient(135deg,#e1ebff,#c9dcff);color:#2858bc}
+#appView .toast{border-radius:12px;box-shadow:0 12px 30px rgba(20,43,69,.2)}
+#appView .menu-btn{border:1px solid #e0e8f2;background:#f2f6fc;border-radius:11px}
+#appView .settings-menu-btn{border-radius:10px}
+#appView button:focus-visible,#appView a:focus-visible{
+  outline:3px solid rgba(53,104,232,.35);
+  outline-offset:2px;
+}
+#appView .appearance-dark{
+  --bg:#0f1724;
+  --ink:#e5edf7;
+  --line:#334155;
+}
+#appView.appearance-dark .workspace,
+#appView.appearance-dark .content{background:#0f1724}
+#appView.appearance-dark .topbar h2,
+#appView.appearance-dark .welcome h1,
+#appView.appearance-dark .section-heading h1,
+#appView.appearance-dark .stat-card strong,
+#appView.appearance-dark .form-card h3,
+#appView.appearance-dark .table-toolbar h3{color:#e5edf7}
+#appView.appearance-dark .stat-card,
+#appView.appearance-dark .form-card,
+#appView.appearance-dark .table-card,
+#appView.appearance-dark .quick-card{box-shadow:0 8px 24px rgba(0,0,0,.16)}
+#appView.appearance-dark .note-card{background:#1b2b42;border-color:#334b69}
+#appView.appearance-dark th{background:#223249}
+#appView.appearance-dark tbody tr:hover td{background:#1d2c40}
+@media(max-width:700px){
+  #appView .content{padding-top:21px}
+  #appView .stat-card{border-radius:13px;padding:15px}
+  #appView .form-card{border-radius:14px;padding:15px}
+  #appView .table-toolbar{padding:14px}
+  #appView .welcome h1,#appView .section-heading h1{font-size:22px}
+  #appView .primary,#appView .secondary{min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  #appView *,#appView *:before,#appView *:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
