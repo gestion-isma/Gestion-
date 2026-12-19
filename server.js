@@ -1003,6 +1003,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
  const requestKey=String(req.body?.requestKey||'').trim();
  if(!requestKey||requestKey.length>100)return res.status(400).json({error:'Clé de requête invalide. Veuillez réessayer.'});
  if(!Array.isArray(items)||!items.length||items.length>30)return res.status(400).json({error:'Ajoutez entre 1 et 30 articles.'});
+ const requestFingerprint=createHash('sha256').update(JSON.stringify({items,paymentMethod})).digest('hex');
  if(!['Espèces','Orange Money','MTN Mobile Money'].includes(paymentMethod))return res.status(400).json({error:'Mode de paiement invalide.'});
  const client=await pool.connect();
  try{
@@ -1010,6 +1011,10 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const cid=companyId(req);
    const prior=await client.query('SELECT * FROM quick_sales WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[cid,requestKey]);
    if(prior.rowCount){
+     if(prior.rows[0].request_fingerprint!==requestFingerprint){
+       await client.query('ROLLBACK');
+       return res.status(409).json({error:'Cette clé de vente a déjà été utilisée pour un contenu différent. Actualisez la vente avant de réessayer.'});
+     }
      const oldItems=await client.query('SELECT product_name AS name,quantity,unit_price AS "unitPrice",line_total AS "lineTotal" FROM quick_sale_items WHERE sale_id=$1 ORDER BY id',[prior.rows[0].id]);
      await client.query('COMMIT');
      return res.json({sale:prior.rows[0],items:oldItems.rows,duplicate:true});
@@ -1034,8 +1039,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
      if(Number(product.stock)<qty)throw new Error('Stock insuffisant pour '+product.name+'. Disponible : '+product.stock+'.');
    }
-   const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,total,paid,payment_method,created_by)
-     VALUES($1,$2,$3,$3,$4,$5) RETURNING *`,[cid,requestKey,total,paymentMethod,req.session.user.id]);
+   const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,request_fingerprint,total,paid,payment_method,created_by)
+     VALUES($1,$2,$3,$4,$4,$5,$6) RETURNING *`,[cid,requestKey,requestFingerprint,total,paymentMethod,req.session.user.id]);
    for(const x of lines){
      await client.query('INSERT INTO quick_sale_items(sale_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',
        [sale.rows[0].id,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
