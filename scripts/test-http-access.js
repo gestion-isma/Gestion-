@@ -1,0 +1,109 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+const bcrypt = require("bcryptjs");
+
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL requis.");
+process.env.NODE_ENV = "test";
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || "http-access-test-session-secret";
+
+const { app, pool } = require("../server");
+const suffix = randomBytes(6).toString("hex");
+const base = "http-test-" + suffix;
+const password = "Test-password-2026!";
+let httpServer;
+const fixture = { companyIds: [] };
+
+async function request(path, { cookie, method = "GET", body } = {}) {
+  const response = await fetch("http://127.0.0.1:" + httpServer.address().port + path, {
+    method,
+    headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: "manual"
+  });
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) {}
+  return { status: response.status, data, response };
+}
+
+async function login(email) {
+  const result = await request("/api/login", { method: "POST", body: { email, password } });
+  assert.equal(result.status, 200, "Connexion de test attendue pour " + email + "; réponse: " + JSON.stringify(result.data));
+  const setCookies = result.response.headers.getSetCookie?.() || [];
+  const sessionCookie = setCookies.map(value => value.split(";")[0]).find(value => value.startsWith("ismaglobal.sid="));
+  assert.ok(sessionCookie, "Cookie de session absent pour " + email);
+  return sessionCookie;
+}
+
+async function createCompany(label, plan = "pro") {
+  const email = base + "-" + label + "@example.test";
+  const result = await pool.query(
+    "INSERT INTO companies(name,owner_name,email,status,plan,subscription_status,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,'active',$4,'trialing',NOW()+INTERVAL '2 days',NOW()) RETURNING id",
+    [base + " " + label, label, email, plan]
+  );
+  fixture.companyIds.push(result.rows[0].id);
+  return { id: result.rows[0].id, email };
+}
+
+async function createUser(companyId, label, role, { platform = false, type = null, active = true } = {}) {
+  const email = base + "-" + label + "@example.test";
+  const hash = await bcrypt.hash(password, 4);
+  const result = await pool.query(
+    "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) RETURNING id",
+    [companyId, label, email, hash, role, platform, type, active]
+  );
+  return { id: result.rows[0].id, email };
+}
+
+function check(label, actual, expected) {
+  assert.equal(actual, expected, label + " — statut reçu " + actual + ", attendu " + expected);
+  console.log("OK — " + label + " (" + actual + ")");
+}
+
+async function main() {
+  const companyA = await createCompany("societe-a");
+  const companyB = await createCompany("societe-b");
+  const platformCompany = await createCompany("plateforme", "platform");
+  const ownerA = await createUser(companyA.id, "owner-a", "Administrateur");
+  const cashier = await createUser(companyA.id, "cashier", "Caissier");
+  const vendor = await createUser(companyA.id, "vendor", "Vendeur");
+  const disabledUser = await createUser(companyA.id, "disabled", "Vendeur");
+  const ownerB = await createUser(companyB.id, "owner-b", "Administrateur");
+  const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
+
+  await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
+  await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerB.id, companyB.id]);
+  const invoice = await pool.query(
+    "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,1500,1500,0) RETURNING id",
+    [companyB.id, base + "-INV-1"]
+  );
+
+  httpServer = app.listen(0, "127.0.0.1");
+  await new Promise(resolve => httpServer.once("listening", resolve));
+  const cashierCookie = await login(cashier.email);
+  const vendorCookie = await login(vendor.email);
+  const disabledCookie = await login(disabledUser.email);
+  const secondaryCookie = await login(secondary.email);
+
+  check("un vendeur ne peut pas consulter l'équipe", (await request("/api/team", { cookie: vendorCookie })).status, 403);
+  check("un caissier ne peut pas ouvrir les paramètres administrateur", (await request("/api/settings/full", { cookie: cashierCookie })).status, 403);
+  check("une facture d'une autre entreprise reste invisible", (await request("/api/invoices/" + invoice.rows[0].id, { cookie: cashierCookie })).status, 404);
+  check("un caissier actif accède à la caisse", (await request("/api/cash/current", { cookie: cashierCookie })).status, 200);
+  await pool.query("UPDATE users SET role='Vendeur' WHERE id=$1", [cashier.id]);
+  check("un changement de rôle prend effet sans reconnexion", (await request("/api/cash/current", { cookie: cashierCookie })).status, 403);
+  await pool.query("UPDATE users SET active=FALSE WHERE id=$1", [disabledUser.id]);
+  check("un compte désactivé perd immédiatement sa session", (await request("/api/products", { cookie: disabledCookie })).status, 403);
+  check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/companies", { cookie: secondaryCookie })).status, 403);
+  console.log("Tests HTTP d'accès : 7/7 réussis.");
+}
+
+main()
+  .catch(error => { console.error(error); process.exitCode = 1; })
+  .finally(async () => {
+    if (httpServer) await new Promise(resolve => httpServer.close(resolve));
+    try { if (fixture.companyIds.length) await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]); }
+    catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }
+    await pool.end();
+  });
