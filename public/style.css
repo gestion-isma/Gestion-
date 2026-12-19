@@ -135,3 +135,28 @@ body.public-menu-open{overflow:hidden}
 .side-brand{padding-bottom:28px}
 .side-full-logo{display:block;width:100%;max-width:205px;height:auto;max-height:none;object-fit:contain;border-radius:0;flex:0 1 auto}
 .side-brand{align-items:center}
+
+
+/* Saisie de vente et facturation : lignes droites, lisibles et alignées. */
+.invoice-entry-table{width:100%;border-collapse:separate;border-spacing:0;min-width:700px}
+.invoice-entry-table th{font-size:12px;font-weight:800;color:#284968;white-space:nowrap;text-align:left}
+.invoice-entry-table td{padding:9px 10px}
+.invoice-entry-table td:nth-child(1){min-width:190px}
+.invoice-entry-table td:nth-child(2){min-width:145px}
+.invoice-entry-table td:nth-child(3){min-width:105px}
+.invoice-entry-table td:nth-child(4){min-width:145px}
+.invoice-entry-table select,.invoice-entry-table input{height:42px;border:1px solid #d7e1ec;border-radius:8px;background:#fff;padding:0 10px;font:inherit;font-size:13px}
+.invoice-entry-table output{display:block;white-space:nowrap;font-size:13px}
+.invoice-summary-pro{grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch}
+.invoice-summary-pro label{margin:0;padding:12px;border:1px solid #e0e7ef;border-radius:10px;background:#fff}
+.invoice-summary-pro .invoice-metric,.invoice-summary-pro .total-box{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.invoice-summary-pro .total-box{border-radius:10px;padding:12px}
+.quick-entry-table{min-width:680px}
+.quick-sale-actions{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.quick-sale-actions>label{display:grid;gap:7px;min-width:190px;margin:0;font-size:12px;font-weight:700;color:#45556b}
+.quick-sale-actions select{height:42px;border:1px solid #d7e1ec;border-radius:8px;background:#fff;padding:0 10px}
+.quick-sale-total{display:grid;gap:5px;margin-left:auto;padding:11px 14px;background:#f0f6ff;border:1px solid #d5e4f7;border-radius:10px}
+.quick-sale-total small{font-size:11px;color:#64748b}
+.quick-sale-total strong{font-size:19px;color:#174ea6}
+@media(max-width:900px){.invoice-summary-pro{grid-template-columns:repeat(2,minmax(0,1fr))}.quick-sale-total{margin-left:0}}
+@media(max-width:560px){.invoice-summary-pro{grid-template-columns:1fr 1fr}.invoice-summary-pro>*{min-width:0}.quick-sale-actions{align-items:stretch;flex-direction:column}.quick-sale-actions>label{width:100%}.quick-sale-total{margin-left:0}}
