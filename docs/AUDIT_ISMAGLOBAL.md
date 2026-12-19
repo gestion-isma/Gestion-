@@ -365,3 +365,13 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Le migrateur utilise un verrou consultatif PostgreSQL, des transactions par migration et des empreintes SHA-256 ; il refuse de rejouer une migration dont le contenu aurait été modifié.
 - La migration 020 a été observée dans les journaux Render puis vérifiée dans le schéma PostgreSQL.
 - La commande `npm run check` vérifie aussi le parcours d'inscription et la syntaxe du script de sauvegarde.
+
+### 4.18 Isolation multi-entreprises renforcée au niveau des relations PostgreSQL
+
+- La route de restauration des archives valide maintenant les colonnes autorisées et vérifie l'appartenance à la même entreprise des factures, achats, ventes rapides, produits, fournisseurs et sessions de caisse référencés.
+- Les anciennes sauvegardes qui ne contiennent pas encore le champ `company_id` dans les lignes de détail restent importables : l'entreprise est reprise du document parent après vérification.
+- La migration `021_enforce_company_scoped_relations.sql` ajoute `company_id` aux lignes de détail des factures, achats et ventes rapides, puis installe des clés étrangères composites qui empêchent PostgreSQL d'associer un enfant à un parent ou produit d'une autre entreprise.
+- Les paiements, mouvements de stock, mouvements de caisse, achats et ventes rapides disposent également de contraintes composites sur leurs relations sensibles.
+- Avant migration, une vérification en lecture seule des 11 familles de relations existantes n'a révélé aucune incohérence inter-entreprises. Après migration, les 29 lignes de détail existantes ont conservé leur rattachement et aucune valeur `company_id` n'est manquante dans les tables contrôlées.
+- Les 14 contraintes composites attendues et l'enregistrement de la migration 021 ont été vérifiés dans PostgreSQL. Le déploiement Render du commit `7a06e2d` est confirmé Live ; GitHub Actions a validé les contrôles du dépôt.
+- **Limite des tests :** les contrôles CI actuels vérifient la syntaxe et des invariants statiques. Un scénario d'intégration automatisé avec deux entreprises distinctes doit encore tenter explicitement les accès croisés et confirmer leur rejet.
