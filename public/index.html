@@ -71,8 +71,6 @@
         <button class="nav-item" data-page="cash"><span>▣</span> Gestion de caisse</button>
         <button class="nav-item" data-page="team"><span>♙</span> Équipe & accès</button>
         <button class="nav-item" data-page="reports"><span>▥</span> Rapports</button>
-        <button class="nav-item" id="profileNav" data-page="profile"><span>♙</span> Mon profil</button>
-        <button class="nav-item" data-page="subscription"><span>◇</span> Mon abonnement</button>
         <button class="nav-item hidden" id="platformNav" data-page="platform"><span>⚙</span> Administration centrale</button>
       </nav>
       <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="avatar">U</div><div><b id="userName">Utilisateur</b><small id="userRole">Administrateur</small></div></div><button id="logoutBtn" class="logout">↪ Déconnexion</button></div>
@@ -139,11 +137,15 @@
       </main>
       <footer>© <span id="year"></span> ISMAGLOBAL · Votre gestion, notre vision globale.</footer>
     </section>
+    <div class="settings-backdrop" id="settingsBackdrop"></div>
     <aside class="settings-sidebar" id="settingsSidebar" aria-label="Espace des paramètres">
-      <div class="settings-side-heading"><span class="settings-side-icon">⚙</span><div><b>ESPACE ENTREPRISE</b><small>Configuration et administration</small></div></div>
-      <div class="settings-side-description">Les réglages de votre entreprise sont regroupés ici, séparément des outils de gestion commerciale.</div>
+      <div class="settings-side-heading"><span class="settings-side-icon">⚙</span><div><b>ESPACE PERSONNEL & ENTREPRISE</b><small>Compte, abonnement et configuration</small></div><button class="settings-close" id="settingsCloseBtn" type="button" aria-label="Fermer les paramètres">×</button></div>
+      <div class="settings-side-section">MON ESPACE</div>
+      <button class="settings-entry" data-page="profile" type="button"><span>♙</span><span><b>Mon profil</b><small>Informations personnelles et compte</small></span><strong>›</strong></button>
+      <button class="settings-entry" data-page="subscription" type="button"><span>◇</span><span><b>Mon abonnement</b><small>Formule, paiements et échéances</small></span><strong>›</strong></button>
+      <div class="settings-side-section">GESTION DE L’ENTREPRISE</div>
       <button class="settings-entry" id="settingsNav" data-page="settings" type="button"><span>⚙</span><span><b>Paramètres de l’entreprise</b><small>Identité, fonctionnement, accès, paiements et sécurité</small></span><strong>›</strong></button>
-      <div class="settings-side-foot">Accès réservé aux administrateurs et gérants autorisés.</div>
+      <div class="settings-side-foot">Les paramètres de l’entreprise sont réservés aux administrateurs et gérants autorisés.</div>
     </aside>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="/app.js"></script>
