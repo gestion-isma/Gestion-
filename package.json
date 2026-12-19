@@ -5,7 +5,7 @@
   "description": "ISMAGLOBAL - plateforme SaaS multi-entreprises de gestion commerciale",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "npm run migrate && node server.js",
     "dev": "node --watch server.js",
     "migrate": "node scripts/migrate.js",
     "db:backup": "bash scripts/backup-db.sh",
