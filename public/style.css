@@ -229,7 +229,7 @@ body.public-menu-open{overflow:hidden}
  #settingsPage .settings-layout.mobile-detail .settings-menu{display:none}
  #settingsPage .settings-layout.mobile-detail .settings-panels{display:block}
  #settingsPage .settings-mobile-back{display:none;width:100%;justify-content:flex-start;margin:0 0 12px;padding:10px 12px}
- #settingsPage .settings-layout.mobile-detail .settings-mobile-back{display:inline-flex}
+ #settingsPage .settings-mobile-back.visible{display:inline-flex}
  #settingsPage .settings-panel .form-card,#settingsPage .settings-panel .table-card{padding:12px;min-width:0}
  #settingsPage .settings-panel h2{font-size:16px}
  #settingsPage .settings-panel input,#settingsPage .settings-panel select,#settingsPage .settings-panel textarea{max-width:100%;min-width:0}
