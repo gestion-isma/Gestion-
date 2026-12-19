@@ -16,6 +16,29 @@ document.querySelectorAll("[data-auth]").forEach(b=>b.addEventListener("click",(
 document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.page)));
 document.querySelectorAll("[data-goto]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.goto)));
 $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
+ // Gestes tactiles du menu principal : seuls les balayages horizontaux nets sont interprétés.
+ (function bindSidebarSwipe(){
+  if(window.matchMedia("(max-width: 700px)").matches===false)return;
+  const sidebar=$("#sidebar");if(!sidebar||sidebar.dataset.swipeBound==="1")return;sidebar.dataset.swipeBound="1";
+  let start=null;
+  const ignored=el=>!!el?.closest('input,textarea,select,button,a,[contenteditable="true"],.table-wrap,.invoice-table-wrap');
+  document.addEventListener("touchstart",e=>{
+   if(e.touches.length!==1||ignored(e.target)) {start=null;return;}
+   const t=e.touches[0],open=sidebar.classList.contains("open");
+   if((open&&t.clientX<=280)||(!open&&t.clientX<=26))start={x:t.clientX,y:t.clientY,open};
+   else start=null;
+  },{passive:true});
+  document.addEventListener("touchend",e=>{
+   if(!start||e.changedTouches.length!==1){start=null;return;}
+   const t=e.changedTouches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
+   if(Math.abs(dx)>=68&&Math.abs(dx)>Math.abs(dy)*1.35){
+    if(start.open&&dx<0)sidebar.classList.remove("open");
+    else if(!start.open&&dx>0)sidebar.classList.add("open");
+   }
+   start=null;
+  },{passive:true});
+  document.addEventListener("touchcancel",()=>{start=null;},{passive:true});
+ })();
 $("#settingsMenuBtn").addEventListener("click",()=>{const panel=$("#settingsSidebar");panel?.classList.add("open");$("#settingsBackdrop")?.classList.add("open");});
 $("#settingsCloseBtn").addEventListener("click",closeSettingsSidebar);
 $("#settingsBackdrop").addEventListener("click",closeSettingsSidebar);
