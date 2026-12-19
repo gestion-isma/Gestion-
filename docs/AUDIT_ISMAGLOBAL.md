@@ -347,3 +347,21 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Il génère une empreinte SHA-256 et applique des permissions locales restrictives (`umask 077`, fichiers en mode 0600).
 - **Limite importante :** cette amélioration valide le fichier local, mais ne réalise pas son transfert hors site. Le dossier local d'un serveur Render n'est pas un stockage de sauvegarde durable. Une copie chiffrée indépendante et une restauration sur une base de test restent obligatoires avant de qualifier le plan de reprise comme opérationnel.
 - Aucune restauration sur la base de production n'a été exécutée et aucune donnée de production n'a été modifiée par ce chantier.
+
+
+### 4.16 Vérification réelle des adresses e-mail à l'inscription
+- **Défaut critique corrigé :** auparavant, la route publique `/api/register` créait immédiatement l'entreprise et marquait l'adresse e-mail comme vérifiée sans preuve de possession de la boîte.
+- Le parcours public est maintenant en deux étapes : demande d'inscription, envoi d'un OTP à six chiffres valable 10 minutes, puis création de l'entreprise et du propriétaire seulement après validation transactionnelle du code.
+- Le mot de passe est haché avant d'être placé dans le payload temporaire du challenge OTP ; ce payload est effacé lorsque le code est consommé. Les codes restent limités en durée et en nombre d'essais.
+- La route de vérification est explicitement autorisée avant authentification. Les comptes existants restent vérifiés ; les comptes créés par un administrateur autorisé sont explicitement marqués comme tels.
+- La migration `020_require_verified_email.sql` retire la valeur par défaut de `email_verified_at`. Elle a été appliquée automatiquement avant le démarrage du serveur, grâce à l'exécution du migrateur au lancement.
+- Contrôle PostgreSQL après migration : `email_verified_at` n'a plus de valeur par défaut ; les 5 comptes déjà présents restent vérifiés.
+- Contrôles CI : le workflow GitHub Actions a validé la syntaxe serveur/navigateur et les contrôles statiques du parcours d'inscription.
+- **Condition de mise en service :** la liste des variables directement déclarées sur Render contient `OTP_PEPPER`, mais pas `BREVO_API_KEY` ni `EMAIL_FROM`. Les variables éventuellement héritées d'un groupe Render ne sont pas visibles dans cette liste. Vérifier les groupes liés ; si elles sont absentes, les ajouter directement dans Render (sans communiquer les secrets dans le chat). Tant que le service e-mail n'est pas configuré, l'inscription publique répond volontairement avec une erreur 503 et ne crée aucun compte.
+- Le déploiement du commit `2a86f05` est confirmé Live sur Render. Cela ne remplace pas un test réel de réception d'e-mail, qui reste bloqué par la configuration du fournisseur transactionnel.
+
+### 4.17 Démarrage et migrations
+- La commande de démarrage exécute désormais `npm run migrate` avant de lancer Express.
+- Le migrateur utilise un verrou consultatif PostgreSQL, des transactions par migration et des empreintes SHA-256 ; il refuse de rejouer une migration dont le contenu aurait été modifié.
+- La migration 020 a été observée dans les journaux Render puis vérifiée dans le schéma PostgreSQL.
+- La commande `npm run check` vérifie aussi le parcours d'inscription et la syntaxe du script de sauvegarde.
