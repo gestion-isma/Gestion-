@@ -774,3 +774,32 @@ body{background:var(--bg);color:var(--ink)}
   #appView .appearance-color-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   #appView .appearance-color-choice{min-width:0}
 }
+
+
+/* Centre d'aide et guide d'utilisation */
+#appView .guide-intro-card{display:flex;align-items:flex-start;gap:15px;padding:20px;margin:18px 0 28px;border:1px solid #dbe7f5;border-radius:16px;background:linear-gradient(120deg,#f1f6ff,#fff)}
+#appView .guide-intro-icon{flex:0 0 42px;width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:var(--blue);color:#fff;font-size:22px}
+#appView .guide-intro-card h3,#appView .guide-topic h3,#appView .guide-step-card h3{margin:0 0 7px;color:#203750}
+#appView .guide-intro-card p,#appView .guide-topic p,#appView .guide-step-card p,#appView .guide-safety-grid p{margin:0;color:#66768a;line-height:1.65;font-size:13px}
+#appView .guide-section-heading{margin:28px 0 14px}
+#appView .guide-section-heading h2{margin:0 0 5px;font-size:19px;color:#203750}
+#appView .guide-section-heading p{margin:0;font-size:13px}
+#appView .guide-steps-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+#appView .guide-step-card{position:relative;padding:18px;border:1px solid #e1e8f0;border-radius:14px;background:#fff}
+#appView .guide-step-number{display:inline-grid;place-items:center;width:34px;height:34px;margin-bottom:13px;border-radius:10px;background:color-mix(in srgb,var(--blue) 11%,white);color:var(--blue);font-size:12px;font-weight:800}
+#appView .guide-step-card small{display:block;margin-top:12px;color:#8290a2;line-height:1.5}
+#appView .guide-topic-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+#appView .guide-topic{display:flex;align-items:flex-start;gap:13px;padding:16px;border:1px solid #e1e8f0;border-radius:13px;background:#fff}
+#appView .guide-topic-icon{flex:0 0 34px;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#eef3fb;color:var(--blue);font-size:18px}
+#appView .guide-safety-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+#appView .guide-safety-grid article{padding:16px;border:1px solid #e1e8f0;border-radius:13px;background:#fff}
+#appView .guide-safety-grid h3{margin:0 0 8px;font-size:14px;color:#203750}
+#appView .guide-safety-grid h3 span{color:#16a36a;margin-right:6px}
+#appView .guide-help-footer{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:25px;padding:18px;border-radius:14px;background:#f3f6fa}
+#appView .guide-help-footer h3{margin:0 0 5px;color:#203750}
+#appView .guide-help-footer p{margin:0;color:#66768a;font-size:13px;line-height:1.5}
+#appView.appearance-dark .guide-intro-card,#appView.appearance-dark .guide-step-card,#appView.appearance-dark .guide-topic,#appView.appearance-dark .guide-safety-grid article{background:#1d2c40;border-color:#40516a}
+#appView.appearance-dark .guide-intro-card h3,#appView.appearance-dark .guide-topic h3,#appView.appearance-dark .guide-step-card h3,#appView.appearance-dark .guide-section-heading h2,#appView.appearance-dark .guide-safety-grid h3,#appView.appearance-dark .guide-help-footer h3{color:#e5edf7}
+#appView.appearance-dark .guide-intro-card p,#appView.appearance-dark .guide-topic p,#appView.appearance-dark .guide-step-card p,#appView.appearance-dark .guide-step-card small,#appView.appearance-dark .guide-safety-grid p,#appView.appearance-dark .guide-help-footer p{color:#b8c6d8}
+#appView.appearance-dark .guide-help-footer{background:#172538}
+@media(max-width:760px){#appView .guide-steps-grid{grid-template-columns:1fr}#appView .guide-topic-list,#appView .guide-safety-grid{grid-template-columns:1fr}#appView .guide-intro-card{padding:16px}#appView .guide-help-footer{align-items:flex-start;flex-direction:column}}
