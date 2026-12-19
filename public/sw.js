@@ -1,6 +1,6 @@
 "use strict";
 const CACHE_PREFIX = "ismaglobal-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v9";
+const CACHE_NAME = CACHE_PREFIX + "v10";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -40,8 +40,8 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Les API, sessions, paiements et pages d'administration ne sont jamais mises en cache.
-  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname === "/health") return;
+  // Les API, sessions, paiements et toutes les pages d'administration restent réseau uniquement.
+  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname === "/health") return;
 
   if (request.mode === "navigate") {
     event.respondWith(
