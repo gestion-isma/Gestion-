@@ -81,6 +81,10 @@ async function main() {
     "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,1500,1500,0) RETURNING id",
     [companyB.id, base + "-INV-1"]
   );
+  const ownInvoice = await pool.query(
+    "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,100,100,0) RETURNING id",
+    [companyA.id, base + "-INV-A"]
+  );
   const productA = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-a"]);
   const productB = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,20,5,10) RETURNING id", [companyB.id, base + "-product-b"]);
   const supplierA = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-supplier-a"]);
@@ -117,11 +121,32 @@ async function main() {
   check("un caissier ne peut pas lancer une restauration", (await request("/api/data/restore", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
   check("une restauration propriétaire rejette une archive d'une autre entreprise", (await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: { format: "ISMAGLOBAL-JSON-1", company_id: companyA.id, tables: { products: [{ company_id: companyB.id }] } } })).status, 400);
 
+  const legacyRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
+    format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
+    tables: { invoice_items: [{ invoice_id: ownInvoice.rows[0].id, product_id: productA.rows[0].id, product_name: "Produit archive ancienne", quantity: 1, unit_price: 10, purchase_price: 5, line_total: 10 }] }
+  }});
+  check("une ancienne archive sans company_id est restaurée avec isolation", legacyRestore.status, 200);
+  const restoredLegacy = await pool.query("SELECT company_id FROM invoice_items WHERE invoice_id=$1 AND product_name=$2", [ownInvoice.rows[0].id, "Produit archive ancienne"]);
+  assert.equal(restoredLegacy.rowCount, 1, "La ligne ancienne doit être restaurée.");
+  assert.equal(Number(restoredLegacy.rows[0].company_id), Number(companyA.id), "La société doit être ajoutée automatiquement.");
+
+  const rollbackProductName = base + "-rollback-product";
+  const rollbackRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
+    format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
+    tables: {
+      products: [{ name: rollbackProductName, company_id: companyA.id, purchase_price: 5, suggested_price: 10, stock: 1 }],
+      invoice_items: [{ invoice_id: ownInvoice.rows[0].id, product_id: productB.rows[0].id, product_name: "Produit étranger", quantity: 1, unit_price: 10, purchase_price: 5, line_total: 10 }]
+    }
+  }});
+  check("une restauration invalide annule toutes ses insertions", rollbackRestore.status, 400);
+  const rollbackCheck = await pool.query("SELECT 1 FROM products WHERE company_id=$1 AND name=$2", [companyA.id, rollbackProductName]);
+  assert.equal(rollbackCheck.rowCount, 0, "Aucune donnée partielle ne doit rester après échec.");
+
   const beforeStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   check("l'export propriétaire fonctionne", (await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
   const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
-  console.log("Tests HTTP d'accès : 16 scénarios réussis.");
+  console.log("Tests HTTP d'accès : 19 scénarios réussis.");
 }
 
 main()
