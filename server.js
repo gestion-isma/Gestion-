@@ -212,7 +212,7 @@ async function createAndSendOtp({ email, purpose, payload = null, ip }) {
     ? "Utilisez ce code pour vérifier votre adresse e-mail et terminer la création de votre espace ISMAGLOBAL."
     : "Vous avez demandé à réinitialiser le mot de passe de votre compte ISMAGLOBAL.";
   const subject = purpose === "register" ? "Vérifiez votre adresse e-mail — ISMAGLOBAL" : "Code de réinitialisation — ISMAGLOBAL";
-  const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#18283d"><h2 style="color:#174b82">ISMAGLOBAL</h2><p>' + intro + '</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f1f5fb;border-radius:10px;text-align:center">' + code + '</div><p>Ce code expire dans 10 minutes. Ne le communiquez à personne.</p><p style="color:#718096;font-size:12px">Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p></div>';
+  const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#18283d"><h2 style="color:#174b82">ISMAGLOBAL</h2><p>' + intro + '</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f1f5fb;border-radius:10px;text-align:center">' + code + '</div><p>Ce code expire dans 10 minutes. Ne le communiquez à personne.</p><p style="color:#718096;font-size:12px">Si vous n&#39;êtes pas à l'origine de cette demande, ignorez ce message.</p></div>';
   try {
     await sendTransactionalEmail(email, subject, intro + "\n\nVotre code : " + code + "\nCe code expire dans 10 minutes. Ne le communiquez à personne.", html);
   } catch (error) { await pool.query("DELETE FROM auth_email_codes WHERE id=$1", [challengeId]).catch(() => {}); throw error; }
