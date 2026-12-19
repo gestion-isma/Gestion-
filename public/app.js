@@ -252,11 +252,11 @@ proofInput?.addEventListener('change',async()=>{
  status.textContent='Lecture automatique du reçu en cours…';
  try{
   const result=await window.Tesseract.recognize(file,'eng');
-  const raw=String(result.data?.text||'').replace(/\s+/g,' ');
-  const labelled=raw.match(/(?:transaction\s*(?:id|ref(?:erence)?)|reference|référence|id\s*transaction|transaction)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{5,29})/i);
-  const candidates=raw.match(/\b[A-Z0-9][A-Z0-9-]{7,24}\b/gi)||[];
-  detectedPaymentReference=(labelled?.[1]||candidates.find(x=>/\d/.test(x)&&/[A-Z]/i.test(x))||candidates[0]||'').trim();
-  if(detectedPaymentReference){const field=document.querySelector('[name="transactionReference"]');if(field&&!field.value)field.value=detectedPaymentReference;status.textContent='Référence détectée : '+detectedPaymentReference+'. Vérifiez-la avant l’envoi.';}
+  const raw=String(result.data?.text||'').normalize('NFKC').replace(/\s+/g,' ').trim();
+  const labelled=raw.match(/(?:transaction\s*(?:id|no|number|ref(?:erence)?)|reference|référence|réf\.?|id\s*transaction|transaction)\s*[:#=-]?\s*([A-Z0-9][A-Z0-9-]{5,39})/i);
+  const candidates=raw.match(/\b[A-Z0-9][A-Z0-9-]{7,29}\b/gi)||[];
+  detectedPaymentReference=(labelled?.[1]||candidates.find(x=>/\d/.test(x)&&/[A-Z]/i.test(x))||'').replace(/[^A-Z0-9-]/gi,'').trim();
+  if(detectedPaymentReference){const field=document.querySelector('[name="transactionReference"]');if(field&&!field.value)field.value=detectedPaymentReference;status.textContent='Référence détectée : '+detectedPaymentReference+'. Elle a été reportée dans le champ si celui-ci était vide. Vérifiez-la avant l’envoi.';}
   else status.textContent='Aucune référence reconnue. Saisissez-la manuellement si elle apparaît sur le reçu.';
  }catch(err){status.textContent='Lecture impossible. Saisissez la référence manuellement.';}
 });
