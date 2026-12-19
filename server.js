@@ -349,7 +349,7 @@ app.post("/api/register", async (req,res) => {
 
 app.post("/api/register/verify",async(req,res)=>{
   const email=normalizeEmail(req.body?.email),code=String(req.body?.code||"").trim();
-  if(!validEmail(email)||!/^\\d{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
+  if(!validEmail(email)||!/^[0-9]{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
   const client=await pool.connect();
   let committed=false;
   try{
@@ -359,7 +359,7 @@ app.post("/api/register/verify",async(req,res)=>{
     if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
     if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
     const payload=challenge.payload||{};
-    if(!payload.company||!payload.name||!payload.passwordHash||!/^\\$2[aby]\\$/.test(payload.passwordHash)){
+    if(!payload.company||!payload.name||!payload.passwordHash||!/^\$2[aby]\$/.test(payload.passwordHash)){
       await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);
       await client.query("COMMIT");committed=true;
       return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
