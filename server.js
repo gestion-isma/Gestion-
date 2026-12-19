@@ -906,26 +906,30 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
 });
 app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, async (req,res) => {
   const code=String(req.body.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'');
-  if(code.length<10 || code.length>32) return res.status(400).json({error:'Code d’activation invalide.'});
+  if(code.length<20 || code.length>32) return res.status(400).json({error:'Code d’activation invalide.'});
   const codeHash=createHash('sha256').update(code).digest('hex');
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
-    const found=await client.query(`SELECT ac.id,ac.payment_id,ac.plan_code,ac.expires_at,p.company_id,p.amount_gnf
+    const found=await client.query(`SELECT ac.id,ac.payment_id,ac.plan_code,ac.expires_at,p.company_id,p.amount_gnf,p.billing_cycle,p.plan_code AS payment_plan
       FROM subscription_activation_codes ac JOIN platform_payments p ON p.id=ac.payment_id
-      WHERE ac.code_hash=$1 AND ac.company_id=$2 AND ac.redeemed_at IS NULL AND ac.expires_at>NOW() AND p.status='paid' FOR UPDATE OF ac`,[codeHash,companyId(req)]);
+      WHERE ac.code_hash=$1 AND ac.company_id=$2 AND ac.redeemed_at IS NULL AND ac.expires_at>NOW() AND p.status='paid'
+      FOR UPDATE OF ac,p`,[codeHash,companyId(req)]);
     if(!found.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Code incorrect, expiré, déjà utilisé ou associé à une autre entreprise.'});}
-    const item=found.rows[0];
-    const legacyActivationPrices={starter:80000,pro:110000};
-    const legacyPrice=legacyActivationPrices[item.plan_code];
-    if(legacyPrice===undefined || Number(item.amount_gnf)!==legacyPrice){await client.query('ROLLBACK');return res.status(400).json({error:'Le paiement associé à ce code ne correspond pas à une ancienne formule mensuelle valide.'});}
-    await client.query(`UPDATE subscription_activation_codes SET redeemed_at=NOW() WHERE id=$1`,[item.id]);
-    const updated=await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle='monthly',subscription_price_gnf=$2,
-      subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+INTERVAL '1 month',status='active'
-      WHERE id=$3 RETURNING plan,subscription_status,current_period_end`,['pro',50000,companyId(req)]);
+    const item=found.rows[0],cycle=String(item.billing_cycle||'monthly'),price=subscriptionPrice('pro',cycle),cycleConfig=SUBSCRIPTION_CYCLES[cycle];
+    if(item.plan_code!=='pro'||item.payment_plan!=='pro'||price===null||!cycleConfig||Number(item.amount_gnf)!==price){
+      await client.query('ROLLBACK');
+      return res.status(400).json({error:'Le paiement associé à ce code ne correspond pas aux tarifs actuels. Contactez ISMAGLOBAL.'});
+    }
+    const consumed=await client.query('UPDATE subscription_activation_codes SET redeemed_at=NOW() WHERE id=$1 AND redeemed_at IS NULL RETURNING id',[item.id]);
+    if(!consumed.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'Ce code a déjà été utilisé.'});}
+    const updated=await client.query(`UPDATE companies SET plan='pro',subscription_status='active',billing_cycle=$1,subscription_price_gnf=$2,
+      subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+$3::interval,status='active'
+      WHERE id=$4 RETURNING plan,subscription_status,billing_cycle,subscription_price_gnf,current_period_end`,[cycle,price,cycleConfig.interval,companyId(req)]);
+    await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'subscription.code_redeemed',$3)`,
+      [companyId(req),req.session.user.id,JSON.stringify({paymentId:item.payment_id,billingCycle:cycle,amount:item.amount_gnf})]);
     await client.query('COMMIT');
-    await audit(req,'subscription.code_redeemed',{paymentId:item.payment_id,planCode:item.plan_code}).catch(()=>{});
-    res.json({ok:true,subscription:updated.rows[0],message:'Code accepté. Votre abonnement est maintenant actif pour un mois.'});
+    res.json({ok:true,subscription:updated.rows[0],message:`Code accepté. Votre abonnement Pro est maintenant actif pour ${cycleConfig.label.toLowerCase()}.`});
   } catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Activation code :',e);res.status(500).json({error:'Impossible d’activer ce code pour le moment.'});} finally{client.release();}
 });
 
@@ -1019,18 +1023,37 @@ app.get('/api/platform/payments/:id/proof', requirePlatformAdmin, async(req,res)
   res.json({proofData:r.rows[0].proof_data});
 });
 app.post('/api/platform/payments/:id/approve', requirePlatformAdmin, async(req,res)=>{
- const client=await pool.connect(); try{await client.query('BEGIN');
- const p=await client.query(`SELECT p.*,c.name company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id WHERE p.id=$1 FOR UPDATE OF p`,[Number(req.params.id)]);
- if(!p.rowCount||p.rows[0].status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'Cette demande n’est plus en attente.'});}
- const item=p.rows[0],cycle=String(item.billing_cycle||'monthly'),price=subscriptionPrice('pro',cycle),cycleConfig=SUBSCRIPTION_CYCLES[cycle];
- const legacyPendingPrices={starter:{monthly:80000},pro:{monthly:110000,semiannual:460000,yearly:600000}};
- const legacyPendingPrice=legacyPendingPrices[item.plan_code]?.[cycle];
- if(price===null || !cycleConfig || (Number(item.amount_gnf)!==price && Number(item.amount_gnf)!==legacyPendingPrice)){await client.query('ROLLBACK');return res.status(400).json({error:'Montant, formule ou durée invalide.'});}
- await client.query(`UPDATE platform_payments SET status='paid',paid_at=NOW(),rejection_reason=NULL WHERE id=$1`,[item.id]);
- await client.query(`UPDATE companies SET plan=$1,subscription_status='active',billing_cycle=$2,subscription_price_gnf=$3,subscription_started_at=NOW(),current_period_end=GREATEST(COALESCE(current_period_end,NOW()),NOW())+$4::interval,status='active' WHERE id=$5`,['pro',cycle,price,cycleConfig.interval,item.company_id]);
- await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.payment.approved',$3)`,[req.session.user.companyId,req.session.user.id,JSON.stringify({paymentId:item.id,companyId:item.company_id,amount:item.amount_gnf})]);
- await client.query('COMMIT'); res.json({ok:true,company_name:item.company_name,plan_code:item.plan_code,billing_cycle:cycle,amount_gnf:item.amount_gnf,message:`Paiement confirmé et abonnement activé automatiquement pour ${cycleConfig.label.toLowerCase()}.`});
- }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error('Validation paiement:',e);res.status(500).json({error:'Impossible de valider ce paiement.'});}finally{client.release();}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const p=await client.query(`SELECT p.*,c.name company_name FROM platform_payments p JOIN companies c ON c.id=p.company_id WHERE p.id=$1 FOR UPDATE OF p`,[Number(req.params.id)]);
+  if(!p.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'Demande de paiement introuvable.'});}
+  const item=p.rows[0];
+  if(item.status==='paid'){
+   const existing=await client.query('SELECT id FROM subscription_activation_codes WHERE payment_id=$1',[item.id]);
+   await client.query('COMMIT');
+   return res.status(409).json({error:existing.rowCount?'Ce paiement a déjà été validé. Le code a été présenté une seule fois et ne peut pas être réaffiché.':'Paiement déjà marqué comme payé, mais aucun code disponible. Vérification manuelle nécessaire.'});
+  }
+  if(item.status!=='pending'){await client.query('ROLLBACK');return res.status(409).json({error:'Cette demande n’est plus en attente.'});}
+  const cycle=String(item.billing_cycle||'monthly'),price=subscriptionPrice('pro',cycle),cycleConfig=SUBSCRIPTION_CYCLES[cycle];
+  if(item.plan_code!=='pro'||price===null||!cycleConfig||Number(item.amount_gnf)!==price){
+   await client.query('ROLLBACK');
+   return res.status(400).json({error:'Le montant, la formule ou la durée ne correspond pas aux tarifs ISMAGLOBAL actuels. Aucun abonnement n’a été activé.'});
+  }
+  const activationCode='ISMA-'+randomBytes(12).toString('hex').toUpperCase();
+  const codeHash=createHash('sha256').update(activationCode).digest('hex');
+  await client.query(`UPDATE platform_payments SET status='paid',paid_at=NOW(),rejection_reason=NULL WHERE id=$1`,[item.id]);
+  await client.query(`INSERT INTO subscription_activation_codes(company_id,payment_id,plan_code,code_hash,expires_at,created_by)
+   VALUES($1,$2,'pro',$3,NOW()+INTERVAL '30 days',$4)`,[item.company_id,item.id,codeHash,req.session.user.id]);
+  await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.payment.approved',$3)`,
+   [item.company_id,req.session.user.id,JSON.stringify({paymentId:item.id,amount:item.amount_gnf,billingCycle:cycle,activationCodeGenerated:true})]);
+  await client.query('COMMIT');
+  res.json({ok:true,company_name:item.company_name,plan_code:'pro',billing_cycle:cycle,amount_gnf:item.amount_gnf,activation_code:activationCode,expires_in_days:30,message:'Paiement confirmé. Code d’activation généré. L’abonnement restera inactif jusqu’à la saisie du code par l’entreprise.'});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>{});
+  console.error('Validation paiement:',e);
+  res.status(500).json({error:'Impossible de valider ce paiement.'});
+ }finally{client.release();}
 });
 app.post('/api/platform/payments/:id/reject', requirePlatformAdmin, async(req,res)=>{
   const reason=String(req.body?.reason||'Paiement non confirmé').slice(0,500);
