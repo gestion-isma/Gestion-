@@ -411,6 +411,14 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
       window.ismagCloseSettingsDetail?.();
       if(state.ismagPage==='settings')return;
     }
+    if(state.ismagSubstate&&state.ismagSubstate!=='settings-detail'){
+      if(closeOverlay())return;
+      if(state.ismagPage&&state.ismagPage!==currentVisiblePage){
+        restoring=true;
+        Promise.resolve(originalNavigate(state.ismagPage)).finally(()=>{restoring=false;});
+      }
+      return;
+    }
     if(closeOverlay())return;
     const destination=state.ismagPage;
     if(state.ismagApp&&destination&&destination!==currentVisiblePage){
