@@ -306,3 +306,10 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - L'export opérationnel qui enregistre une entrée d'historique est lui aussi passé de GET à POST.
 - Le cookie de session conserve HttpOnly, Secure en production et SameSite=Lax. Le contrôle Origin/Referer ajoute une défense supplémentaire contre les requêtes intersites.
 - Les clients non-navigateurs qui ne fournissent ni Origin ni Referer restent compatibles ; les intégrations externes devront être authentifiées et documentées séparément.
+
+
+### 4.10 Transfert de propriété et gestion des limites
+- L'identité du propriétaire principal est désormais enregistrée et protégée.
+- Il reste à construire un parcours sécurisé de transfert de propriété : authentification renforcée du propriétaire actuel, confirmation du nouvel utilisateur, journal d'audit, refus des transferts vers un compte suspendu et procédure de récupération en cas de perte d'accès.
+- La suppression du compte propriétaire est volontairement bloquée tant qu'un transfert n'a pas eu lieu. Sans écran de transfert, cette suppression ne peut pas être finalisée depuis l'interface.
+- La table auth_rate_limits doit faire l'objet d'une purge périodique de ses anciennes clés afin d'éviter une croissance indéfinie.
