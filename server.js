@@ -852,7 +852,7 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
       [companyId(req),code,price,cycle,reference || null,detected || null,phone,String(note || '').trim(),String(proofData)]);
     await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode:code,billingCycle:cycle,amount:price}).catch(()=>{});
     res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
-  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
+  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Une demande est déjà en attente ou cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
 });
 app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, async (req,res) => {
   const code=String(req.body.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'');
