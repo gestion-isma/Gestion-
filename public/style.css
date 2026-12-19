@@ -129,3 +129,9 @@ body.public-menu-open{overflow:hidden}
  .mobile-brand{display:block;margin-bottom:35px}
  .mobile-brand img{display:block;width:min(100%,280px);height:auto}
 }
+
+/* Logo complet ISMAGLOBAL utilisé dans toutes les zones de marque */
+.brand-full-logo{width:min(100%,300px)!important;height:auto!important;max-height:none!important;object-fit:contain;border-radius:0!important;margin:0 0 35px!important}
+.side-brand{padding-bottom:28px}
+.side-full-logo{display:block;width:100%;max-width:205px;height:auto;max-height:none;object-fit:contain;border-radius:0;flex:0 1 auto}
+.side-brand{align-items:center}
