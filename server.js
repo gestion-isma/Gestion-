@@ -556,9 +556,9 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
   const pending = await pool.query("SELECT id FROM platform_payments WHERE company_id=$1 AND status='pending' LIMIT 1",[companyId(req)]);
   if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
   try {
-    const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,sender_phone,payment_note,proof_data,status)
-      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
-      [companyId(req),code,price,cycle,reference || null,phone,String(note || '').trim(),String(proofData)]);
+    const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,detected_reference,sender_phone,payment_note,proof_data,status)
+      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,$9,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
+      [companyId(req),code,price,cycle,reference || null,detected || null,phone,String(note || '').trim(),String(proofData)]);
     await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode:code,billingCycle:cycle,amount:price}).catch(()=>{});
     res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
   } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
