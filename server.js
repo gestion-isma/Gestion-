@@ -4,7 +4,7 @@ const connectPgSimple = require("connect-pg-simple");
 const helmet = require("helmet");
 const bcrypt = require("bcryptjs");
 const { Pool } = require("pg");
-const { randomBytes } = require("crypto");
+const { randomBytes, randomInt, createHmac, timingSafeEqual } = require("crypto");
 const path = require("path");
 const fs = require("fs");
 const { createHash } = require("crypto");
@@ -166,71 +166,170 @@ const publicUserQuery = `
   FROM users u JOIN companies c ON c.id = u.company_id
 `;
 
-app.post("/api/register", async (req, res) => {
-  const { company, name, email, phone, address, password } = req.body || {};
-  if (![company, name, email, password].every(v => typeof v === "string" && v.trim())) {
-    return res.status(400).json({ error: "Entreprise, nom, e-mail et mot de passe sont obligatoires." });
-  }
-  if (password.length < 8) return res.status(400).json({ error: "Le mot de passe doit contenir au moins 8 caractères." });
 
-  const cleanEmail = email.trim().toLowerCase();
+const normalizeEmail = value => String(value || "").trim().toLowerCase();
+const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) && value.length <= 254;
+function otpDigest(email, purpose, code) {
+  const pepper = process.env.OTP_PEPPER;
+  if (!pepper || pepper.length < 32) throw new Error("OTP_PEPPER_NOT_CONFIGURED");
+  return createHmac("sha256", pepper).update(email + "|" + purpose + "|" + code).digest("hex");
+}
+async function sendTransactionalEmail(to, subject, textContent, htmlContent) {
+  const apiKey = process.env.BREVO_API_KEY, senderEmail = process.env.EMAIL_FROM;
+  if (!apiKey || !senderEmail) throw new Error("BREVO_NOT_CONFIGURED");
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { accept: "application/json", "api-key": apiKey, "content-type": "application/json" },
+    body: JSON.stringify({ sender: { email: senderEmail, name: process.env.EMAIL_FROM_NAME || "ISMAGLOBAL" }, to: [{ email: to }], subject, textContent, htmlContent }),
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error("Brevo a refusé l'envoi transactionnel :", response.status, detail.slice(0, 300));
+    throw new Error("EMAIL_DELIVERY_FAILED");
+  }
+}
+async function createAndSendOtp({ email, purpose, payload = null, ip }) {
+  const code = String(randomInt(0, 1000000)).padStart(6, "0");
+  const codeHash = otpDigest(email, purpose, code);
   const client = await pool.connect();
+  let challengeId;
   try {
     await client.query("BEGIN");
-    const companyResult = await client.query(
-      `INSERT INTO companies (name, owner_name, email, phone, address, plan, subscription_status, billing_cycle, trial_ends_at, subscription_started_at)
-       VALUES ($1, $2, $3, $4, $5, 'starter', 'trialing', 'monthly', NOW() + INTERVAL '21 days', NOW()) RETURNING id`,
-      [company.trim(), name.trim(), cleanEmail, phone || "", address || ""]
-    );
-    const hash = await bcrypt.hash(password, 12);
-    const userResult = await client.query(
-      `INSERT INTO users (company_id, full_name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4, 'Administrateur') RETURNING id`,
-      [companyResult.rows[0].id, name.trim(), cleanEmail, hash]
-    );
-    const userResultFull = await client.query(publicUserQuery + " WHERE u.id = $1", [userResult.rows[0].id]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["ismaglobal-otp:" + email]);
+    const recent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE email=$1 AND created_at>NOW()-INTERVAL '15 minutes'", [email]);
+    const ipRecent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE ip_address=$1 AND created_at>NOW()-INTERVAL '1 hour'", [ip || "unknown"]);
+    if (recent.rows[0].count >= 3 || ipRecent.rows[0].count >= 10) { await client.query("ROLLBACK"); return { limited: true }; }
+    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose=$2 AND consumed_at IS NULL", [email, purpose]);
+    const inserted = await client.query("INSERT INTO auth_email_codes(email,purpose,code_hash,payload,ip_address,expires_at) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes') RETURNING id", [email,purpose,codeHash,payload ? JSON.stringify(payload) : null,ip || null]);
+    challengeId = inserted.rows[0].id;
     await client.query("COMMIT");
-
-    req.session.regenerate((sessionError) => {
-      if (sessionError) return res.status(500).json({ error: "Impossible d'ouvrir la session." });
-      req.session.user = safeUser(userResultFull.rows[0]);
-      req.session.save((saveError) => {
-        if (saveError) return res.status(500).json({ error: "Impossible d'enregistrer la session." });
-        res.json({ user: req.session.user, redirect: req.session.user.isPlatformAdmin ? "/admin" : "/" });
-      });
-    });
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    if (error.code === "23505") return res.status(409).json({ error: "Cette adresse e-mail est déjà utilisée." });
-    console.error("Erreur inscription :", error);
-    res.status(500).json({ error: "Impossible de créer le compte." });
-  } finally {
-    client.release();
+  } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error; }
+  finally { client.release(); }
+  const intro = purpose === "register"
+    ? "Utilisez ce code pour vérifier votre adresse e-mail et terminer la création de votre espace ISMAGLOBAL."
+    : "Vous avez demandé à réinitialiser le mot de passe de votre compte ISMAGLOBAL.";
+  const subject = purpose === "register" ? "Vérifiez votre adresse e-mail — ISMAGLOBAL" : "Code de réinitialisation — ISMAGLOBAL";
+  const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#18283d"><h2 style="color:#174b82">ISMAGLOBAL</h2><p>' + intro + '</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f1f5fb;border-radius:10px;text-align:center">' + code + '</div><p>Ce code expire dans 10 minutes. Ne le communiquez à personne.</p><p style="color:#718096;font-size:12px">Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p></div>';
+  try {
+    await sendTransactionalEmail(email, subject, intro + "\n\nVotre code : " + code + "\nCe code expire dans 10 minutes. Ne le communiquez à personne.", html);
+  } catch (error) { await pool.query("DELETE FROM auth_email_codes WHERE id=$1", [challengeId]).catch(() => {}); throw error; }
+  return { sent: true };
+}
+function authDeliveryError(error, res) {
+  if (["BREVO_NOT_CONFIGURED","OTP_PEPPER_NOT_CONFIGURED"].includes(error.message)) return res.status(503).json({ error: "La vérification par e-mail n'est pas encore configurée. Réessayez ultérieurement." });
+  if (error.message === "EMAIL_DELIVERY_FAILED") return res.status(502).json({ error: "L'envoi de l'e-mail a échoué. Réessayez plus tard." });
+  console.error("Erreur service d'authentification :", error);
+  return res.status(500).json({ error: "Une erreur est survenue. Veuillez réessayer." });
+}
+async function getValidOtpForUpdate(client,email,purpose,code) {
+  const result = await client.query("SELECT * FROM auth_email_codes WHERE email=$1 AND purpose=$2 AND consumed_at IS NULL AND expires_at>NOW() AND attempts<5 ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[email,purpose]);
+  if (!result.rowCount) return null;
+  const row=result.rows[0], expected=Buffer.from(row.code_hash,"hex"), actual=Buffer.from(otpDigest(email,purpose,code),"hex");
+  if (expected.length!==actual.length || !timingSafeEqual(expected,actual)) {
+    await client.query("UPDATE auth_email_codes SET attempts=attempts+1 WHERE id=$1",[row.id]);
+    return false;
   }
+  return row;
+}
+
+app.post("/api/register", async (req,res) => {
+  const { company,name,email,phone,address,password }=req.body||{}, cleanEmail=normalizeEmail(email);
+  if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
+  if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+  if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+  try {
+    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
+    if(existing.rowCount) return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});
+    const passwordHash=await bcrypt.hash(password,12);
+    const sent=await createAndSendOtp({email:cleanEmail,purpose:"register",payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),passwordHash},ip:req.ip});
+    if(sent.limited) return res.status(429).json({error:"Trop de demandes de code. Réessayez dans quelques minutes."});
+    res.json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d'être envoyé à votre adresse e-mail."});
+  } catch(error){return authDeliveryError(error,res);}
 });
 
-app.post("/api/login", async (req, res) => {
-  try {
-    const { email, password } = req.body || {};
-    const result = await pool.query(publicUserQuery + " WHERE LOWER(u.email) = $1", [String(email || "").trim().toLowerCase()]);
-    const user = result.rows[0];
-    if (!user || !user.active || (user.status && user.status !== 'active') || !(await bcrypt.compare(String(password || ""), user.password_hash))) {
-      return res.status(401).json({ error: "E-mail ou mot de passe incorrect." });
-    }
-    req.session.regenerate((error) => {
-      if (error) return res.status(500).json({ error: "Impossible d'ouvrir la session." });
-      req.session.user = safeUser(user);
-      req.session.save((saveError) => {
-        if (saveError) return res.status(500).json({ error: "Impossible d'enregistrer la session." });
-        pool.query('INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4)',[user.company_id,user.id,'security.login',JSON.stringify({email:user.email})]).catch(()=>{});
-        pool.query(`INSERT INTO app_notifications(company_id,category,title,message) SELECT $1,'security',$2,$3 WHERE COALESCE((SELECT security FROM notification_preferences WHERE company_id=$1),TRUE)`,[user.company_id,'Nouvelle connexion','Connexion réussie au compte '+user.email+'.']).catch(()=>{});
-        res.json({ user: req.session.user });
+app.post("/api/register/verify", async(req,res)=>{
+  const email=normalizeEmail(req.body?.email), code=String(req.body?.code||"").trim();
+  if(!validEmail(email)||!/^\d{6}$/.test(code)) return res.status(400).json({error:"Adresse e-mail ou code invalide."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const challenge=await getValidOtpForUpdate(client,email,"register",code);
+    if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
+    if(challenge===false){await client.query("COMMIT");return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
+    const data=challenge.payload||{};
+    if(!data.company||!data.name||!data.passwordHash){await client.query("ROLLBACK");return res.status(400).json({error:"Cette demande d'inscription est invalide. Recommencez."});}
+    const duplicate=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
+    if(duplicate.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée. Connectez-vous ou utilisez une autre adresse."});}
+    const companyResult=await client.query("INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",[data.company,data.name,email,data.phone||"",data.address||""]);
+    const userResult=await client.query("INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",[companyResult.rows[0].id,data.name,email,data.passwordHash]);
+    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);
+    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
+    await client.query("COMMIT");
+    req.session.regenerate(error=>{
+      if(error)return res.status(500).json({error:"Compte créé, mais impossible d'ouvrir la session. Connectez-vous."});
+      req.session.user=safeUser(full.rows[0]);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(500).json({error:"Compte créé, mais impossible d'enregistrer la session. Connectez-vous."});
+        res.json({user:req.session.user,redirect:"/"});
       });
     });
-  } catch (error) {
-    console.error("Erreur connexion :", error);
-    res.status(500).json({ error: "Erreur lors de la connexion." });
-  }
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});console.error("Erreur validation inscription :",error);res.status(500).json({error:"Impossible de terminer la création du compte."});}
+  finally{client.release();}
+});
+
+app.post("/api/password/forgot",async(req,res)=>{
+  const email=normalizeEmail(req.body?.email);
+  if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+  try{
+    const found=await pool.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
+    if(found.rowCount){
+      const sent=await createAndSendOtp({email,purpose:"reset",ip:req.ip});
+      if(sent.limited)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
+    }
+    res.json({message:"Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé."});
+  }catch(error){return authDeliveryError(error,res);}
+});
+
+app.post("/api/password/reset",async(req,res)=>{
+  const email=normalizeEmail(req.body?.email),code=String(req.body?.code||"").trim(),password=String(req.body?.password||"");
+  if(!validEmail(email)||!/^\d{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
+  if(password.length<8||password.length>128)return res.status(400).json({error:"Le nouveau mot de passe doit contenir entre 8 et 128 caractères."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const challenge=await getValidOtpForUpdate(client,email,"reset",code);
+    if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
+    if(challenge===false){await client.query("COMMIT");return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
+    const user=await client.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
+    if(!user.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
+    const hash=await bcrypt.hash(password,12);
+    await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[hash,user.rows[0].id]);
+    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.rows[0].id)]);
+    await client.query("COMMIT");
+    res.json({ok:true,message:"Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter."});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("Erreur réinitialisation mot de passe :",error);res.status(500).json({error:"Impossible de réinitialiser le mot de passe."});}
+  finally{client.release();}
+});
+
+app.post("/api/login",async(req,res)=>{
+  try{
+    const email=normalizeEmail(req.body?.email),password=String(req.body?.password||"");
+    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
+    const user=result.rows[0];
+    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!(await bcrypt.compare(password,user.password_hash)))return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+    req.session.regenerate(error=>{
+      if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
+      req.session.user=safeUser(user);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(500).json({error:"Impossible d'enregistrer la session."});
+        pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4)",[user.company_id,user.id,"security.login",JSON.stringify({email:user.email})]).catch(()=>{});
+        pool.query("INSERT INTO app_notifications(company_id,category,title,message) SELECT $1,'security',$2,$3 WHERE COALESCE((SELECT security FROM notification_preferences WHERE company_id=$1),TRUE)",[user.company_id,"Nouvelle connexion","Connexion réussie au compte "+user.email+"."]).catch(()=>{});
+        res.json({user:req.session.user});
+      });
+    });
+  }catch(error){console.error("Erreur connexion :",error);res.status(500).json({error:"Erreur lors de la connexion."});}
 });
 
 app.post("/api/logout", (req, res) => {
