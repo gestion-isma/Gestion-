@@ -615,8 +615,8 @@ const requirePlatformAdmin = async (req, res, next) => {
     const adminType = current.rows[0].platform_admin_type || 'owner';
     req.session.user.platformAdminType = adminType;
     if (adminType === 'secondary') {
-      const allowed = (req.method === 'GET' && (req.path === '/payments' || /^\\/payments\\/\\d+\\/proof$/.test(req.path)))
-        || (req.method === 'POST' && /^\\/payments\\/\\d+\\/(approve|reject)$/.test(req.path));
+      const allowed = (req.method === 'GET' && (req.path === '/api/platform/payments' || /^\\/api\\/platform\\/payments\\/\\d+\\/proof$/.test(req.path)))
+        || (req.method === 'POST' && /^\\/api\\/platform\\/payments\\/\\d+\\/(approve|reject)$/.test(req.path));
       if (!allowed) return res.status(403).json({ error: "Votre accès est limité à la validation ou au refus des abonnements." });
     }
     next();
