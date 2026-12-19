@@ -280,7 +280,7 @@ async function createAndSendOtp({ email, purpose, payload = null, ip }) {
     const recent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE email=$1 AND created_at>NOW()-INTERVAL '15 minutes'", [email]);
     const ipRecent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE ip_address=$1 AND created_at>NOW()-INTERVAL '1 hour'", [ip || "unknown"]);
     if (recent.rows[0].count >= 3 || ipRecent.rows[0].count >= 10) { await client.query("ROLLBACK"); return { limited: true }; }
-    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose=$2 AND consumed_at IS NULL", [email, purpose]);
+    await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose=$2 AND consumed_at IS NULL", [email, purpose]);
     const inserted = await client.query("INSERT INTO auth_email_codes(email,purpose,code_hash,payload,ip_address,expires_at) VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes') RETURNING id", [email,purpose,codeHash,payload ? JSON.stringify(payload) : null,ip || null]);
     challengeId = inserted.rows[0].id;
     await client.query("COMMIT");
@@ -360,13 +360,13 @@ app.post("/api/register/verify",async(req,res)=>{
     if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
     const payload=challenge.payload||{};
     if(!payload.company||!payload.name||!payload.passwordHash||!/^\$2[aby]\$/.test(payload.passwordHash)){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);
+      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE id=$1",[challenge.id]);
       await client.query("COMMIT");committed=true;
       return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
     }
     const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
     if(existing.rowCount){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
+      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
       await client.query("COMMIT");committed=true;
       return res.status(409).json({error:"Cette adresse e-mail vient d'être utilisée. Connectez-vous ou recommencez avec une autre adresse."});
     }
