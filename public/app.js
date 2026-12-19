@@ -16,6 +16,7 @@ document.querySelectorAll("[data-auth]").forEach(b=>b.addEventListener("click",(
 document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.page)));
 document.querySelectorAll("[data-goto]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.goto)));
 $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
+document.addEventListener("click",e=>{const sidebar=$("#sidebar"),menuButton=$("#menuBtn");if(window.matchMedia("(max-width: 700px)").matches&&sidebar?.classList.contains("open")&&!sidebar.contains(e.target)&&!menuButton.contains(e.target)){sidebar.classList.remove("open");}});
  // Gestes tactiles du menu principal : seuls les balayages horizontaux nets sont interprétés.
  (function bindSidebarSwipe(){
   if(window.matchMedia("(max-width: 700px)").matches===false)return;
