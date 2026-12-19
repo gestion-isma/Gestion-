@@ -197,6 +197,8 @@ async function createAndSendOtp({ email, purpose, payload = null, ip }) {
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["ismaglobal-otp:" + email]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["ismaglobal-otp-ip:" + (ip || "unknown")]);
+    await client.query("DELETE FROM auth_email_codes WHERE created_at < NOW() - INTERVAL '2 days'");
     const recent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE email=$1 AND created_at>NOW()-INTERVAL '15 minutes'", [email]);
     const ipRecent = await client.query("SELECT COUNT(*)::int AS count FROM auth_email_codes WHERE ip_address=$1 AND created_at>NOW()-INTERVAL '1 hour'", [ip || "unknown"]);
     if (recent.rows[0].count >= 3 || ipRecent.rows[0].count >= 10) { await client.query("ROLLBACK"); return { limited: true }; }
@@ -281,14 +283,18 @@ app.post("/api/register/verify", async(req,res)=>{
 app.post("/api/password/forgot",async(req,res)=>{
   const email=normalizeEmail(req.body?.email);
   if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+  const genericMessage="Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé.";
   try{
     const found=await pool.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
     if(found.rowCount){
       const sent=await createAndSendOtp({email,purpose:"reset",ip:req.ip});
       if(sent.limited)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
     }
-    res.json({message:"Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé."});
-  }catch(error){return authDeliveryError(error,res);}
+    return res.json({message:genericMessage});
+  }catch(error){
+    console.error("Demande de réinitialisation non aboutie :",error.message);
+    return res.json({message:genericMessage});
+  }
 });
 
 app.post("/api/password/reset",async(req,res)=>{
