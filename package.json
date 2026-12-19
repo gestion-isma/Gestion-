@@ -1,6 +1,6 @@
 {
   "name": "ismaglobal",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "ISMAGLOBAL - plateforme SaaS multi-entreprises de gestion commerciale",
   "main": "server.js",
