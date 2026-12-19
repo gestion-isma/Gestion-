@@ -65,6 +65,7 @@ function check(label, actual, expected) {
 async function main() {
   const companyA = await createCompany("societe-a");
   const companyB = await createCompany("societe-b");
+  const companyC = await createCompany("societe-c");
   const platformCompany = await createCompany("plateforme", "platform");
   const ownerA = await createUser(companyA.id, "owner-a", "Administrateur");
   const cashier = await createUser(companyA.id, "cashier", "Caissier");
@@ -73,6 +74,7 @@ async function main() {
   const vendor = await createUser(companyA.id, "vendor", "Vendeur");
   const disabledUser = await createUser(companyA.id, "disabled", "Vendeur");
   const ownerB = await createUser(companyB.id, "owner-b", "Administrateur");
+  const ownerC = await createUser(companyC.id, "owner-c", "Administrateur");
   const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
 
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
@@ -114,6 +116,7 @@ async function main() {
   assert.equal(companyBeforeRedeem.rows[0].subscription_status,"trialing","L'approbation ne doit pas activer l'abonnement avant saisie du code.");
   check("une seconde validation ne révèle pas un nouveau code", (await request("/api/platform/payments/"+validPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,409);
   const ownerBCookie = await login(ownerB.email);
+  const ownerCCookie = await login(ownerC.email);
   check("une autre entreprise ne peut pas utiliser le code", (await request("/api/subscription/redeem-code",{cookie:ownerBCookie,method:"POST",body:{code:approvedPayment.data.activation_code}})).status,400);
   check("le propriétaire active son abonnement avec le code", (await request("/api/subscription/redeem-code",{cookie:ownerCookie,method:"POST",body:{code:approvedPayment.data.activation_code}})).status,200);
   check("un code déjà utilisé est refusé", (await request("/api/subscription/redeem-code",{cookie:ownerCookie,method:"POST",body:{code:approvedPayment.data.activation_code}})).status,400);
@@ -135,11 +138,11 @@ async function main() {
   assert.equal(semiannualCompany.rows[0].subscription_status,"active");
   assert.equal(semiannualCompany.rows[0].billing_cycle,"semiannual");
   assert.equal(Number(semiannualCompany.rows[0].subscription_price_gnf),280000);
-  const expiredPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',500000,'yearly','Orange Money','manual','pending') RETURNING id",[companyA.id]);
+  const expiredPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',500000,'yearly','Orange Money','manual','pending') RETURNING id",[companyC.id]);
   const expiredApproval = await request("/api/platform/payments/"+expiredPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}});
   check("le paiement annuel au tarif exact génère un code",expiredApproval.status,200);
   await pool.query("UPDATE subscription_activation_codes SET expires_at=NOW()-INTERVAL '1 minute' WHERE payment_id=$1",[expiredPayment.rows[0].id]);
-  check("un code expiré ne peut pas activer l'abonnement", (await request("/api/subscription/redeem-code",{cookie:ownerCookie,method:"POST",body:{code:expiredApproval.data.activation_code}})).status,400);
+  check("un code expiré ne peut pas activer l'abonnement", (await request("/api/subscription/redeem-code",{cookie:ownerCCookie,method:"POST",body:{code:expiredApproval.data.activation_code}})).status,400);
   console.log("Tests abonnements : 10 scénarios réussis.");
 
   check("un vendeur ne peut pas consulter l'équipe", (await request("/api/team", { cookie: vendorCookie })).status, 403);
