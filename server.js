@@ -569,6 +569,8 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
 
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
   const { customerName, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
+  const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
+  if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:"Mode de paiement invalide."});
   const requestKey = String(req.body?.requestKey || '').trim();
   if (!requestKey || requestKey.length > 100) return res.status(400).json({ error: "Clé de requête invalide. Veuillez réessayer." });
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: "Ajoutez au moins un produit à la facture." });
@@ -623,8 +625,14 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     );
     const invoiceId = invoiceResult.rows[0].id;
     if (received > 0) {
-      await client.query(`INSERT INTO invoice_payments(company_id,invoice_id,amount,method,note,created_by) VALUES($1,$2,$3,$4,$5,$6)`,
-        [cid, invoiceId, received, paymentMethod, 'Paiement initial à la création de la facture', req.session.user.id]);
+      let cashSessionId=null;
+      if(paymentMethod==='Espèces'){
+        const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+        if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer un encaissement en espèces.");
+        cashSessionId=till.rows[0].id;
+      }
+      await client.query(`INSERT INTO invoice_payments(company_id,invoice_id,amount,method,note,created_by,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        [cid, invoiceId, received, paymentMethod, 'Paiement initial à la création de la facture', req.session.user.id,cashSessionId]);
     }
 
     for (const line of prepared) {
@@ -1039,8 +1047,14 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
      if(Number(product.stock)<qty)throw new Error('Stock insuffisant pour '+product.name+'. Disponible : '+product.stock+'.');
    }
-   const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,request_fingerprint,total,paid,payment_method,created_by)
-     VALUES($1,$2,$3,$4,$4,$5,$6) RETURNING *`,[cid,requestKey,requestFingerprint,total,paymentMethod,req.session.user.id]);
+   let cashSessionId=null;
+   if(paymentMethod==='Espèces'){
+     const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+     if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer une vente payée en espèces.");
+     cashSessionId=till.rows[0].id;
+   }
+   const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,request_fingerprint,cash_session_id,total,paid,payment_method,created_by)
+     VALUES($1,$2,$3,$4,$5,$5,$6,$7) RETURNING *`,[cid,requestKey,requestFingerprint,cashSessionId,total,paymentMethod,req.session.user.id]);
    for(const x of lines){
      await client.query('INSERT INTO quick_sale_items(sale_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',
        [sale.rows[0].id,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
@@ -1150,12 +1164,85 @@ app.get('/api/purchases/:id', requirePermission('purchases.view'), async(req,res
 });
 app.post('/api/supplier-payments', requirePermission('purchases.manage'), async(req,res)=>{const {supplierId,amount,note}=req.body||{};const n=Number(amount);if(!supplierId||!Number.isFinite(n)||n<=0)return res.status(400).json({error:'Fournisseur et montant positif obligatoires.'});const r=await pool.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by) SELECT $1,id,$3,$4,$5 FROM suppliers WHERE id=$2 AND company_id=$1 RETURNING *',[companyId(req),Number(supplierId),n,note||'',req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Fournisseur introuvable.'});res.status(201).json(r.rows[0]);});
 app.get('/api/supplier-payments',requirePermission('suppliers.view'),async(req,res)=>{const r=await pool.query(`SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE sp.company_id=$1 ORDER BY sp.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
-app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(req,res)=>{const n=Number(req.body.amount);if(!Number.isFinite(n)||n<=0)return res.status(400).json({error:'Montant invalide.'});const c=await pool.connect();try{await c.query('BEGIN');const inv=await c.query('SELECT * FROM invoices WHERE id=$1 AND company_id=$2 FOR UPDATE',[Number(req.params.id),companyId(req)]);if(!inv.rowCount)throw new Error('Facture introuvable.');const remaining=Number(inv.rows[0].total)-Number(inv.rows[0].paid);if(n>remaining)throw new Error('Le règlement dépasse le reste à payer.');await c.query('INSERT INTO invoice_payments(company_id,invoice_id,amount,method,note,created_by) VALUES($1,$2,$3,$4,$5,$6)',[companyId(req),Number(req.params.id),n,req.body.method||'Espèces',req.body.note||'',req.session.user.id]);await c.query('UPDATE invoices SET paid=paid+$1 WHERE id=$2',[n,Number(req.params.id)]);await c.query('COMMIT');await pool.query(`INSERT INTO app_notifications(company_id,category,title,message) SELECT $1,'payments',$2,$3 WHERE COALESCE((SELECT payments FROM notification_preferences WHERE company_id=$1),TRUE)`,[companyId(req),'Paiement reçu : '+inv.rows[0].invoice_no,`Montant encaissé : ${n} GNF.`]).catch(()=>{});res.json({ok:true,remaining:remaining-n});}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message});}finally{c.release();}});
+app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(req,res)=>{
+ const amount=Number(req.body.amount),method=String(req.body.method||'Espèces');
+ const allowed=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
+ if(!Number.isFinite(amount)||amount<=0)return res.status(400).json({error:'Montant invalide.'});
+ if(!allowed.includes(method))return res.status(400).json({error:'Mode de paiement invalide.'});
+ const client=await pool.connect();
+ try{
+   await client.query('BEGIN');
+   const cid=companyId(req);
+   const inv=await client.query('SELECT * FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[Number(req.params.id),cid]);
+   if(!inv.rowCount)throw new Error('Facture introuvable.');
+   const remaining=Number(inv.rows[0].total)-Number(inv.rows[0].paid);
+   if(amount>remaining)throw new Error('Le règlement dépasse le reste à payer.');
+   let cashSessionId=null;
+   if(method==='Espèces'){
+     const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+     if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer un encaissement en espèces.");
+     cashSessionId=till.rows[0].id;
+   }
+   await client.query('INSERT INTO invoice_payments(company_id,invoice_id,amount,method,note,created_by,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7)',
+     [cid,Number(req.params.id),amount,method,String(req.body.note||'').slice(0,500),req.session.user.id,cashSessionId]);
+   await client.query('UPDATE invoices SET paid=paid+$1 WHERE id=$2 AND company_id=$3',[amount,Number(req.params.id),cid]);
+   await client.query('COMMIT');
+   await pool.query(`INSERT INTO app_notifications(company_id,category,title,message) SELECT $1,'payments',$2,$3 WHERE COALESCE((SELECT payments FROM notification_preferences WHERE company_id=$1),TRUE)`,
+     [cid,'Paiement reçu : '+inv.rows[0].invoice_no,`Montant encaissé : ${amount} GNF.`]).catch(()=>{});
+   res.json({ok:true,remaining:remaining-amount});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message});}
+ finally{client.release();}
+});
 app.get('/api/cash/current',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`,[companyId(req)]);res.json(r.rows[0]||null)});
 app.post('/api/cash/open',requirePermission('cash.manage'),async(req,res)=>{const amount=Number(req.body.openingAmount)||0;if(amount<0)return res.status(400).json({error:'Solde initial invalide.'});const c=await pool.connect();try{await c.query('BEGIN');const exists=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL FOR UPDATE',[companyId(req)]);if(exists.rowCount)throw new Error('Une caisse est déjà ouverte.');const r=await c.query('INSERT INTO cash_sessions(company_id,opened_by,opening_amount) VALUES($1,$2,$3) RETURNING *',[companyId(req),req.session.user.id,amount]);await c.query('COMMIT');res.status(201).json(r.rows[0]);}catch(e){await c.query('ROLLBACK');res.status(409).json({error:e.message});}finally{c.release()}});
-app.post('/api/cash/movements',requirePermission('cash.manage'),async(req,res)=>{const {type,label,amount}=req.body||{};const n=Number(amount);if(!['in','out'].includes(type)||!String(label||'').trim()||!Number.isFinite(n)||n<=0)return res.status(400).json({error:'Type, libellé et montant positif obligatoires.'});const r=await pool.query(`INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) SELECT $1,id,$2,$3,$4,$5 FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 RETURNING *`,[companyId(req),type,label.trim(),n,req.session.user.id]);if(!r.rowCount)return res.status(409).json({error:'Ouvrez la caisse avant de saisir un mouvement.'});res.status(201).json(r.rows[0])});
-app.get('/api/cash/summary',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query(`SELECT cs.*,cs.opening_amount+COALESCE((SELECT SUM(CASE WHEN movement_type='in' THEN amount ELSE -amount END) FROM cash_movements cm WHERE cm.cash_session_id=cs.id),0)+COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip WHERE ip.company_id=cs.company_id AND ip.created_at>=cs.opened_at AND ip.method='Espèces' AND (cs.closed_at IS NULL OR ip.created_at<=cs.closed_at)),0)+COALESCE((SELECT SUM(qs.paid) FROM quick_sales qs WHERE qs.company_id=cs.company_id AND qs.payment_method='Espèces' AND qs.created_at>=cs.opened_at AND (cs.closed_at IS NULL OR qs.created_at<=cs.closed_at)),0) AS expected_amount FROM cash_sessions cs WHERE cs.company_id=$1 ORDER BY cs.id DESC LIMIT 1`,[companyId(req)]);res.json(r.rows[0]||null)});
-app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{const summary=await pool.query(`SELECT cs.id,cs.opening_amount+COALESCE((SELECT SUM(CASE WHEN movement_type='in' THEN amount ELSE -amount END) FROM cash_movements cm WHERE cm.cash_session_id=cs.id),0)+COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip WHERE ip.company_id=cs.company_id AND ip.method='Espèces' AND ip.created_at>=cs.opened_at),0)+COALESCE((SELECT SUM(qs.paid) FROM quick_sales qs WHERE qs.company_id=cs.company_id AND qs.payment_method='Espèces' AND qs.created_at>=cs.opened_at),0) expected FROM cash_sessions cs WHERE cs.company_id=$1 AND cs.closed_at IS NULL ORDER BY cs.id DESC LIMIT 1`,[companyId(req)]);if(!summary.rowCount)return res.status(409).json({error:'Aucune caisse ouverte.'});const counted=Number(req.body.closingAmount);if(!Number.isFinite(counted)||counted<0)return res.status(400).json({error:'Montant compté invalide.'});const r=await pool.query('UPDATE cash_sessions SET closing_amount=$1,expected_amount=$2,note=$3,closed_at=NOW() WHERE id=$4 RETURNING *',[counted,summary.rows[0].expected,req.body.note||'',summary.rows[0].id]);res.json(r.rows[0])});
+app.post('/api/cash/movements',requirePermission('cash.manage'),async(req,res)=>{
+ const {type,label,amount}=req.body||{},n=Number(amount);
+ if(!['in','out'].includes(type)||!String(label||'').trim()||String(label).length>160||!Number.isFinite(n)||n<=0)
+   return res.status(400).json({error:'Type, libellé (160 caractères maximum) et montant positif obligatoires.'});
+ const client=await pool.connect();
+ try{
+   await client.query('BEGIN');
+   const cid=companyId(req);
+   const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+   if(!till.rowCount)throw new Error('Ouvrez la caisse avant de saisir un mouvement.');
+   const result=await client.query('INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+     [cid,till.rows[0].id,type,String(label).trim(),n,req.session.user.id]);
+   await client.query('COMMIT');res.status(201).json(result.rows[0]);
+ }catch(error){await client.query('ROLLBACK').catch(()=>{});res.status(409).json({error:error.message||'Impossible de saisir le mouvement.'});}
+ finally{client.release();}
+});
+app.get('/api/cash/summary',requirePermission('cash.view'),async(req,res)=>{
+ const r=await pool.query(`SELECT cs.*,
+   cs.opening_amount
+   +COALESCE((SELECT SUM(CASE WHEN movement_type='in' THEN amount ELSE -amount END) FROM cash_movements cm WHERE cm.cash_session_id=cs.id),0)
+   +COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip WHERE ip.cash_session_id=cs.id),0)
+   +COALESCE((SELECT SUM(qs.paid) FROM quick_sales qs WHERE qs.cash_session_id=cs.id),0)
+   AS expected_amount
+   FROM cash_sessions cs WHERE cs.company_id=$1 ORDER BY cs.id DESC LIMIT 1`,[companyId(req)]);
+ res.json(r.rows[0]||null);
+});
+app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{
+ const counted=Number(req.body.closingAmount);
+ if(!Number.isFinite(counted)||counted<0)return res.status(400).json({error:'Montant compté invalide.'});
+ const client=await pool.connect();
+ try{
+   await client.query('BEGIN');
+   const cid=companyId(req);
+   const session=await client.query('SELECT id,opening_amount FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+   if(!session.rowCount)throw new Error('Aucune caisse ouverte.');
+   const id=session.rows[0].id;
+   const totals=await client.query(`SELECT
+     $2::numeric
+     +COALESCE((SELECT SUM(CASE WHEN movement_type='in' THEN amount ELSE -amount END) FROM cash_movements WHERE cash_session_id=$1),0)
+     +COALESCE((SELECT SUM(amount) FROM invoice_payments WHERE cash_session_id=$1),0)
+     +COALESCE((SELECT SUM(paid) FROM quick_sales WHERE cash_session_id=$1),0) AS expected`,
+     [id,session.rows[0].opening_amount]);
+   const result=await client.query('UPDATE cash_sessions SET closing_amount=$1,expected_amount=$2,note=$3,closed_at=NOW() WHERE id=$4 AND company_id=$5 AND closed_at IS NULL RETURNING *',
+     [counted,totals.rows[0].expected,String(req.body.note||'').slice(0,500),id,cid]);
+   await client.query('COMMIT');res.json(result.rows[0]);
+ }catch(error){await client.query('ROLLBACK').catch(()=>{});res.status(409).json({error:error.message||'Impossible de clôturer la caisse.'});}
+ finally{client.release();}
+});
 app.get('/api/cash/history',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query('SELECT * FROM cash_sessions WHERE company_id=$1 ORDER BY id DESC LIMIT 100',[companyId(req)]);res.json(r.rows)});
 app.get('/api/team',requireManager,async(req,res)=>{const r=await pool.query('SELECT u.id,u.full_name,u.email,u.role,u.active,u.location_id,l.name AS location_name,u.created_at FROM users u LEFT JOIN company_locations l ON l.id=u.location_id AND l.company_id=u.company_id WHERE u.company_id=$1 AND u.is_platform_admin=FALSE ORDER BY u.id',[companyId(req)]);res.json(r.rows)});
 app.post('/api/team',requireCompanyAdmin,async(req,res)=>{
