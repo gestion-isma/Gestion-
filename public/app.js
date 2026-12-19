@@ -168,7 +168,29 @@ document.querySelectorAll('[data-select-plan]').forEach(button=>button.addEventL
  updateBillingCycleOptions();
  document.getElementById('subscriptionPaymentForm').scrollIntoView({behavior:'smooth',block:'center'});
 }));
-document.getElementById('subscriptionPaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();const data=formData(e.target),file=document.getElementById('paymentProof')?.files?.[0];if(!file){toast('Joignez la preuve du dépôt.',true);return;}if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);return;}try{data.proofData=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Lecture du fichier impossible.'));reader.readAsDataURL(file)});const result=await api('/api/subscription/payment-requests',{method:'POST',body:JSON.stringify(data)});toast(result.message||'Demande envoyée.');e.target.reset();await loadSubscription()}catch(err){toast(err.message,true)}});
+let detectedPaymentReference='';
+const proofInput=document.getElementById('paymentProof');
+proofInput?.addEventListener('change',async()=>{
+ const file=proofInput.files?.[0],box=document.getElementById('proofPreviewBox'),preview=document.getElementById('proofPreview'),status=document.getElementById('proofOcrStatus');
+ detectedPaymentReference='';
+ if(!file){box?.classList.add('hidden');return;}
+ if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);proofInput.value='';box?.classList.add('hidden');return;}
+ box?.classList.remove('hidden');
+ if(file.type.startsWith('image/')){preview.src=URL.createObjectURL(file);preview.classList.remove('hidden');}
+ else{preview.classList.add('hidden');status.textContent='PDF joint. La référence pourra être vérifiée manuellement.';return;}
+ if(!window.Tesseract){status.textContent='Lecture automatique indisponible. Saisissez la référence manuellement.';return;}
+ status.textContent='Lecture automatique du reçu en cours…';
+ try{
+  const result=await window.Tesseract.recognize(file,'eng');
+  const raw=String(result.data?.text||'').replace(/\s+/g,' ');
+  const labelled=raw.match(/(?:transaction\s*(?:id|ref(?:erence)?)|reference|référence|id\s*transaction|transaction)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{5,29})/i);
+  const candidates=raw.match(/\b[A-Z0-9][A-Z0-9-]{7,24}\b/gi)||[];
+  detectedPaymentReference=(labelled?.[1]||candidates.find(x=>/\d/.test(x)&&/[A-Z]/i.test(x))||candidates[0]||'').trim();
+  if(detectedPaymentReference){const field=document.querySelector('[name="transactionReference"]');if(field&&!field.value)field.value=detectedPaymentReference;status.textContent='Référence détectée : '+detectedPaymentReference+'. Vérifiez-la avant l’envoi.';}
+  else status.textContent='Aucune référence reconnue. Saisissez-la manuellement si elle apparaît sur le reçu.';
+ }catch(err){status.textContent='Lecture impossible. Saisissez la référence manuellement.';}
+});
+document.getElementById('subscriptionPaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();const data=formData(e.target),file=proofInput?.files?.[0];if(!file){toast('Joignez la preuve du dépôt.',true);return;}if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);return;}try{data.proofData=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Lecture du fichier impossible.'));reader.readAsDataURL(file)});data.detectedReference=detectedPaymentReference;const result=await api('/api/subscription/payment-requests',{method:'POST',body:JSON.stringify(data)});toast(result.message||'Demande envoyée.');e.target.reset();detectedPaymentReference='';document.getElementById('proofPreviewBox')?.classList.add('hidden');await loadSubscription()}catch(err){toast(err.message,true)}});
 
 const platformCreate=document.getElementById('platformCreateForm');
 if(platformCreate)platformCreate.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/platform/companies',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(platformCreate).entries()))});platformCreate.reset();toast('Espace entreprise créé.');await loadPlatform()}catch(err){toast(err.message,true)}});
