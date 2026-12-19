@@ -1374,6 +1374,8 @@ app.patch('/api/profile',requireAuth,async(req,res)=>{
   try{if(avatarProvided)avatarUrl=validateImageDataUrl(req.body.avatarUrl,{maxBytes:400*1024});}catch(e){return res.status(400).json({error:e.message});}
   if(name.length<2||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||phone.length>40)
     return res.status(400).json({error:'Vérifiez le nom, l’adresse e-mail et le téléphone.'});
+  if(email!==normalizeEmail(req.session.user.email))
+    return res.status(409).json({error:'La modification de l’adresse e-mail nécessite une vérification dédiée. Cette opération n’est pas encore disponible ; conservez votre adresse actuelle.'});
   try{
     const r=await pool.query('UPDATE users SET full_name=$1,email=$2,phone=$3,avatar_url=CASE WHEN $4::boolean THEN $5 ELSE avatar_url END WHERE id=$6 AND company_id=$7 AND active=TRUE RETURNING id,full_name,email,phone,avatar_url,role,created_at',[name,email,phone,avatarProvided,avatarUrl,req.session.user.id,companyId(req)]);
     if(!r.rowCount)return res.status(404).json({error:'Compte introuvable ou désactivé.'});
