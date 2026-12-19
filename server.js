@@ -1508,13 +1508,16 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
       const validColumns=columnCache.get(table);
       for(const row of rows){
         if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Ligne d’archive invalide.');
-        const cols=Object.keys(row);
+        let cols=Object.keys(row);
         if(!cols.length)continue;
         if(cols.some(k=>!validColumns.has(k)))throw new Error('L’archive contient un champ inconnu ou interdit.');
         if(child[table]){
           if(row.company_id!==undefined&&Number(row.company_id)!==Number(cid))
             throw new Error('L’archive contient des lignes liées à une autre entreprise.');
+          // Les anciennes archives ne contenaient pas toujours company_id sur les lignes enfants.
+          // L'ajouter aussi à la liste SQL évite une insertion sans la colonne obligatoire.
           row.company_id=cid;
+          cols=Object.keys(row);
           for(const [field,parent] of Object.entries(child[table])){
             const value=row[field];
             if(value===undefined||value===null)continue;
@@ -1541,9 +1544,10 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
     for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){
       await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});
     }
+    // L'historique et la trace d'audit font partie de la même transaction que la restauration.
+    await client.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);
+    await client.query('INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4)',[cid,req.session.user.id,'data.restore',JSON.stringify({restored})]);
     await client.query('COMMIT');
-    await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);
-    await audit(req,'data.restore',{restored});
     res.json({ok:true,restored,message:`Restauration fusionnée terminée : ${restored} enregistrement(s) ajouté(s). Les enregistrements existants n’ont pas été supprimés ni écrasés, sauf les paramètres généraux.`});
   }catch(e){
     await client.query('ROLLBACK').catch(()=>{});
