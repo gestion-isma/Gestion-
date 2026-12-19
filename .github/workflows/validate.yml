@@ -39,3 +39,5 @@ jobs:
         run: npm run migrate
       - name: Tester l'isolation réelle entre entreprises
         run: npm run test:tenant-isolation
+      - name: Tester les autorisations HTTP avec des sessions réelles
+        run: npm run test:http-access
