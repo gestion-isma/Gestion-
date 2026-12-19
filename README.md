@@ -76,7 +76,7 @@ ISMAGLOBAL n'est pas encore un logiciel comptable certifié et ne doit pas être
 
 Les éléments suivants restent à construire ou à valider avant un déploiement commercial à grande échelle :
 
-1. **Vérification réelle des adresses e-mail à l'inscription.** Le flux d'inscription actuel renseigne le champ de vérification ; il ne constitue pas encore une preuve de possession de la boîte e-mail. Les OTP de réinitialisation de mot de passe exigent une configuration e-mail.
+1. **Vérification réelle des adresses e-mail à l'inscription.** Le parcours OTP à six chiffres, valable 10 minutes, est implémenté : le compte et l'entreprise ne sont créés qu'après validation du code. Il reste à confirmer la configuration de Brevo (BREVO_API_KEY, EMAIL_FROM) et à réaliser un test réel de réception ; ces deux variables sont absentes des variables directement déclarées sur Render. Les éventuelles variables héritées d'un groupe Render restent à vérifier.
 2. **Comptabilité et fiscalité.** Les paramètres de taxe sont stockés mais leur calcul n'est pas encore intégré à toute la chaîne de facturation, d'impression et de reporting. Les rapports actuels sont des indicateurs de gestion, pas des états comptables certifiés.
 3. **Caisse complète.** Les paiements espèces des factures et ventes rapides sont rattachables à une session. Les règlements d'achats et les dépenses ne disposent pas encore d'un workflow complet de moyens de paiement et de rapprochement de caisse.
 4. **Stocks multi-établissements.** Les établissements existent, mais le stock produit reste global à l'entreprise, pas ventilé par boutique, dépôt ou entrepôt.
@@ -141,6 +141,6 @@ Ne jamais supprimer ou recréer la base de production pour résoudre un problèm
 npm run check
 ~~~~
 
-La validation GitHub Actions vérifie la syntaxe sur les pushes de main et les pull requests. Elle ne teste pas le comportement fonctionnel, les règles comptables, le cloisonnement des données ni la restauration.
+La validation GitHub Actions vérifie la syntaxe, l'isolation des relations PostgreSQL et plusieurs autorisations HTTP avec de vraies sessions de test. Elle ne couvre pas encore tous les scénarios métier, les règles comptables, la restauration complète ni la réception réelle des e-mails.
 
 Avant toute ouverture commerciale : vérifier le plan et la rétention de PostgreSQL, une restauration, les rôles, les abonnements expirés, les flux de ventes/factures/caisse, et les accès de deux entreprises distinctes.
