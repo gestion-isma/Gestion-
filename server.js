@@ -497,34 +497,51 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
 
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
   const { name, sku, category, barcode, minStock, purchasePrice, suggestedPrice, stock } = req.body || {};
-  if (!String(name || "").trim()) return res.status(400).json({ error: "Le nom du produit est obligatoire." });
-  try {
-    const result = await pool.query(
-      `INSERT INTO products (company_id, name, sku, category, barcode, min_stock, purchase_price, suggested_price, stock)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [companyId(req), String(name).trim(), sku || "", category || "", barcode || null, Math.max(0, cleanNumber(minStock ?? 5)), Math.max(0, cleanNumber(purchasePrice)), Math.max(0, cleanNumber(suggestedPrice)), Math.max(0, cleanNumber(stock))]
+  const initialStock=Number(stock??0),min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
+  if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
+  if(![initialStock,min,purchase,sale].every(Number.isFinite)||initialStock<0||min<0||purchase<0||sale<0||initialStock>1000000000)
+    return res.status(400).json({error:"Vérifiez le stock initial, le seuil et les prix."});
+  if(initialStock>0&&!(await hasPermission(req,"stock.manage")))
+    return res.status(403).json({error:"Votre rôle ne peut pas définir le stock initial. Demandez un ajustement à un responsable habilité."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      `INSERT INTO products(company_id,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [companyId(req),String(name).trim(),String(sku||""),String(category||""),barcode||null,min,purchase,sale,initialStock]
     );
-    res.json(result.rows[0]);
-  } catch (error) {
-    console.error("Erreur ajout produit :", error);
-    res.status(500).json({ error: "Impossible d'enregistrer le produit." });
-  }
+    if(initialStock>0){
+      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
+        VALUES($1,$2,'initial_stock',$3,$4,$5)`,
+        [companyId(req),result.rows[0].id,initialStock,"Stock initial à la création du produit",req.session.user.id]);
+    }
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    console.error("Erreur ajout produit :",error);
+    res.status(500).json({error:"Impossible d'enregistrer le produit."});
+  }finally{client.release();}
 });
 
 app.put("/api/products/:id", requirePermission("products.manage"), async (req, res) => {
-  const { name, sku, category, barcode, minStock, purchasePrice, suggestedPrice, stock } = req.body || {};
-  if (!String(name || "").trim()) return res.status(400).json({ error: "Le nom du produit est obligatoire." });
-  try {
-    const result = await pool.query(
-      `UPDATE products SET name=$1,sku=$2,category=$3,barcode=$4,min_stock=$5,purchase_price=$6,suggested_price=$7,stock=$8
-       WHERE id=$9 AND company_id=$10 RETURNING id`,
-      [String(name).trim(), sku || "", category || "", barcode || null, Math.max(0, cleanNumber(minStock ?? 5)), Math.max(0, cleanNumber(purchasePrice)), Math.max(0, cleanNumber(suggestedPrice)), Math.max(0, cleanNumber(stock)), Number(req.params.id), companyId(req)]
+  const {name,sku,category,barcode,minStock,purchasePrice,suggestedPrice}=req.body||{};
+  if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
+  const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
+  if(![min,purchase,sale].every(Number.isFinite)||min<0||purchase<0||sale<0)
+    return res.status(400).json({error:"Vérifiez le seuil de stock et les prix."});
+  try{
+    const result=await pool.query(
+      `UPDATE products SET name=$1,sku=$2,category=$3,barcode=$4,min_stock=$5,purchase_price=$6,suggested_price=$7
+       WHERE id=$8 AND company_id=$9 AND deleted_at IS NULL RETURNING id`,
+      [String(name).trim(),String(sku||""),String(category||""),barcode||null,min,purchase,sale,Number(req.params.id),companyId(req)]
     );
-    if (!result.rowCount) return res.status(404).json({ error: "Produit introuvable." });
-    res.json({ ok: true });
-  } catch (error) {
-    console.error("Erreur modification produit :", error);
-    res.status(500).json({ error: "Impossible de modifier le produit." });
+    if(!result.rowCount)return res.status(404).json({error:"Produit introuvable."});
+    res.json({ok:true,stock_managed_separately:true});
+  }catch(error){
+    console.error("Erreur modification produit :",error);
+    res.status(500).json({error:"Impossible de modifier le produit."});
   }
 });
 
