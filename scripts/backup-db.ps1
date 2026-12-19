@@ -17,6 +17,7 @@ foreach ($tool in @("pg_dump", "pg_restore")) {
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
 $file = Join-Path $OutputDirectory "ismaglobal-$stamp.dump"
+$previousSslMode = $env:PGSSLMODE
 $tmp = "$file.partial"
 
 try {
@@ -48,5 +49,9 @@ finally {
     if (Test-Path $tmp) {
         Remove-Item -LiteralPath $tmp -Force
     }
-    Remove-Item Env:PGSSLMODE -ErrorAction SilentlyContinue
+    if ($null -eq $previousSslMode) {
+        Remove-Item Env:PGSSLMODE -ErrorAction SilentlyContinue
+    } else {
+        $env:PGSSLMODE = $previousSslMode
+    }
 }
