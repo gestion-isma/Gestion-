@@ -71,14 +71,14 @@
         <button class="nav-item" data-page="cash"><span>▣</span> Gestion de caisse</button>
         <button class="nav-item" data-page="team"><span>♙</span> Équipe & accès</button>
         <button class="nav-item" data-page="reports"><span>▥</span> Rapports</button>
-        <button class="nav-item" id="profileNav" data-page="profile"><span>♙</span> Mon profil</button><button class="nav-item" id="settingsNav" data-page="settings"><span>⚙</span> Paramètres</button>
+        <button class="nav-item" id="profileNav" data-page="profile"><span>♙</span> Mon profil</button>
         <button class="nav-item" data-page="subscription"><span>◇</span> Mon abonnement</button>
         <button class="nav-item hidden" id="platformNav" data-page="platform"><span>⚙</span> Administration centrale</button>
       </nav>
       <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="avatar">U</div><div><b id="userName">Utilisateur</b><small id="userRole">Administrateur</small></div></div><button id="logoutBtn" class="logout">↪ Déconnexion</button></div>
     </aside>
     <section class="workspace">
-      <header class="topbar"><button id="menuBtn" class="menu-btn" aria-label="Ouvrir le menu">☰</button><div><span class="top-kicker">ESPACE DE TRAVAIL</span><h2 id="pageTitle">Tableau de bord</h2></div><div class="top-right"><span class="status-dot"></span><span>Compte sécurisé</span></div></header>
+      <header class="topbar"><button id="menuBtn" class="menu-btn" aria-label="Ouvrir le menu">☰</button><div><span class="top-kicker">ESPACE DE TRAVAIL</span><h2 id="pageTitle">Tableau de bord</h2></div><div class="top-right"><button id="settingsMenuBtn" class="settings-menu-btn" type="button" aria-label="Ouvrir les paramètres de l’entreprise">⚙ Paramètres</button><span class="status-dot"></span><span>Compte sécurisé</span></div></header>
       <main class="content">
         <section id="dashboardPage" class="page">
           <div class="welcome"><div><p class="eyebrow blue">VUE D'ENSEMBLE</p><h1>Bonjour, <span id="welcomeName">!</span></h1><p class="muted">Voici la situation de votre entreprise aujourd'hui.</p></div><div class="date-pill" id="today"></div></div>
@@ -139,6 +139,12 @@
       </main>
       <footer>© <span id="year"></span> ISMAGLOBAL · Votre gestion, notre vision globale.</footer>
     </section>
+    <aside class="settings-sidebar" id="settingsSidebar" aria-label="Espace des paramètres">
+      <div class="settings-side-heading"><span class="settings-side-icon">⚙</span><div><b>ESPACE ENTREPRISE</b><small>Configuration et administration</small></div></div>
+      <div class="settings-side-description">Les réglages de votre entreprise sont regroupés ici, séparément des outils de gestion commerciale.</div>
+      <button class="settings-entry" id="settingsNav" data-page="settings" type="button"><span>⚙</span><span><b>Paramètres de l’entreprise</b><small>Identité, fonctionnement, accès, paiements et sécurité</small></span><strong>›</strong></button>
+      <div class="settings-side-foot">Accès réservé aux administrateurs et gérants autorisés.</div>
+    </aside>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="/app.js"></script>
 </body>
