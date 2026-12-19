@@ -160,3 +160,14 @@ body.public-menu-open{overflow:hidden}
 .quick-sale-total strong{font-size:19px;color:#174ea6}
 @media(max-width:900px){.invoice-summary-pro{grid-template-columns:repeat(2,minmax(0,1fr))}.quick-sale-total{margin-left:0}}
 @media(max-width:560px){.invoice-summary-pro{grid-template-columns:1fr 1fr}.invoice-summary-pro>*{min-width:0}.quick-sale-actions{align-items:stretch;flex-direction:column}.quick-sale-actions>label{width:100%}.quick-sale-total{margin-left:0}}
+
+
+/* Validation des lignes et commandes de suppression, sur facture comme sur vente. */
+.invoice-entry-table .line-actions{white-space:nowrap;min-width:170px}
+.invoice-entry-table .line-actions button{margin:2px 3px 2px 0}
+.invoice-entry-table tr.line-validated{background:#f0f8f2}
+.invoice-entry-table tr.line-validated td:first-child{box-shadow:inset 3px 0 #249653}
+.invoice-entry-table .validate-invoice-line.success{background:#e7f5eb;color:#176b37;border-color:#9ed3ad}
+.quick-entry-table .quick-line-price{width:100%;min-width:115px}
+.quick-entry-table .quick-line-qty{width:100%;min-width:85px}
+@media(max-width:560px){.invoice-entry-table .line-actions{min-width:150px}.invoice-entry-table .line-actions button{font-size:11px;padding:7px 8px}}
