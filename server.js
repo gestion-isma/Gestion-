@@ -588,6 +588,50 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
   }catch(e){if(e.code==='23503')return res.status(409).json({error:'Suppression définitive impossible : cet élément est lié à des opérations conservées.'});console.error(e);res.status(500).json({error:'Suppression définitive impossible.'})}
 });
 
+
+app.delete('/api/trash', requirePermission('audit.view'), async(req,res)=>{
+  const cid=companyId(req), userId=req.session.user.id;
+  if(req.session.user.role!=='Administrateur')return res.status(403).json({error:'Vider la corbeille est réservé à l’administrateur de l’entreprise.'});
+  const client=await pool.connect();
+  try {
+    const actor=await client.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[userId,cid]);
+    if(!actor.rowCount||!(await bcrypt.compare(String(req.body?.currentPassword||''),actor.rows[0].password_hash)))
+      return res.status(403).json({error:'Mot de passe actuel incorrect.'});
+    await client.query('BEGIN');
+    let deleted=0,protectedCount=0;
+    const tables=['invoices','products','customers','suppliers','purchases','expenses'];
+    for(const table of tables){
+      const rows=await client.query(`SELECT id FROM ${table} WHERE company_id=$1 AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE`,[cid]);
+      for(const row of rows.rows){
+        // Documents qui portent l'historique comptable/stock : conservation obligatoire.
+        if(table==='invoices'||table==='purchases'){protectedCount++;continue;}
+        if(table==='suppliers'){
+          const links=await client.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[row.id,cid]);
+          if(links.rows[0].linked){protectedCount++;continue;}
+        }
+        await client.query('SAVEPOINT trash_item_delete');
+        try{
+          const result=await client.query(`DELETE FROM ${table} WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL`,[row.id,cid]);
+          deleted+=result.rowCount;
+          await client.query('RELEASE SAVEPOINT trash_item_delete');
+        }catch(error){
+          await client.query('ROLLBACK TO SAVEPOINT trash_item_delete');
+          await client.query('RELEASE SAVEPOINT trash_item_delete');
+          if(error.code==='23503'){protectedCount++;continue;}
+          throw error;
+        }
+      }
+    }
+    await client.query('COMMIT');
+    await audit(req,'trash.empty',{deleted,protected:protectedCount});
+    res.json({ok:true,deleted,protected:protectedCount,message:`${deleted} élément(s) supprimé(s) définitivement. ${protectedCount} élément(s) conservé(s) car ils sont liés à l’historique comptable ou à d’autres opérations.`});
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('Vidage corbeille :',error);
+    res.status(500).json({error:'Impossible de vider la corbeille.'});
+  }finally{client.release();}
+});
+
 app.get("/api/invoices/:id", requirePermission("invoices.view"), async (req, res) => {
   try {
     const result = await pool.query("SELECT * FROM invoices WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL", [Number(req.params.id), companyId(req)]);
