@@ -315,3 +315,9 @@ body.public-menu-open{overflow:hidden}
 #appView.appearance-dark .appearance-preview-card{background:#223249;color:#f1f5f9;border-color:#40516a}
 #appView.appearance-dark .appearance-preview-card p{color:#c2d0e0}
 @media(max-width:700px){#appView.appearance-sidebar-compact .app-shell{display:block}#appView.appearance-sidebar-compact .sidebar{width:250px}}
+
+/* Installation PWA */
+.pwa-install-btn{border:0;border-radius:9px;padding:11px 14px;background:#10243d;color:#fff;font-size:12px;font-weight:750;white-space:nowrap}
+.pwa-install-btn:hover{background:#1b3c60}
+.pwa-install-btn[hidden]{display:none!important}
+@media(max-width:700px){.public-actions .pwa-install-btn{padding:9px 10px;font-size:10px}}

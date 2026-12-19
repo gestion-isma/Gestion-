@@ -1,10 +1,42 @@
 {
-  "name": "ISMAGLOBAL - Gestion commerciale",
+  "id": "/",
+  "name": "ISMAGLOBAL — Gestion commerciale",
   "short_name": "ISMAGLOBAL",
   "description": "Votre entreprise, votre gestion.",
+  "lang": "fr",
+  "dir": "ltr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
   "background_color": "#f5f7fb",
   "theme_color": "#10243d",
-  "icons": []
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "/images/ismaglobal-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/ismaglobal-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/ismaglobal-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }
