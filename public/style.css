@@ -234,3 +234,62 @@ body.public-menu-open{overflow:hidden}
  #settingsPage .settings-panel h2{font-size:16px}
  #settingsPage .settings-panel input,#settingsPage .settings-panel select,#settingsPage .settings-panel textarea{max-width:100%;min-width:0}
 }
+
+
+/* Navigation des paramètres : boutons de retour visibles, contrastés et alignés à gauche. */
+#settingsPage .settings-home-back,
+#settingsPage .settings-mobile-back{
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-start;
+  align-self:flex-start;
+  width:max-content;
+  max-width:100%;
+  min-height:48px;
+  margin:0 auto 0 0;
+  padding:12px 18px;
+  border:2px solid transparent;
+  border-radius:12px;
+  color:#fff;
+  font-size:14px;
+  font-weight:800;
+  line-height:1.25;
+  text-align:left;
+  white-space:normal;
+  box-shadow:0 4px 12px rgba(16,36,61,.18);
+  transition:background .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+#settingsPage .settings-home-back{
+  background:#174ea6;
+  border-color:#123f89;
+}
+#settingsPage .settings-mobile-back{
+  background:#087f72;
+  border-color:#06665c;
+}
+#settingsPage .settings-home-back:hover{
+  background:#123f89;
+  box-shadow:0 6px 16px rgba(18,63,137,.28);
+}
+#settingsPage .settings-mobile-back:hover{
+  background:#06665c;
+  box-shadow:0 6px 16px rgba(6,102,92,.28);
+}
+#settingsPage .settings-home-back:focus-visible,
+#settingsPage .settings-mobile-back:focus-visible{
+  outline:3px solid #f59e0b;
+  outline-offset:3px;
+}
+#settingsPage .settings-mobile-back{display:none}
+@media(max-width:700px){
+  #settingsPage .settings-home-back,
+  #settingsPage .settings-mobile-back{
+    align-self:flex-start;
+    margin-left:0;
+    margin-right:auto;
+    min-height:50px;
+    padding:13px 16px;
+    font-size:14px;
+  }
+  #settingsPage .settings-mobile-back.visible{display:inline-flex}
+}
