@@ -1469,8 +1469,84 @@ app.delete('/api/company',requireAuth,async(req,res)=>{
 });
 
 app.post('/api/data/export',requireCompanyAdmin,async(req,res)=>{try{const cid=companyId(req),data={format:'ISMAGLOBAL-JSON-1',exported_at:new Date().toISOString(),company_id:cid,tables:{}};let count=0;for(const table of SETTINGS_TABLES){const r=await pool.query(`SELECT * FROM ${table} WHERE company_id=$1`,[cid]);data.tables[table]=r.rows;count+=r.rowCount}const invoiceLines=await pool.query('SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[cid]);const purchaseLines=await pool.query('SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[cid]);const quickSaleLines=await pool.query('SELECT qi.* FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1',[cid]);data.tables.invoice_items=invoiceLines.rows;data.tables.purchase_items=purchaseLines.rows;data.tables.quick_sale_items=quickSaleLines.rows;count+=invoiceLines.rowCount+purchaseLines.rowCount+quickSaleLines.rowCount;const fileName=`ismaglobal-sauvegarde-${cid}-${new Date().toISOString().slice(0,10)}.json`;await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'export_json',fileName,count]);await audit(req,'data.export',{recordCount:count});res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition',`attachment; filename="${fileName}"`);res.send(JSON.stringify(data,null,2))}catch(e){console.error('Export:',e);res.status(500).json({error:'Exportation impossible.'})}});
-app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{const payload=req.body||{};const cid=companyId(req);if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object')return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','quick_sale_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','role_permissions','notification_preferences','app_notifications'];const child={invoice_items:{parent:'invoices',key:'invoice_id'},purchase_items:{parent:'purchases',key:'purchase_id'},quick_sale_items:{parent:'quick_sales',key:'sale_id'}};const allowed=new Set([...SETTINGS_TABLES,'invoice_items','purchase_items','quick_sale_items']);const client=await pool.connect();let restored=0;try{await client.query('BEGIN');for(const table of order){if(!allowed.has(table))continue;const rows=payload.tables[table]||[];if(!Array.isArray(rows)||rows.length>50000)throw new Error('Archive trop volumineuse ou structure incorrecte.');for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Ligne d’archive invalide.');if(child[table]){const chk=await client.query(`SELECT 1 FROM ${child[table].parent} WHERE id=$1 AND company_id=$2`,[row[child[table].key],cid]);if(!chk.rowCount)continue;if(row.product_id){const product=await client.query('SELECT 1 FROM products WHERE id=$1 AND company_id=$2',[row.product_id,cid]);if(!product.rowCount)continue}}else if(Number(row.company_id)!==Number(cid))throw new Error('L’archive contient des données d’une autre entreprise.');const cols=Object.keys(row);if(!cols.length)continue;const values=cols.map(k=>row[k]);const placeholders=cols.map((_,i)=>`$${i+1}`).join(',');const colSql=cols.map(k=>'"'+k.replace(/"/g,'')+'"').join(',');let conflict='ON CONFLICT DO NOTHING';if(table==='company_settings')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');if(table==='notification_preferences')conflict='ON CONFLICT(company_id) DO UPDATE SET '+cols.filter(k=>k!=='company_id').map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');const result=await client.query(`INSERT INTO ${table} (${colSql}) VALUES (${placeholders}) ${conflict}`,values);restored+=result.rowCount;}}
-for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});}await client.query('COMMIT');await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);await audit(req,'data.restore',{restored});res.json({ok:true,restored,message:`Restauration fusionnée terminée : ${restored} enregistrement(s) ajouté(s). Les enregistrements existants n’ont pas été supprimés ni écrasés, sauf les paramètres généraux.`});}catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Restauration impossible.'})}finally{client.release()}});
+app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
+  const payload=req.body||{},cid=companyId(req);
+  if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object'||Array.isArray(payload.tables))
+    return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});
+  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','quick_sale_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','role_permissions','notification_preferences','app_notifications'];
+  const child={
+    invoice_items:{invoice_id:'invoices',product_id:'products'},
+    purchase_items:{purchase_id:'purchases',product_id:'products'},
+    quick_sale_items:{sale_id:'quick_sales',product_id:'products'},
+    invoice_payments:{invoice_id:'invoices',cash_session_id:'cash_sessions',created_by:'users'},
+    supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users'},
+    stock_movements:{product_id:'products',created_by:'users'},
+    cash_movements:{cash_session_id:'cash_sessions',created_by:'users'},
+    purchases:{supplier_id:'suppliers',created_by:'users'},
+    quick_sales:{cash_session_id:'cash_sessions',created_by:'users'},
+    invoices:{created_by:'users'},
+    expenses:{created_by:'users'},
+    cash_sessions:{opened_by:'users'},
+    role_permissions:{updated_by:'users'},
+    company_locations:{created_by:'users'}
+  };
+  const allowed=new Set([...SETTINGS_TABLES,'invoice_items','purchase_items','quick_sale_items']);
+  const supplied=Object.keys(payload.tables);
+  if(supplied.some(t=>!allowed.has(t)))return res.status(400).json({error:'L’archive contient une rubrique non autorisée.'});
+  const client=await pool.connect();let restored=0;
+  try{
+    await client.query('BEGIN');
+    const columnCache=new Map();
+    for(const table of order){
+      if(!Object.prototype.hasOwnProperty.call(payload.tables,table))continue;
+      const rows=payload.tables[table];
+      if(!Array.isArray(rows)||rows.length>50000)throw new Error('Archive trop volumineuse ou structure incorrecte.');
+      if(!columnCache.has(table)){
+        const cols=await client.query('SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1',[table]);
+        columnCache.set(table,new Set(cols.rows.map(x=>x.column_name)));
+      }
+      const validColumns=columnCache.get(table);
+      for(const row of rows){
+        if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Ligne d’archive invalide.');
+        const cols=Object.keys(row);
+        if(!cols.length)continue;
+        if(cols.some(k=>!validColumns.has(k)))throw new Error('L’archive contient un champ inconnu ou interdit.');
+        if(child[table]){
+          for(const [field,parent] of Object.entries(child[table])){
+            const value=row[field];
+            if(value===undefined||value===null)continue;
+            const check=parent==='users'
+              ? await client.query('SELECT 1 FROM users WHERE id=$1 AND company_id=$2',[value,cid])
+              : await client.query(`SELECT 1 FROM ${parent} WHERE id=$1 AND company_id=$2`,[value,cid]);
+            if(!check.rowCount)throw new Error('L’archive référence un élément appartenant à une autre entreprise ou inexistant.');
+          }
+        }
+        if(validColumns.has('company_id')&&Number(row.company_id)!==Number(cid))
+          throw new Error('L’archive contient des données d’une autre entreprise.');
+        const values=cols.map(k=>row[k]);
+        const placeholders=cols.map((_,i)=>`$${i+1}`).join(',');
+        const colSql=cols.map(k=>'"'+k+'"').join(',');
+        let conflict='ON CONFLICT DO NOTHING';
+        if(['company_settings','notification_preferences'].includes(table)){
+          const updates=cols.filter(k=>k!=='company_id');
+          if(updates.length)conflict='ON CONFLICT(company_id) DO UPDATE SET '+updates.map(k=>'"'+k+'"=EXCLUDED."'+k+'"').join(',');
+        }
+        const result=await client.query(`INSERT INTO ${table} (${colSql}) VALUES (${placeholders}) ${conflict}`,values);
+        restored+=result.rowCount;
+      }
+    }
+    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){
+      await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});
+    }
+    await client.query('COMMIT');
+    await pool.query('INSERT INTO backup_history(company_id,created_by,backup_type,file_name,record_count) VALUES($1,$2,$3,$4,$5)',[cid,req.session.user.id,'restore_json','restauration-importee.json',restored]);
+    await audit(req,'data.restore',{restored});
+    res.json({ok:true,restored,message:`Restauration fusionnée terminée : ${restored} enregistrement(s) ajouté(s). Les enregistrements existants n’ont pas été supprimés ni écrasés, sauf les paramètres généraux.`});
+  }catch(e){
+    await client.query('ROLLBACK').catch(()=>{});
+    res.status(400).json({error:e.message||'Restauration impossible.'});
+  }finally{client.release();}
+});
 app.get('/api/data/backups',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,backup_type,file_name,record_count,created_at FROM backup_history WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[companyId(req)]);res.json(r.rows)});
 app.get('/api/data/summary',requireCompanyAdmin,async(req,res)=>{const counts={};for(const t of SETTINGS_TABLES){const r=await pool.query(`SELECT COUNT(*)::int n FROM ${t} WHERE company_id=$1`,[companyId(req)]);counts[t]=r.rows[0].n}const a=await pool.query('SELECT COUNT(*)::int n FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[companyId(req)]);const b=await pool.query('SELECT COUNT(*)::int n FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[companyId(req)]);const q=await pool.query('SELECT COUNT(*)::int n FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1',[companyId(req)]);counts.invoice_items=a.rows[0].n;counts.purchase_items=b.rows[0].n;counts.quick_sale_items=q.rows[0].n;res.json(counts)});
 app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=companyId(req);const [company,methods,locations,prefs,sub]=await Promise.all([pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.tax_rate,0) tax_rate,COALESCE(cs.tax_enabled,FALSE) tax_enabled,COALESCE(cs.require_customer_on_invoice,FALSE) require_customer_on_invoice,COALESCE(cs.require_supplier_on_purchase,FALSE) require_supplier_on_purchase,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[cid]),pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[cid]),pool.query('SELECT * FROM company_locations WHERE company_id=$1 ORDER BY name',[cid]),pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[cid]),pool.query('SELECT plan,subscription_status,billing_cycle,trial_ends_at,current_period_end,subscription_price_gnf FROM companies WHERE id=$1',[cid])]);res.json({company:company.rows[0],methods:methods.rows,locations:locations.rows,notifications:prefs.rows[0]||null,subscription:sub.rows[0]})});
