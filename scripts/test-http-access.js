@@ -79,6 +79,7 @@ async function main() {
 
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerB.id, companyB.id]);
+  await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerC.id, companyC.id]);
   const invoice = await pool.query(
     "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,1500,1500,0) RETURNING id",
     [companyB.id, base + "-INV-1"]
