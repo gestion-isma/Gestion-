@@ -330,3 +330,8 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Le dernier déploiement observé avant les corrections complémentaires était Live et les journaux montraient le démarrage du serveur sans nouvelle erreur d'initialisation PostgreSQL.
 - Les 19 migrations versionnées sont présentes dans `schema_migrations`.
 - Les dernières corrections (tarifs publics, garde-fou de changement d'e-mail et contrôle CI de cohérence) ont été poussées sur `main`. Leur mise en production doit être confirmée par le statut du dernier déploiement avant de les considérer comme actives.
+
+
+### 4.14 Reproductibilité des dépendances
+- Le dépôt ne contient actuellement aucun `package-lock.json`. Le workflow CI utilise donc `npm install` plutôt que `npm ci`, afin de ne pas échouer artificiellement.
+- **Amélioration P1 :** générer et versionner un fichier de verrouillage validé, puis revenir à `npm ci` pour garantir des installations reproductibles en CI et en production.
