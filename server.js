@@ -73,7 +73,7 @@ app.use('/api',(req,res,next)=>{
 app.use(express.static(path.join(__dirname, "public")));
 
 // Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
-app.get("/admin", (req, res) => {
+app.get(["/admin","/admin/"], (req, res) => {
   res.set("Cache-Control", "no-store");
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
