@@ -313,3 +313,20 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Il reste à construire un parcours sécurisé de transfert de propriété : authentification renforcée du propriétaire actuel, confirmation du nouvel utilisateur, journal d'audit, refus des transferts vers un compte suspendu et procédure de récupération en cas de perte d'accès.
 - La suppression du compte propriétaire est volontairement bloquée tant qu'un transfert n'a pas eu lieu. Sans écran de transfert, cette suppression ne peut pas être finalisée depuis l'interface.
 - La table auth_rate_limits doit faire l'objet d'une purge périodique de ses anciennes clés afin d'éviter une croissance indéfinie.
+
+
+### 4.11 Cohérence des informations commerciales publiques
+- La page d'accueil affichait encore les anciennes offres Starter/Pro et les anciens montants, alors que l'API et l'espace abonnement utilisaient déjà une formule Pro unique.
+- La page publique affiche maintenant uniquement les tarifs validés : 50 000 GNF / 1 mois, 280 000 GNF / 6 mois et 500 000 GNF / 12 mois.
+- La durée d'essai affichée sur la page d'accueil est alignée sur les 21 jours réellement configurés.
+- Un contrôle automatique de cohérence du contenu commercial est ajouté à la commande `npm run check` et au workflow GitHub Actions pour empêcher le retour des anciens tarifs sur la page publique.
+
+### 4.12 Protection de l'adresse e-mail du profil
+- Le profil ne permet plus de remplacer l'adresse e-mail de connexion par une adresse non vérifiée.
+- Cette modification est refusée côté serveur tant qu'un parcours de vérification dédié n'est pas disponible. Le contrôle ne repose pas uniquement sur l'interface.
+- **Point P0 restant :** l'inscription actuelle crée encore le compte en renseignant directement `email_verified_at`. Le système OTP existe déjà pour la réinitialisation du mot de passe, mais le parcours OTP d'inscription n'est pas encore raccordé. Il faut le terminer avant d'ouvrir largement les inscriptions, après confirmation de la configuration du service d'e-mail transactionnel et de `OTP_PEPPER`.
+
+### 4.13 État des contrôles après les corrections
+- Le dernier déploiement observé avant les corrections complémentaires était Live et les journaux montraient le démarrage du serveur sans nouvelle erreur d'initialisation PostgreSQL.
+- Les 19 migrations versionnées sont présentes dans `schema_migrations`.
+- Les dernières corrections (tarifs publics, garde-fou de changement d'e-mail et contrôle CI de cohérence) ont été poussées sur `main`. Leur mise en production doit être confirmée par le statut du dernier déploiement avant de les considérer comme actives.
