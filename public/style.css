@@ -171,3 +171,10 @@ body.public-menu-open{overflow:hidden}
 .quick-entry-table .quick-line-price{width:100%;min-width:115px}
 .quick-entry-table .quick-line-qty{width:100%;min-width:85px}
 @media(max-width:560px){.invoice-entry-table .line-actions{min-width:150px}.invoice-entry-table .line-actions button{font-size:11px;padding:7px 8px}}
+
+/* Parcours de vérification e-mail et récupération de compte. */
+.auth-text-link{display:block;width:100%;border:0;background:transparent;color:var(--blue);font-size:12px;font-weight:700;padding:12px 8px 4px;text-align:center}
+.auth-text-link:hover{text-decoration:underline}
+.auth-form input[readonly]{background:#f7f9fc;color:#53647a}
+#registrationVerificationForm input[name="code"],#resetPasswordForm input[name="code"]{letter-spacing:8px;text-align:center;font-size:22px;font-weight:800}
+@media(max-width:760px){.auth-panel{padding:28px 20px}.auth-card{max-width:460px}.auth-form h2{font-size:24px}}
