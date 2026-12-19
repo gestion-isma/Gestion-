@@ -799,7 +799,8 @@ app.get('/api/platform/payments', requirePlatformAdmin, async(req,res)=>{
   res.json(r.rows);
 });
 app.get('/api/platform/payments/:id/proof', requirePlatformAdmin, async(req,res)=>{
-  const r=await pool.query('SELECT proof_data FROM platform_payments WHERE id=$1',[Number(req.params.id)]);
+  const pendingOnly=req.session.user.platformAdminType==='secondary' ? " AND status='pending'" : "";
+  const r=await pool.query('SELECT proof_data FROM platform_payments WHERE id=$1'+pendingOnly,[Number(req.params.id)]);
   if(!r.rowCount || !r.rows[0].proof_data)return res.status(404).json({error:'Preuve introuvable.'});
   res.json({proofData:r.rows[0].proof_data});
 });
