@@ -401,9 +401,15 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   window.addEventListener('popstate',event=>{
     if(!appVisible())return;
     const state=event.state||{};
+    const settingsLayout=document.querySelector('#settingsPage .settings-layout');
+    const settingsDetailOpen=currentVisiblePage==='settings'&&mobile()&&settingsLayout?.classList.contains('mobile-detail');
     if(state.ismagSubstate==='settings-detail'||state.ismagSettingsDetail){
       window.ismagCloseSettingsDetail?.();
       return;
+    }
+    if(settingsDetailOpen){
+      window.ismagCloseSettingsDetail?.();
+      if(state.ismagPage==='settings')return;
     }
     if(closeOverlay())return;
     const destination=state.ismagPage;
