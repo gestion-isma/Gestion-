@@ -12,7 +12,7 @@ assert.equal(manifest.display, "standalone", "PWA must open as an installed app"
 assert(manifest.icons.some(icon => icon.sizes === "192x192"), "192x192 install icon missing");
 assert(manifest.icons.some(icon => icon.sizes === "512x512"), "512x512 install icon missing");
 for (const icon of manifest.icons) {
-  assert(fs.existsSync(path.join(root, "public", icon.src.replace(/^\\//, ""))), `Missing PWA icon: ${icon.src}`);
+  assert(fs.existsSync(path.join(root, "public", icon.src.replace(/^\//, ""))), `Missing PWA icon: ${icon.src}`);
 }
 
 const html = read("public/index.html");
