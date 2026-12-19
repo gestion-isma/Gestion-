@@ -237,48 +237,44 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 }
 
 app.post("/api/register", async (req,res) => {
-  const { company,name,email,phone,address,password }=req.body||{}, cleanEmail=normalizeEmail(email);
+  const { company,name,email,phone,address,password }=req.body||{};
+  const cleanEmail=normalizeEmail(email);
   if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
   if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
   if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
-  try {
-    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount) return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});
-    const passwordHash=await bcrypt.hash(password,12);
-    const sent=await createAndSendOtp({email:cleanEmail,purpose:"register",payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),passwordHash},ip:req.ip});
-    if(sent.limited) return res.status(429).json({error:"Trop de demandes de code. Réessayez dans quelques minutes."});
-    res.json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d'être envoyé à votre adresse e-mail."});
-  } catch(error){return authDeliveryError(error,res);}
-});
-
-app.post("/api/register/verify", async(req,res)=>{
-  const email=normalizeEmail(req.body?.email), code=String(req.body?.code||"").trim();
-  if(!validEmail(email)||!/^\d{6}$/.test(code)) return res.status(400).json({error:"Adresse e-mail ou code invalide."});
   const client=await pool.connect();
-  try{
-    await client.query("BEGIN");
-    const challenge=await getValidOtpForUpdate(client,email,"register",code);
-    if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
-    if(challenge===false){await client.query("COMMIT");return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
-    const data=challenge.payload||{};
-    if(!data.company||!data.name||!data.passwordHash){await client.query("ROLLBACK");return res.status(400).json({error:"Cette demande d'inscription est invalide. Recommencez."});}
-    const duplicate=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
-    if(duplicate.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée. Connectez-vous ou utilisez une autre adresse."});}
-    const companyResult=await client.query("INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",[data.company,data.name,email,data.phone||"",data.address||""]);
-    const userResult=await client.query("INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",[companyResult.rows[0].id,data.name,email,data.passwordHash]);
-    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);
+  let inTransaction=false;
+  try {
+    const passwordHash=await bcrypt.hash(password,12);
+    await client.query("BEGIN"); inTransaction=true;
+    // Sérialise les inscriptions utilisant la même adresse, même si elles arrivent simultanément.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[cleanEmail]);
+    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
+    if(existing.rowCount){await client.query("ROLLBACK");inTransaction=false;return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});}
+    const companyResult=await client.query(
+      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
+      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim()]
+    );
+    const userResult=await client.query(
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",
+      [companyResult.rows[0].id,name.trim(),cleanEmail,passwordHash]
+    );
     const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
-    await client.query("COMMIT");
+    await client.query("COMMIT");inTransaction=false;
     req.session.regenerate(error=>{
-      if(error)return res.status(500).json({error:"Compte créé, mais impossible d'ouvrir la session. Connectez-vous."});
+      if(error)return res.status(500).json({error:"Compte créé, mais impossible d'ouvrir la session. Connectez-vous avec votre e-mail et votre mot de passe."});
       req.session.user=safeUser(full.rows[0]);
       req.session.save(saveError=>{
-        if(saveError)return res.status(500).json({error:"Compte créé, mais impossible d'enregistrer la session. Connectez-vous."});
-        res.json({user:req.session.user,redirect:"/"});
+        if(saveError)return res.status(500).json({error:"Compte créé, mais impossible d'enregistrer la session. Connectez-vous avec votre e-mail et votre mot de passe."});
+        res.status(201).json({user:req.session.user,redirect:"/",message:"Votre compte ISMAGLOBAL a été créé avec succès."});
       });
     });
-  }catch(error){await client.query("ROLLBACK").catch(()=>{});if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});console.error("Erreur validation inscription :",error);res.status(500).json({error:"Impossible de terminer la création du compte."});}
-  finally{client.release();}
+  } catch(error) {
+    if(inTransaction)await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL."});
+    console.error("Erreur création compte :",error);
+    res.status(500).json({error:"Impossible de créer le compte pour le moment. Vérifiez les informations et réessayez."});
+  } finally {client.release();}
 });
 
 app.post("/api/password/forgot",async(req,res)=>{
