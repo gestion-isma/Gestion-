@@ -216,16 +216,21 @@ body.public-menu-open{overflow:hidden}
  #settingsPage .settings-screen-title h1{font-size:22px}
  #settingsPage .settings-screen-title .muted{font-size:11px}
  #settingsPage .settings-back-btn{padding:8px 10px}
- #settingsPage .settings-layout{display:grid;grid-template-columns:minmax(112px,34%) minmax(0,1fr);gap:8px;position:relative;flex:1;min-height:0;align-items:start}
- #settingsPage .settings-menu{display:grid;position:sticky;top:0;max-height:calc(100dvh - 160px);overflow-y:auto;padding:6px;gap:5px;box-shadow:none}
- #settingsPage .settings-menu-title{font-size:8px;letter-spacing:.5px;padding:5px 3px 8px;line-height:1.35}
- #settingsPage .settings-link{display:flex;align-items:flex-start;gap:5px;padding:8px 5px;min-height:0;border-radius:8px}
- #settingsPage .settings-link>i{flex:0 0 24px;width:24px;height:24px;font-size:13px;border-radius:7px}
- #settingsPage .settings-link span{gap:0}
- #settingsPage .settings-link b{font-size:9px;line-height:1.3;overflow-wrap:anywhere}
- #settingsPage .settings-link small{display:none}
- #settingsPage .settings-panels{min-width:0;max-height:none;height:auto;overflow:visible;padding:0 0 20px}
- #settingsPage .settings-panel .form-card,#settingsPage .settings-panel .table-card{padding:10px;min-width:0}
+ #settingsPage .settings-layout{display:block;position:relative;flex:1;min-height:0}
+ #settingsPage .settings-menu{display:grid;position:static;max-height:none;overflow:visible;padding:8px;gap:7px;box-shadow:none}
+ #settingsPage .settings-menu-title{font-size:10px;letter-spacing:.8px;padding:9px 10px 12px;line-height:1.4}
+ #settingsPage .settings-link{display:flex;align-items:center;gap:11px;padding:12px 11px;min-height:58px;border:1px solid #e3eaf2;border-radius:11px;background:#fff}
+ #settingsPage .settings-link>i{flex:0 0 36px;width:36px;height:36px;font-size:17px;border-radius:10px}
+ #settingsPage .settings-link span{display:grid;gap:3px}
+ #settingsPage .settings-link b{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+ #settingsPage .settings-link small{display:block;font-size:10px;line-height:1.35}
+ #settingsPage .settings-link:after{content:'›';margin-left:auto;font-size:23px;color:#94a3b8}
+ #settingsPage .settings-panels{display:none;min-width:0;max-height:none;height:auto;overflow:visible;padding:0 0 20px}
+ #settingsPage .settings-layout.mobile-detail .settings-menu{display:none}
+ #settingsPage .settings-layout.mobile-detail .settings-panels{display:block}
+ #settingsPage .settings-mobile-back{display:none;width:100%;justify-content:flex-start;margin:0 0 12px;padding:10px 12px}
+ #settingsPage .settings-layout.mobile-detail .settings-mobile-back{display:inline-flex}
+ #settingsPage .settings-panel .form-card,#settingsPage .settings-panel .table-card{padding:12px;min-width:0}
  #settingsPage .settings-panel h2{font-size:16px}
  #settingsPage .settings-panel input,#settingsPage .settings-panel select,#settingsPage .settings-panel textarea{max-width:100%;min-width:0}
 }
