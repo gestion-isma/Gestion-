@@ -131,8 +131,11 @@ Ne jamais supprimer ou recréer la base de production pour résoudre un problèm
 ## Sauvegardes
 
 - L'export JSON de l'espace entreprise sert à extraire et restaurer les données opérationnelles prises en charge. Il ne remplace pas une sauvegarde PostgreSQL complète.
-- npm run db:backup produit un dump PostgreSQL avec pg_dump sur une machine où l'outil et DATABASE_URL sont disponibles.
-- Configurer des sauvegardes automatiques/PITR selon le plan Render et conserver une copie hors de l'environnement de production.
+- `npm run db:backup` produit un dump PostgreSQL avec pg_dump sur une machine où l'outil et DATABASE_URL sont disponibles.
+- Sous Windows, installer les outils en ligne de commande PostgreSQL, ouvrir PowerShell, définir temporairement `$env:DATABASE_URL` avec l'URL **externe** de la base depuis Render, puis exécuter `.scripts\backup-db.ps1`. Le script vérifie l'archive avec pg_restore et calcule son empreinte SHA-256.
+- Une connexion externe nécessite une règle IP autorisée dans Render. Pour une sauvegarde ponctuelle, autoriser uniquement l'adresse publique actuelle du poste (`/32`), puis retirer cette règle après l'export. L'application hébergée dans la même région doit continuer à utiliser l'URL interne Render.
+- Le dump généré par le script Windows n'est pas chiffré : le conserver sur un disque chiffré et dans un emplacement privé, puis en déposer une copie dans un stockage indépendant et sécurisé. Ne jamais transmettre DATABASE_URL ou le dump dans GitHub, un chat ou un groupe.
+- Le plan Render Free ne fournit pas de sauvegardes gérées et la base gratuite expire après 30 jours. Conserver une copie hors de Render avant l'échéance.
 - Tester régulièrement une restauration dans une base séparée avant de considérer la stratégie de sauvegarde fiable.
 
 ## Vérifications avant déploiement
