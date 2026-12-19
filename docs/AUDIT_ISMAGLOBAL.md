@@ -340,3 +340,10 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 #### Vérification de la configuration e-mail
 - La liste des variables définies directement sur le service Render contient `OTP_PEPPER`, mais ne montre pas `BREVO_API_KEY` ni `EMAIL_FROM`.
 - Cette lecture n'inclut pas les variables éventuellement héritées d'un groupe d'environnement Render. Il faut donc confirmer dans le Dashboard si ces deux clés sont fournies par un groupe lié avant de conclure que l'envoi est indisponible.
+
+
+### 4.15 Sauvegarde PostgreSQL : vérification renforcée
+- Le script `scripts/backup-db.sh` crée maintenant un dump PostgreSQL au format custom dans un fichier temporaire, vérifie qu'il est lisible avec `pg_restore --list`, puis le publie atomiquement dans le dossier `backups/`.
+- Il génère une empreinte SHA-256 et applique des permissions locales restrictives (`umask 077`, fichiers en mode 0600).
+- **Limite importante :** cette amélioration valide le fichier local, mais ne réalise pas son transfert hors site. Le dossier local d'un serveur Render n'est pas un stockage de sauvegarde durable. Une copie chiffrée indépendante et une restauration sur une base de test restent obligatoires avant de qualifier le plan de reprise comme opérationnel.
+- Aucune restauration sur la base de production n'a été exécutée et aucune donnée de production n'a été modifiée par ce chantier.
