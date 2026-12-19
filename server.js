@@ -54,6 +54,22 @@ app.use('/api', (req,res,next) => {
   if (req.session.user && !req.session.user.isPlatformAdmin && req.path.startsWith('/platform/')) return res.status(403).json({error:"Accès réservé à l’administration centrale."});
   next();
 });
+
+// Protection anti-CSRF : les mutations provenant d'une autre origine sont refusées.
+// Les clients non-navigateurs sans Origin/Referer restent compatibles ; SameSite=Lax complète ce contrôle.
+app.use('/api',(req,res,next)=>{
+  if(['GET','HEAD','OPTIONS'].includes(req.method))return next();
+  const origin=req.get('origin');
+  const referer=req.get('referer');
+  if(!origin&&!referer)return next();
+  try{
+    const source=new URL(origin||referer);
+    const requestHost=String(req.get('host')||'').toLowerCase();
+    if(!['http:','https:'].includes(source.protocol)||source.host.toLowerCase()!==requestHost)
+      return res.status(403).json({error:"Origine de requête non autorisée."});
+    next();
+  }catch(_){return res.status(403).json({error:"Origine de requête non autorisée."});}
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 // Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
@@ -1293,7 +1309,33 @@ app.post('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const {n
 app.patch('/api/settings/locations/:id',requireCompanyAdmin,async(req,res)=>{const {name,type,address,phone,active}=req.body||{};const r=await pool.query('UPDATE company_locations SET name=COALESCE($1,name),location_type=COALESCE($2,location_type),address=COALESCE($3,address),phone=COALESCE($4,phone),active=COALESCE($5,active) WHERE id=$6 AND company_id=$7 RETURNING *',[name??null,type??null,address??null,phone??null,typeof active==='boolean'?active:null,Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Établissement introuvable.'});res.json(r.rows[0])});
 app.get('/api/settings/payment-methods',requireAuth,async(req,res)=>{const r=await pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[companyId(req)]);res.json(r.rows)});
 app.put('/api/settings/payment-methods',requireCompanyAdmin,async(req,res)=>{const items=req.body?.methods;if(!Array.isArray(items)||items.length>20)return res.status(400).json({error:'Liste de moyens de paiement invalide.'});const allowed=['cash','bank','orange_money','mtn_money','card','other'];const c=await pool.connect();try{await c.query('BEGIN');for(const m of items){if(!allowed.includes(m.code)||!String(m.label||'').trim())throw new Error('Moyen de paiement invalide.');await c.query(`INSERT INTO company_payment_methods(company_id,method_code,label,enabled,instructions) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,method_code) DO UPDATE SET label=EXCLUDED.label,enabled=EXCLUDED.enabled,instructions=EXCLUDED.instructions`,[companyId(req),m.code,m.label.trim(),!!m.enabled,String(m.instructions||'')])}await c.query('COMMIT');await audit(req,'settings.payment_methods.update',{count:items.length});const r=await pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[companyId(req)]);res.json(r.rows)}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message})}finally{c.release()}});
-app.get('/api/settings/notifications',requireCompanyAdmin,async(req,res)=>{const cid=companyId(req);const [p,low]=await Promise.all([pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[cid]),pool.query('SELECT id,name,stock,min_stock FROM products WHERE company_id=$1 AND deleted_at IS NULL AND stock<=COALESCE(min_stock,5)',[cid])]);const pref=p.rows[0]||{low_stock:true,sales:true,payments:true,security:true,recipients:''};if(pref.low_stock){for(const x of low.rows){const title='Stock faible : '+x.name;await pool.query(`INSERT INTO app_notifications(company_id,category,title,message) SELECT $1,'stock',$2,$3 WHERE NOT EXISTS(SELECT 1 FROM app_notifications WHERE company_id=$1 AND title=$2 AND created_at>NOW()-INTERVAL '24 hours')`,[cid,title,`Stock actuel : ${x.stock} ; seuil : ${x.min_stock}.`])}}const n=await pool.query('SELECT id,category,title,message,read_at,created_at FROM app_notifications WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[cid]);res.json({preferences:pref,notifications:n.rows})});
+app.get('/api/settings/notifications',requireCompanyAdmin,async(req,res)=>{
+ const [p,n]=await Promise.all([
+   pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[companyId(req)]),
+   pool.query('SELECT id,category,title,message,read_at,created_at FROM app_notifications WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[companyId(req)])
+ ]);
+ const pref=p.rows[0]||{low_stock:true,sales:true,payments:true,security:true,recipients:''};
+ res.json({preferences:pref,notifications:n.rows});
+});
+app.post('/api/settings/notifications/refresh',requireCompanyAdmin,async(req,res)=>{
+ const cid=companyId(req);
+ const pref=await pool.query('SELECT low_stock FROM notification_preferences WHERE company_id=$1',[cid]);
+ if(pref.rows[0]?.low_stock===false)return res.json({created:0});
+ const low=await pool.query('SELECT id,name,stock,min_stock FROM products WHERE company_id=$1 AND deleted_at IS NULL AND stock<=COALESCE(min_stock,5)',[cid]);
+ let created=0;
+ for(const product of low.rows){
+   const title='Stock faible : '+product.name;
+   const result=await pool.query(`INSERT INTO app_notifications(company_id,category,title,message)
+     SELECT $1,'stock',$2,$3
+     WHERE NOT EXISTS(
+       SELECT 1 FROM app_notifications
+       WHERE company_id=$1 AND title=$2 AND created_at>NOW()-INTERVAL '24 hours'
+     ) RETURNING id`,
+     [cid,title,`Stock actuel : ${product.stock} ; seuil : ${product.min_stock}.`]);
+   created+=result.rowCount;
+ }
+ res.json({created});
+});
 app.put('/api/settings/notifications',requireCompanyAdmin,async(req,res)=>{const p=req.body||{};const r=await pool.query(`INSERT INTO notification_preferences(company_id,low_stock,sales,payments,security,recipients) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id) DO UPDATE SET low_stock=EXCLUDED.low_stock,sales=EXCLUDED.sales,payments=EXCLUDED.payments,security=EXCLUDED.security,recipients=EXCLUDED.recipients,updated_at=NOW() RETURNING *`,[companyId(req),!!p.low_stock,!!p.sales,!!p.payments,!!p.security,String(p.recipients||'')]);await audit(req,'settings.notifications.update');res.json(r.rows[0])});
 app.post('/api/settings/notifications/:id/read',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('UPDATE app_notifications SET read_at=NOW() WHERE id=$1 AND company_id=$2 RETURNING id',[Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Notification introuvable.'});res.json({ok:true})});
 app.get('/api/security/activity',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,action,details,created_at FROM audit_logs WHERE company_id=$1 ORDER BY created_at DESC LIMIT 150',[companyId(req)]);res.json(r.rows)});
