@@ -543,7 +543,7 @@ app.get('/api/subscription/payments', requireAuth, async (req,res) => {
   res.json(r.rows);
 });
 app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin, async (req,res) => {
-  const { planCode, billingCycle, senderPhone, transactionReference, note, proofData } = req.body || {};
+  const { planCode, billingCycle, senderPhone, transactionReference, detectedReference, note, proofData } = req.body || {};
   const code = String(planCode || '').toLowerCase();
   const cycle = String(billingCycle || 'monthly').toLowerCase();
   const price = subscriptionPrice(code, cycle);
@@ -551,14 +551,15 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
   const reference = String(transactionReference || '').trim();
   if (price === null) return res.status(400).json({error:'Cette durée n’est pas disponible pour la formule choisie.'});
   if (!/^\+?[0-9 ]{8,18}$/.test(phone)) return res.status(400).json({error:'Saisissez le numéro Orange Money utilisé pour le dépôt.'});
-  if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
+  const detected = String(detectedReference || '').trim().replace(/[^A-Za-z0-9-]/g,'').slice(0,100);
+   if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
   if (!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(String(proofData||'')) || String(proofData).length>8*1024*1024) return res.status(400).json({error:'Joignez une preuve au format image ou PDF (taille maximale 6 Mo).'});
   const pending = await pool.query("SELECT id FROM platform_payments WHERE company_id=$1 AND status='pending' LIMIT 1",[companyId(req)]);
   if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
   try {
-    const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,sender_phone,payment_note,proof_data,status)
-      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
-      [companyId(req),code,price,cycle,reference || null,phone,String(note || '').trim(),String(proofData)]);
+    const r=await pool.query(`INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,provider_reference,detected_reference,sender_phone,payment_note,proof_data,status)
+      VALUES($1,$2,$3,$4,'Orange Money','manual',$5,$6,$7,$8,$9,'pending') RETURNING id,plan_code,amount_gnf,billing_cycle,status,created_at`,
+      [companyId(req),code,price,cycle,reference || null,detected || null,phone,String(note || '').trim(),String(proofData)]);
     await audit(req,'subscription.payment_request',{paymentId:r.rows[0].id,planCode:code,billingCycle:cycle,amount:price}).catch(()=>{});
     res.status(201).json({ok:true,payment:r.rows[0],message:'Demande envoyée. Votre abonnement sera activé après vérification réelle du dépôt.'});
   } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Cette référence de transaction a déjà été utilisée.'}); console.error('Demande de paiement :',e); res.status(500).json({error:'Impossible d’enregistrer la demande de paiement.'}); }
@@ -613,7 +614,7 @@ app.get('/api/platform/summary', requirePlatformAdmin, async (req,res) => {
   res.json({...r.rows[0],collected_month:payments.rows[0].collected});
 });
 app.get('/api/platform/payments', requirePlatformAdmin, async(req,res)=>{
-  const r=await pool.query(`SELECT p.id,p.company_id,p.plan_code,p.amount_gnf,p.billing_cycle,p.payment_method,p.provider,p.provider_reference,p.sender_phone,p.payment_note,p.status,p.rejection_reason,p.created_at,p.paid_at,(p.proof_data IS NOT NULL) AS proof_available,c.name AS company_name,c.owner_name,c.email AS company_email FROM platform_payments p JOIN companies c ON c.id=p.company_id ORDER BY p.created_at DESC LIMIT 200`);
+  const r=await pool.query(`SELECT p.id,p.company_id,p.plan_code,p.amount_gnf,p.billing_cycle,p.payment_method,p.provider,p.provider_reference,p.detected_reference,p.sender_phone,p.payment_note,p.status,p.rejection_reason,p.created_at,p.paid_at,(p.proof_data IS NOT NULL) AS proof_available,c.name AS company_name,c.owner_name,c.email AS company_email FROM platform_payments p JOIN companies c ON c.id=p.company_id ORDER BY p.created_at DESC LIMIT 200`);
   res.json(r.rows);
 });
 app.get('/api/platform/payments/:id/proof', requirePlatformAdmin, async(req,res)=>{
