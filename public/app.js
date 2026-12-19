@@ -29,7 +29,18 @@ document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>show
 document.querySelectorAll("[data-auth]").forEach(b=>b.addEventListener("click",()=>{showAuth(b.dataset.auth,true);document.getElementById("authView").scrollIntoView({behavior:"smooth"})}));
 document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.page)));
 document.querySelectorAll("[data-goto]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.goto)));
-document.querySelectorAll("[data-guide-top]").forEach(b=>b.addEventListener("click",()=>window.scrollTo({top:0,behavior:"smooth"})));
+document.addEventListener("click",e=>{
+ const guideTop=e.target.closest("[data-guide-top]");
+ if(!guideTop)return;
+ e.preventDefault();
+ const topTarget=document.querySelector("#appView .topbar")||document.querySelector("#appView .workspace");
+ if(topTarget){
+  topTarget.scrollIntoView({behavior:"smooth",block:"start"});
+ }else{
+  document.documentElement.scrollTo({top:0,behavior:"smooth"});
+  document.body.scrollTo?.({top:0,behavior:"smooth"});
+ }
+});
 $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 document.addEventListener("click",e=>{const sidebar=$("#sidebar"),menuButton=$("#menuBtn");if(window.matchMedia("(max-width: 700px)").matches&&sidebar?.classList.contains("open")&&!sidebar.contains(e.target)&&!menuButton.contains(e.target)){sidebar.classList.remove("open");}});
  // Gestes tactiles du menu principal : seuls les balayages horizontaux nets sont interprétés.
