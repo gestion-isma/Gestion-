@@ -68,6 +68,7 @@ async function main() {
   const platformCompany = await createCompany("plateforme", "platform");
   const ownerA = await createUser(companyA.id, "owner-a", "Administrateur");
   const cashier = await createUser(companyA.id, "cashier", "Caissier");
+  const warehouse = await createUser(companyA.id, "warehouse", "Magasinier");
   const vendor = await createUser(companyA.id, "vendor", "Vendeur");
   const disabledUser = await createUser(companyA.id, "disabled", "Vendeur");
   const ownerB = await createUser(companyB.id, "owner-b", "Administrateur");
@@ -79,10 +80,17 @@ async function main() {
     "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,1500,1500,0) RETURNING id",
     [companyB.id, base + "-INV-1"]
   );
+  const productA = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-a"]);
+  const productB = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,20,5,10) RETURNING id", [companyB.id, base + "-product-b"]);
+  const supplierA = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-supplier-a"]);
+  const supplierB = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyB.id, base + "-supplier-b"]);
+  const purchaseB = await pool.query("INSERT INTO purchases(company_id,supplier_id,reference,total,paid) VALUES($1,$2,$3,50,0) RETURNING id", [companyB.id, supplierB.rows[0].id, base + "-PUR-B"]);
 
   httpServer = app.listen(0, "127.0.0.1");
   await new Promise(resolve => httpServer.once("listening", resolve));
+  const ownerCookie = await login(ownerA.email);
   const cashierCookie = await login(cashier.email);
+  const warehouseCookie = await login(warehouse.email);
   const vendorCookie = await login(vendor.email);
   const disabledCookie = await login(disabledUser.email);
   const secondaryCookie = await login(secondary.email);
@@ -96,7 +104,22 @@ async function main() {
   await pool.query("UPDATE users SET active=FALSE WHERE id=$1", [disabledUser.id]);
   check("un compte désactivé perd immédiatement sa session", (await request("/api/products", { cookie: disabledCookie })).status, 403);
   check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/administrators", { cookie: secondaryCookie })).status, 403);
-  console.log("Tests HTTP d'accès : 7/7 réussis.");
+
+  check("un magasinier ne peut pas consulter l'achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id, { cookie: warehouseCookie })).status, 404);
+  check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
+  check("un magasinier ne peut pas enregistrer un achat avec un produit étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, items: [{ productId: productB.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
+  check("un magasinier ne peut pas régler un fournisseur étranger", (await request("/api/supplier-payments", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, amount: 5 } })).status, 404);
+  check("un magasinier ne peut pas modifier le stock d'un produit étranger", (await request("/api/stock/adjustments", { cookie: warehouseCookie, method: "POST", body: { productId: productB.rows[0].id, quantity: 1, reason: "Test d'isolation" } })).status, 400);
+  check("un caissier ne peut pas encaisser une facture étrangère", (await request("/api/invoices/" + invoice.rows[0].id + "/payments", { cookie: cashierCookie, method: "POST", body: { amount: 1, method: "Orange Money" } })).status, 400);
+  check("un caissier ne peut pas exporter les données de l'entreprise", (await request("/api/data/export", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
+  check("un caissier ne peut pas lancer une restauration", (await request("/api/data/restore", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
+  check("une restauration propriétaire rejette une archive d'une autre entreprise", (await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: { format: "ISMAGLOBAL-JSON-1", company_id: companyA.id, tables: { products: [{ company_id: companyB.id }] } } })).status, 400);
+
+  const beforeStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
+  check("l'export propriétaire fonctionne", (await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
+  const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
+  assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
+  console.log("Tests HTTP d'accès : 16 scénarios réussis.");
 }
 
 main()
