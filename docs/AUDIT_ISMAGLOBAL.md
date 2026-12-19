@@ -335,3 +335,8 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 ### 4.14 Reproductibilité des dépendances
 - Le dépôt ne contient actuellement aucun `package-lock.json`. Le workflow CI utilise donc `npm install` plutôt que `npm ci`, afin de ne pas échouer artificiellement.
 - **Amélioration P1 :** générer et versionner un fichier de verrouillage validé, puis revenir à `npm ci` pour garantir des installations reproductibles en CI et en production.
+
+
+#### Vérification de la configuration e-mail
+- La liste des variables définies directement sur le service Render contient `OTP_PEPPER`, mais ne montre pas `BREVO_API_KEY` ni `EMAIL_FROM`.
+- Cette lecture n'inclut pas les variables éventuellement héritées d'un groupe d'environnement Render. Il faut donc confirmer dans le Dashboard si ces deux clés sont fournies par un groupe lié avant de conclure que l'envoi est indisponible.
