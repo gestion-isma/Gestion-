@@ -121,7 +121,26 @@ async function main() {
   assert.equal(activatedCompany.rows[0].subscription_status,"active");
   assert.equal(activatedCompany.rows[0].billing_cycle,"monthly");
   assert.equal(Number(activatedCompany.rows[0].subscription_price_gnf),50000);
-  console.log("Tests abonnements : 7 scénarios réussis.");
+  const semiannualPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',280000,'semiannual','Orange Money','manual','pending') RETURNING id",[companyB.id]);
+  const semiannualApproval = await request("/api/platform/payments/"+semiannualPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}});
+  check("le paiement semestriel au tarif exact génère un code",semiannualApproval.status,200);
+  assert.equal(semiannualApproval.data.billing_cycle,"semiannual");
+  const concurrentRedemptions = await Promise.all([
+    request("/api/subscription/redeem-code",{cookie:ownerBCookie,method:"POST",body:{code:semiannualApproval.data.activation_code}}),
+    request("/api/subscription/redeem-code",{cookie:ownerBCookie,method:"POST",body:{code:semiannualApproval.data.activation_code}})
+  ]);
+  assert.equal(concurrentRedemptions.filter(x=>x.status===200).length,1,"Une seule requête concurrente doit consommer le code.");
+  assert.equal(concurrentRedemptions.filter(x=>x.status!==200).length,1,"La seconde requête concurrente doit être rejetée.");
+  const semiannualCompany = await pool.query("SELECT subscription_status,billing_cycle,subscription_price_gnf FROM companies WHERE id=$1",[companyB.id]);
+  assert.equal(semiannualCompany.rows[0].subscription_status,"active");
+  assert.equal(semiannualCompany.rows[0].billing_cycle,"semiannual");
+  assert.equal(Number(semiannualCompany.rows[0].subscription_price_gnf),280000);
+  const expiredPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',500000,'yearly','Orange Money','manual','pending') RETURNING id",[companyA.id]);
+  const expiredApproval = await request("/api/platform/payments/"+expiredPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}});
+  check("le paiement annuel au tarif exact génère un code",expiredApproval.status,200);
+  await pool.query("UPDATE subscription_activation_codes SET expires_at=NOW()-INTERVAL '1 minute' WHERE payment_id=$1",[expiredPayment.rows[0].id]);
+  check("un code expiré ne peut pas activer l'abonnement", (await request("/api/subscription/redeem-code",{cookie:ownerCookie,method:"POST",body:{code:expiredApproval.data.activation_code}})).status,400);
+  console.log("Tests abonnements : 10 scénarios réussis.");
 
   check("un vendeur ne peut pas consulter l'équipe", (await request("/api/team", { cookie: vendorCookie })).status, 403);
   check("un caissier ne peut pas ouvrir les paramètres administrateur", (await request("/api/settings/full", { cookie: cashierCookie })).status, 403);
