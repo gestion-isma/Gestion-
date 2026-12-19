@@ -387,3 +387,82 @@ body.public-menu-open{overflow:hidden}
   background:#fff0f1;
   border-color:#e9b9c0;
 }
+
+
+/* ISMAGLOBAL — confort mobile : navigation, zones tactiles et largeur utile. */
+@media (max-width:700px){
+  #appView .sidebar{
+    z-index:30;
+    left:0;
+    width:min(290px,88vw);
+    height:100vh;
+    height:100dvh;
+    padding-top:max(14px,env(safe-area-inset-top));
+    padding-bottom:max(12px,env(safe-area-inset-bottom));
+    transform:translateX(-105%);
+    transition:transform .22s ease;
+    overscroll-behavior:contain;
+  }
+  #appView .sidebar.open{
+    left:0;
+    transform:translateX(0);
+  }
+  #appView .sidebar .nav-item{
+    min-height:46px;
+    padding:10px 11px;
+    display:flex;
+    align-items:center;
+    gap:7px;
+    touch-action:manipulation;
+  }
+  #appView .sidebar .nav-item span{
+    flex:0 0 29px;
+  }
+  #appView .topbar{
+    min-height:64px;
+    height:auto;
+    padding-top:max(8px,env(safe-area-inset-top));
+    padding-bottom:8px;
+    gap:11px;
+  }
+  #appView .menu-btn{
+    flex:0 0 44px;
+    width:44px;
+    height:44px;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    font-size:21px;
+    touch-action:manipulation;
+  }
+  #appView .topbar h2{
+    font-size:15px;
+    line-height:1.25;
+  }
+  #appView .content{
+    width:100%;
+    min-width:0;
+    padding-left:12px;
+    padding-right:12px;
+    padding-bottom:max(22px,env(safe-area-inset-bottom));
+  }
+  #appView .page,
+  #appView .form-card,
+  #appView .table-card,
+  #appView .stat-card{
+    min-width:0;
+  }
+  #appView button,
+  #appView select,
+  #appView input{
+    touch-action:manipulation;
+  }
+}
+@media (max-width:380px){
+  #appView .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #appView .stat-card{padding:11px}
+  #appView .stat-card strong{font-size:18px;overflow-wrap:anywhere}
+  #appView .welcome{align-items:flex-start;flex-direction:column}
+  #appView .date-pill{align-self:flex-start}
+  #appView .quick-grid{grid-template-columns:1fr}
+}
