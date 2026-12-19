@@ -402,3 +402,14 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - La table `backup_history` trace les exports/restaurations JSON par entreprise dans l'application ; elle ne prouve pas l'existence d'un dump PostgreSQL complet ni d'une sauvegarde gérée par le fournisseur.
 - Aucun dump de production n'a été généré pendant cet audit et aucune restauration n'a été tentée. La production est restée en lecture seule pour les contrôles de base de données.
 - **Actions indispensables avant le 16 janvier :** réaliser un dump complet, le copier vers un stockage indépendant et chiffré, vérifier son empreinte, restaurer une copie sur une base isolée, puis décider et tester la migration ou le maintien sur une offre durable. Ne jamais tester une restauration sur la base de production.
+
+
+## 4.22 — Exposition réseau de PostgreSQL et chiffrement du transport (19 décembre 2026)
+
+- La configuration Render actuelle de `gestora-db` contient une seule règle entrante : `0.0.0.0/0` (`everywhere`). Render confirme que cette règle autorise les connexions externes depuis toute adresse IP ; l'authentification PostgreSQL reste nécessaire, mais cette exposition augmente la surface d'attaque.
+- La connexion de l'application observée pendant l'audit utilise une adresse serveur privée `10.x.x.x` et TLS 1.3 (`TLS_AES_256_GCM_SHA384`). Cela est cohérent avec le réseau privé Render.
+- La documentation Render indique que les règles de liste d'autorisation concernent les connexions via l'URL externe ; les services Render dans la même région peuvent continuer à utiliser l'URL interne. Une liste vide désactive les connexions externes tout en conservant les connexions internes.
+- **Correction recommandée à effectuer dans Render :** ouvrir la base `gestora-db` > Info > Networking, puis supprimer la règle `0.0.0.0/0` et enregistrer une liste vide afin de bloquer tout accès PostgreSQL externe. Ne faire cela qu'après confirmation que `DATABASE_URL` de l'application pointe bien vers l'URL interne Render ; l'adresse privée observée constitue un indice fort, mais la valeur de la variable n'a pas été exposée ni lue pendant cet audit.
+- Le plan Free ne fournit pas de sauvegardes gérées par Render. Le dump manuel présent dans le dépôt est un début utile, mais il ne chiffre pas le fichier et ne le copie pas automatiquement hors de l'instance.
+- La configuration TLS de l'application chiffre la connexion ; le paramètre actuel `rejectUnauthorized: false` ne vérifie toutefois pas l'identité du certificat serveur. À réévaluer séparément après validation de la chaîne de certificats Render, sans casser la connexion de production.
+- Ces réglages réseau n'ont pas été modifiés par l'audit : aucun outil Render disponible dans cette session ne permettait de modifier directement la liste IP PostgreSQL. Aucun changement de production non vérifié n'a été appliqué.
