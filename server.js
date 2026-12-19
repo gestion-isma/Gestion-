@@ -379,7 +379,7 @@ app.post("/api/register/verify",async(req,res)=>{
       [companyResult.rows[0].id,payload.name,email,payload.passwordHash]
     );
     await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
-    await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
+    await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
     const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
     await client.query("COMMIT");committed=true;
     req.session.regenerate(error=>{
