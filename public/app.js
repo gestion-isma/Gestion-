@@ -162,7 +162,7 @@ function wireModule(page){const el=document.getElementById(page+'Page');if(page=
  if(page==='expenses')form('expenseForm',d=>api('/api/expenses',{method:'POST',body:JSON.stringify(d)}));
  if(page==='team')form('teamForm',d=>api('/api/team',{method:'POST',body:JSON.stringify(d)}));
  if(page==='cash'){form('cashOpenForm',d=>api('/api/cash/open',{method:'POST',body:JSON.stringify(d)}));form('cashMovementForm',d=>api('/api/cash/movements',{method:'POST',body:JSON.stringify(d)}));form('cashCloseForm',d=>api('/api/cash/close',{method:'POST',body:JSON.stringify(d)}));}
- if(page==='settings'&&!el.dataset.settingsWired){el.dataset.settingsWired='1';const settingsLayout=el.querySelector('.settings-layout');const activateSettings=(key)=>{const enteringMobileDetail=window.matchMedia('(max-width:700px)').matches&&!settingsLayout?.classList.contains('mobile-detail');if(enteringMobileDetail)history.pushState({...history.state,ismagSettingsDetail:true},'','#settings-detail');el.querySelectorAll('[data-settings-tab]').forEach(x=>x.classList.toggle('active',x.dataset.settingsTab===key));el.querySelectorAll('[data-settings-panel]').forEach(x=>x.classList.toggle('hidden',x.dataset.settingsPanel!==key));if(window.matchMedia('(max-width:700px)').matches){settingsLayout?.classList.add('mobile-detail');el.querySelector('[data-settings-mobile-back]')?.classList.add('visible');}};const closeSettingsPanel=()=>{el.querySelectorAll('[data-settings-tab]').forEach(x=>x.classList.remove('active'));el.querySelectorAll('[data-settings-panel]').forEach(x=>x.classList.add('hidden'));};el.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>activateSettings(b.dataset.settingsTab));const closeMobileSettingsDetail=()=>{settingsLayout?.classList.remove('mobile-detail');el.querySelector('[data-settings-mobile-back]')?.classList.remove('visible');};el.querySelector('[data-settings-mobile-back]').onclick=()=>{if(settingsLayout?.classList.contains('mobile-detail')&&history.state?.ismagSettingsDetail)history.back();else closeMobileSettingsDetail();};window.addEventListener('popstate',()=>{if(currentVisiblePage==='settings'&&window.matchMedia('(max-width:700px)').matches&&settingsLayout?.classList.contains('mobile-detail'))closeMobileSettingsDetail();});el.querySelector('[data-open-team]').onclick=()=>navigate('team');el.querySelector('[data-open-subscription]').onclick=()=>navigate('subscription');
+ if(page==='settings'&&!el.dataset.settingsWired){el.dataset.settingsWired='1';const settingsLayout=el.querySelector('.settings-layout');const activateSettings=(key)=>{const enteringMobileDetail=window.matchMedia('(max-width:700px)').matches&&!settingsLayout?.classList.contains('mobile-detail');if(enteringMobileDetail)window.ismagPushSubstate?.('settings-detail');el.querySelectorAll('[data-settings-tab]').forEach(x=>x.classList.toggle('active',x.dataset.settingsTab===key));el.querySelectorAll('[data-settings-panel]').forEach(x=>x.classList.toggle('hidden',x.dataset.settingsPanel!==key));if(window.matchMedia('(max-width:700px)').matches){settingsLayout?.classList.add('mobile-detail');el.querySelector('[data-settings-mobile-back]')?.classList.add('visible');}};const closeSettingsPanel=()=>{el.querySelectorAll('[data-settings-tab]').forEach(x=>x.classList.remove('active'));el.querySelectorAll('[data-settings-panel]').forEach(x=>x.classList.add('hidden'));};el.querySelectorAll('[data-settings-tab]').forEach(b=>b.onclick=()=>activateSettings(b.dataset.settingsTab));const closeMobileSettingsDetail=()=>{settingsLayout?.classList.remove('mobile-detail');el.querySelector('[data-settings-mobile-back]')?.classList.remove('visible');};el.querySelector('[data-settings-mobile-back]').onclick=()=>{if(settingsLayout?.classList.contains('mobile-detail')&&(history.state?.ismagSettingsDetail||history.state?.ismagSubstate==='settings-detail'))history.back();else closeMobileSettingsDetail();};window.ismagCloseSettingsDetail=closeMobileSettingsDetail;el.querySelector('[data-open-team]').onclick=()=>navigate('team');el.querySelector('[data-open-subscription]').onclick=()=>navigate('subscription');
  const f=el.querySelector('#settingsForm');bindImagePicker(f.querySelector('#companyLogoFile'),f.elements.logoUrl,f.querySelector('#companyLogoPreview'),f.querySelector('#companyLogoEmpty'),1200,900*1024);bindImageClear(el.querySelector('#clearCompanyLogo'),f.querySelector('#companyLogoFile'),f.elements.logoUrl,f.querySelector('#companyLogoPreview'),f.querySelector('#companyLogoEmpty'));const profileSettingsForm=el.querySelector('#profileForm');bindImagePicker(profileSettingsForm.querySelector('#profilePhotoFile'),profileSettingsForm.elements.avatarUrl,profileSettingsForm.querySelector('#profilePhotoPreview'),profileSettingsForm.querySelector('#profilePhotoEmpty'),512,350*1024);bindImageClear(el.querySelector('#clearProfilePhoto'),profileSettingsForm.querySelector('#profilePhotoFile'),profileSettingsForm.elements.avatarUrl,profileSettingsForm.querySelector('#profilePhotoPreview'),profileSettingsForm.querySelector('#profilePhotoEmpty'));f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f).entries());const locale=Object.fromEntries(new FormData(el.querySelector('#localeForm')).entries());Object.assign(d,locale,Object.fromEntries(new FormData(el.querySelector('#moduleOperationsForm')).entries()));d.requireCustomerOnInvoice=el.querySelector('#moduleOperationsForm [name=requireCustomerOnInvoice]').checked;d.requireSupplierOnPurchase=el.querySelector('#moduleOperationsForm [name=requireSupplierOnPurchase]').checked;d.defaultMinStock=Number(d.defaultMinStock||5);d.showPlatformBranding=f.elements.showPlatformBranding.checked;try{await api('/api/settings',{method:'PUT',body:JSON.stringify(d)});toast('Paramètres de l’entreprise enregistrés.');closeSettingsPanel()}catch(err){toast(err.message,true)}};
  const localeForm=el.querySelector('#localeForm');localeForm.onsubmit=async e=>{e.preventDefault();const base=Object.fromEntries(new FormData(f).entries());base.showPlatformBranding=f.elements.showPlatformBranding.checked;const locale=Object.fromEntries(new FormData(localeForm).entries());const op=Object.fromEntries(new FormData(el.querySelector('#moduleOperationsForm')).entries());op.requireCustomerOnInvoice=el.querySelector('#moduleOperationsForm [name=requireCustomerOnInvoice]').checked;op.requireSupplierOnPurchase=el.querySelector('#moduleOperationsForm [name=requireSupplierOnPurchase]').checked;op.defaultMinStock=Number(op.defaultMinStock||5);try{await api('/api/settings',{method:'PUT',body:JSON.stringify({...base,...locale,...op})});applyInterfaceLanguage(locale.language);toast('Langue et région enregistrées.');closeSettingsPanel();}catch(err){toast(err.message,true)}};
  el.querySelector('#locationForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/settings/locations',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target).entries()))});e.target.reset();await loadModule('settings');closeSettingsPanel();toast('Établissement ajouté.')}catch(err){toast(err.message,true)}};
@@ -364,4 +364,68 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   close?.addEventListener('click',()=>set(false));backdrop.addEventListener('click',()=>set(false));
   panel.querySelectorAll('a,button').forEach(node=>node.addEventListener('click',()=>set(false)));
   document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});
+})();
+
+
+// Navigation globale : le bouton/ geste Retour du navigateur mobile dépile d'abord
+// les sous-écrans, puis les pages internes, sans enfermer l'utilisateur dans l'application.
+(function installAppBackNavigation(){
+  if(window.__ismagBackNavigationInstalled)return;
+  window.__ismagBackNavigationInstalled=true;
+  let initialized=false,restoring=false;
+  const mobile=()=>window.matchMedia('(max-width:700px)').matches;
+  const appVisible=()=>!!currentUser&&!document.getElementById('appView')?.classList.contains('hidden');
+  const baseState=page=>({...(history.state||{}),ismagApp:true,ismagPage:page,ismagSettingsDetail:false,ismagSubstate:null});
+  window.ismagPushSubstate=function(kind){
+    if(!appVisible()||!mobile())return;
+    history.pushState({...baseState(currentVisiblePage),ismagSubstate:kind,ismagSettingsDetail:kind==='settings-detail'},'');
+  };
+  const closeOverlay=()=>{
+    const sidebar=document.getElementById('sidebar');
+    if(sidebar?.classList.contains('open')){sidebar.classList.remove('open');return true;}
+    const settings=document.getElementById('settingsSidebar');
+    if(settings?.classList.contains('open')){closeSettingsSidebar();return true;}
+    return false;
+  };
+  const originalNavigate=navigate;
+  navigate=function(page,options={}){
+    if(!page)return originalNavigate(page,options);
+    if(appVisible()&&!restoring){
+      if(!initialized){history.replaceState(baseState(page),'');initialized=true;}
+      else if(!viewRestoreInProgress&&page!==currentVisiblePage){
+        history.pushState(baseState(page),'');
+      }
+    }
+    return originalNavigate(page,options);
+  };
+  window.addEventListener('popstate',event=>{
+    if(!appVisible())return;
+    const state=event.state||{};
+    if(state.ismagSubstate==='settings-detail'||state.ismagSettingsDetail){
+      window.ismagCloseSettingsDetail?.();
+      return;
+    }
+    if(closeOverlay())return;
+    const destination=state.ismagPage;
+    if(state.ismagApp&&destination&&destination!==currentVisiblePage){
+      restoring=true;
+      Promise.resolve(originalNavigate(destination)).finally(()=>{restoring=false;});
+    }
+  });
+  // Initialisation de l'entrée de base après restauration de la session.
+  const originalShowApp=showApp;
+  showApp=function(){
+    initialized=false;
+    originalShowApp();
+    const setBase=()=>{if(appVisible()&&!initialized){history.replaceState(baseState(currentVisiblePage),'');initialized=true;}};
+    setBase();
+    requestAnimationFrame(setBase);
+  };
+  // Les panneaux latéraux sont aussi des sous-écrans : Retour les ferme avant de changer de page.
+  document.getElementById('menuBtn')?.addEventListener('click',()=>{
+    if(mobile()&&document.getElementById('sidebar')?.classList.contains('open'))window.ismagPushSubstate('main-sidebar');
+  });
+  document.getElementById('settingsMenuBtn')?.addEventListener('click',()=>{
+    if(mobile()&&document.getElementById('settingsSidebar')?.classList.contains('open'))window.ismagPushSubstate('settings-sidebar');
+  });
 })();
