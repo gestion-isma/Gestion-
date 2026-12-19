@@ -363,3 +363,27 @@ body.public-menu-open{overflow:hidden}
     touch-action:manipulation;
   }
 }
+
+
+/* Déconnexion intégrée à la dernière rubrique du menu Paramètres. */
+#settingsPage .settings-menu-divider{
+  height:1px;
+  margin:9px 4px 5px;
+  background:#e5eaf1;
+}
+#settingsPage .settings-logout-link{
+  margin-top:0;
+  color:#a52d38;
+  background:#fff8f8;
+  border-color:#f3d8dc;
+}
+#settingsPage .settings-logout-link>i{
+  background:#fdebed;
+  color:#b42332;
+}
+#settingsPage .settings-logout-link b{color:#a52d38}
+#settingsPage .settings-logout-link small{color:#9b6870}
+#settingsPage .settings-logout-link:hover{
+  background:#fff0f1;
+  border-color:#e9b9c0;
+}
