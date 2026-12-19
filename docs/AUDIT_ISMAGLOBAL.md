@@ -374,7 +374,7 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Les paiements, mouvements de stock, mouvements de caisse, achats et ventes rapides disposent également de contraintes composites sur leurs relations sensibles.
 - Avant migration, une vérification en lecture seule des 11 familles de relations existantes n'a révélé aucune incohérence inter-entreprises. Après migration, les 29 lignes de détail existantes ont conservé leur rattachement et aucune valeur `company_id` n'est manquante dans les tables contrôlées.
 - Les 14 contraintes composites attendues et l'enregistrement de la migration 021 ont été vérifiés dans PostgreSQL. Le déploiement Render du commit `7a06e2d` est confirmé Live ; GitHub Actions a validé les contrôles du dépôt.
-- **Limite des tests :** les contrôles CI actuels vérifient la syntaxe et des invariants statiques. Un scénario d'intégration automatisé avec deux entreprises distinctes doit encore tenter explicitement les accès croisés et confirmer leur rejet.
+- **Vérification complémentaire :** une suite PostgreSQL d'intégration teste désormais les relations inter-entreprises, et une suite HTTP séparée couvre les sessions et autorisations applicatives. Les résultats de chaque exécution sont à consulter dans GitHub Actions ; la présence des scripts ne vaut pas, à elle seule, preuve de réussite.
 
 
 ## 4.19 — Tests HTTP des autorisations et sessions (19 décembre 2026)
