@@ -9,7 +9,7 @@
     "dev": "node --watch server.js",
     "migrate": "node scripts/migrate.js",
     "db:backup": "bash scripts/backup-db.sh",
-    "check": "node --check server.js && node --check public/app.js",
+    "check": "node --check server.js && node --check public/app.js && node scripts/check-product-consistency.js",
     "prestart": "npm run check"
   },
   "engines": {
