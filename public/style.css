@@ -803,3 +803,20 @@ body{background:var(--bg);color:var(--ink)}
 #appView.appearance-dark .guide-intro-card p,#appView.appearance-dark .guide-topic p,#appView.appearance-dark .guide-step-card p,#appView.appearance-dark .guide-step-card small,#appView.appearance-dark .guide-safety-grid p,#appView.appearance-dark .guide-help-footer p{color:#b8c6d8}
 #appView.appearance-dark .guide-help-footer{background:#172538}
 @media(max-width:760px){#appView .guide-steps-grid{grid-template-columns:1fr}#appView .guide-topic-list,#appView .guide-safety-grid{grid-template-columns:1fr}#appView .guide-intro-card{padding:16px}#appView .guide-help-footer{align-items:flex-start;flex-direction:column}}
+
+
+/* Iconographie du guide : repères visuels cohérents et adaptés au mobile. */
+#appView .guide-heading-icon{display:inline-grid;place-items:center;width:30px;height:30px;margin-right:7px;border-radius:9px;background:#eaf1ff;font-size:17px;vertical-align:middle}
+#appView .guide-step-card{padding-top:17px}
+#appView .guide-step-icon{display:grid;place-items:center;width:43px;height:43px;margin:0 0 12px;border-radius:13px;background:linear-gradient(145deg,#edf3ff,#dce8ff);font-size:23px}
+#appView .guide-topic-icon{font-size:20px;line-height:1}
+#appView .guide-intro-icon{font-size:23px}
+#appView .guide-safety-grid h3 span{display:inline-grid;place-items:center;width:27px;height:27px;margin-right:7px;border-radius:8px;background:#e9f7ef;font-size:15px;vertical-align:middle}
+#appView.appearance-dark .guide-heading-icon{background:#263b58}
+#appView.appearance-dark .guide-step-icon{background:linear-gradient(145deg,#263b58,#314967)}
+#appView.appearance-dark .guide-safety-grid h3 span{background:#173d34}
+@media(max-width:760px){
+ #appView .guide-step-icon{width:40px;height:40px;margin-bottom:10px}
+ #appView .guide-topic{gap:11px;padding:14px}
+ #appView .guide-topic-icon{flex-basis:36px;width:36px;height:36px}
+}
