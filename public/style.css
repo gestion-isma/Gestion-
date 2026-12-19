@@ -288,3 +288,30 @@ body.public-menu-open{overflow:hidden}
   }
   #settingsPage .settings-mobile-back.visible{display:inline-flex}
 }
+
+
+/* Préférences personnelles d’apparence ISMAGLOBAL */
+#appView{font-size:calc(16px * var(--user-font-scale,1));font-family:var(--user-font-family,system-ui,sans-serif)}
+#appView .appearance-preview{margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:12px;background:var(--blue2)}
+#appView .appearance-preview-label{display:block;font-size:10px;font-weight:800;letter-spacing:1px;color:var(--blue);margin-bottom:12px}
+#appView .appearance-preview-card{padding:16px;border-radius:10px;background:#fff;color:#172b43;border:1px solid #dce5ef}
+#appView .appearance-preview-card p{font-size:1em;line-height:1.5;color:#718096}
+#appView.appearance-compact .content{padding-top:20px;padding-bottom:20px}
+#appView.appearance-compact .stat-card,#appView.appearance-compact .form-card{padding:14px}
+#appView.appearance-compact td{padding-top:8px;padding-bottom:8px}
+#appView.appearance-sidebar-compact .app-shell{grid-template-columns:78px 1fr}
+#appView.appearance-sidebar-compact .sidebar{padding-left:8px;padding-right:8px}
+#appView.appearance-sidebar-compact .side-brand>div:last-child,#appView.appearance-sidebar-compact .company-chip span:last-child{display:none}
+#appView.appearance-sidebar-compact .nav-item{font-size:0;text-align:center}
+#appView.appearance-sidebar-compact .nav-item span{font-size:18px;width:auto}
+#appView.appearance-dark{--line:#334155;--muted:#a8b5c6;--blue2:#1e3555;background:#0f1724;color:#e5edf7}
+#appView.appearance-dark .workspace,#appView.appearance-dark .content{background:#0f1724;color:#e5edf7}
+#appView.appearance-dark .topbar,#appView.appearance-dark .form-card,#appView.appearance-dark .table-card,#appView.appearance-dark .stat-card,#appView.appearance-dark .quick-card,#appView.appearance-dark .settings-sidebar,#appView.appearance-dark .settings-menu,#appView.appearance-dark .settings-panel{background:#182436;color:#e5edf7;border-color:#334155}
+#appView.appearance-dark .topbar h2,#appView.appearance-dark .section-heading h1,#appView.appearance-dark .form-card h3,#appView.appearance-dark .table-toolbar h3,#appView.appearance-dark td,#appView.appearance-dark label{color:#e5edf7}
+#appView.appearance-dark input,#appView.appearance-dark select,#appView.appearance-dark textarea{background:#101b2b;color:#e5edf7;border-color:#40516a}
+#appView.appearance-dark th{background:#223249;color:#c2d0e0}
+#appView.appearance-dark td{border-color:#2b3b50}
+#appView.appearance-dark .appearance-preview{background:#101b2b}
+#appView.appearance-dark .appearance-preview-card{background:#223249;color:#f1f5f9;border-color:#40516a}
+#appView.appearance-dark .appearance-preview-card p{color:#c2d0e0}
+@media(max-width:700px){#appView.appearance-sidebar-compact .app-shell{display:block}#appView.appearance-sidebar-compact .sidebar{width:250px}}
