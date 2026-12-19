@@ -551,7 +551,8 @@ app.post('/api/subscription/payment-requests', requireAuth, requireCompanyAdmin,
   const reference = String(transactionReference || '').trim();
   if (price === null) return res.status(400).json({error:'Cette durée n’est pas disponible pour la formule choisie.'});
   if (!/^\+?[0-9 ]{8,18}$/.test(phone)) return res.status(400).json({error:'Saisissez le numéro Orange Money utilisé pour le dépôt.'});
-  const detected = String(detectedReference || '').trim().replace(/[^A-Za-z0-9-]/g,'').slice(0,100);\n   if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
+  const detected = String(detectedReference || '').trim().replace(/[^A-Za-z0-9-]/g,'').slice(0,100);
+   if (reference.length > 100 || String(note || '').length > 500) return res.status(400).json({error:'La référence ou la note est trop longue.'});
   if (!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(String(proofData||'')) || String(proofData).length>8*1024*1024) return res.status(400).json({error:'Joignez une preuve au format image ou PDF (taille maximale 6 Mo).'});
   const pending = await pool.query("SELECT id FROM platform_payments WHERE company_id=$1 AND status='pending' LIMIT 1",[companyId(req)]);
   if (pending.rowCount) return res.status(409).json({error:'Une demande de paiement est déjà en attente de vérification. Contactez ISMAGLOBAL si vous devez la corriger.'});
