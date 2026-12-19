@@ -9,7 +9,7 @@ const required = [
 ];
 const forbidden = [
   "Starter",
-  "80 000 GNF",
+  /(^|[^0-9])80 000 GNF([^0-9]|$)/,
   "110 000 GNF",
   "460 000 GNF",
   "600 000 GNF",
@@ -17,11 +17,11 @@ const forbidden = [
 ];
 
 const missing = required.filter(value => !html.includes(value));
-const stale = forbidden.filter(value => html.includes(value));
+const stale = forbidden.filter(value => value instanceof RegExp ? value.test(html) : html.includes(value));
 
 if (missing.length || stale.length) {
   if (missing.length) console.error("Éléments tarifaires manquants :", missing.join(", "));
-  if (stale.length) console.error("Anciennes informations encore présentes :", stale.join(", "));
+  if (stale.length) console.error("Anciennes informations encore présentes :", stale.map(String).join(", "));
   process.exit(1);
 }
 
