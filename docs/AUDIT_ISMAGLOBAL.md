@@ -1,0 +1,300 @@
+# Audit produit et technique ISMAGLOBAL
+
+**Date de l'audit : 19 décembre 2026**  
+**Dépôt contrôlé :** gestion-isma/Gestion- — branche main  
+**Service :** Render, service web ISMAGLOBAL  
+**Base examinée :** gestora-db / PostgreSQL 18
+
+## 1. Portée et niveau de confiance
+
+Cet audit combine l'inspection du code serveur et navigateur, des migrations SQL, du workflow de validation et une lecture en temps réel du schéma et de quelques agrégats de la base Render.
+
+Il ne constitue pas un audit de sécurité indépendant, un test d'intrusion, une certification comptable, ni une recette manuelle exhaustive sur tous les téléphones. Les parcours nécessitant des transactions réelles Orange Money, un test de restauration complet ou des utilisateurs de test supplémentaires ne sont pas considérés comme validés simplement parce que le code existe.
+
+## 2. Diagnostic exécutif
+
+ISMAGLOBAL dispose déjà d'un socle réel : application multi-entreprises, authentification, administration centrale, rôles, produits, ventes rapides, factures, achats, fournisseurs, dépenses, caisse, inventaire, rapports, paramètres, abonnements et migrations PostgreSQL.
+
+Le principal risque n'est pas l'absence d'écrans supplémentaires. C'est la cohérence de bout en bout des données financières, l'identité et les permissions, la résilience de la base, la vérification des flux métiers et la couverture de tests.
+
+**État recommandé : bêta contrôlée.** Ne pas présenter aujourd'hui la plateforme comme un ERP complet, un logiciel comptable certifié ou un point de vente utilisable hors connexion. Les bases sont bonnes, mais les chantiers critiques ci-dessous doivent être terminés avant une commercialisation à grande échelle.
+
+## 3. Ce qui existe déjà
+
+### 3.1 Périmètre fonctionnel constaté
+- Site public, inscription et connexion.
+- Espace entreprise et tableau de bord.
+- Catalogue produits et stocks.
+- Ventes rapides, facturation, paiements partiels et historique commun.
+- Clients, fournisseurs, achats, livraisons, dépenses et caisse.
+- Ajustements d'inventaire avec motif et journal des mouvements.
+- Comptes d'équipe, rôles et permissions personnalisables.
+- Établissements, paramètres, notifications, sécurité et corbeille.
+- Rapports de gestion.
+- Abonnements et demandes de paiement avec validation manuelle dans l'administration centrale.
+- Portail central distinct à /admin.
+- Application web responsive et coque PWA avec cache des ressources statiques.
+
+### 3.2 Architecture constatée
+- Node.js 22, Express et PostgreSQL 18.
+- Sessions persistantes dans PostgreSQL.
+- Mots de passe traités avec bcrypt.
+- Migrations transactionnelles et versionnées, avec empreinte SHA-256 et verrou consultatif.
+- Cloisonnement principal par company_id et contrôles de permissions côté serveur.
+- Une table d'apparence séparée par utilisateur.
+- Une seule formule d'abonnement commerciale Pro : 50 000 GNF / 1 mois, 280 000 GNF / 6 mois et 500 000 GNF / 12 mois. Essai initial de 21 jours.
+
+## 4. Corrections déjà réalisées pendant l'audit
+
+Les modifications ci-dessous ont été enregistrées sur main. Leur présence dans Git ne signifie pas à elle seule que chaque scénario a passé un test fonctionnel réel.
+
+### 4.1 Contrôle d'accès centralisé
+- Les API métier repassent par une vérification centrale du compte, de l'entreprise et de l'abonnement.
+- Le serveur revalide l'utilisateur actif et rafraîchit son rôle pour éviter qu'une session ancienne conserve des droits retirés.
+- Les routes de connexion, déconnexion, inscription, vérification de session, réinitialisation de mot de passe et renouvellement restent accessibles selon leur rôle.
+- Les routes centrales conservent leur propre vérification d'administrateur central.
+
+### 4.2 Propriété de l'entreprise et équipe
+- Migration 016 : ajout de owner_user_id et identification du premier administrateur actif existant pour chacun des espaces existants.
+- Les nouvelles entreprises auto-inscrites et celles créées par l'administration centrale enregistrent leur propriétaire.
+- La création d'un autre Administrateur ou Gérant est réservée au propriétaire principal.
+- Un responsable ne peut pas suspendre son propre compte depuis l'API d'équipe.
+- Le compte propriétaire est protégé contre la suspension ou la suppression personnelle sans transfert préalable.
+- La suppression définitive de l'entreprise est vérifiée contre le propriétaire réel, pas seulement contre un rôle Administrateur.
+
+### 4.3 Protection de l'authentification
+- Migration 016 : table distribuée de limitation d'authentification.
+- Limites ajoutées aux tentatives d'inscription et de connexion, par IP et par adresse e-mail normalisée.
+- Réponse générique pour les identifiants invalides et vérification bcrypt d'une empreinte factice pour les adresses inconnues.
+- La conservation et le nettoyage périodique des clés de limitation restent à industrialiser.
+
+### 4.4 Traçabilité et cohérence du stock
+- Le stock initial d'un nouveau produit génère désormais un mouvement d'ouverture dans la même transaction.
+- La migration 016 a consigné un point d'ouverture pour les stocks non nuls déjà présents.
+- La modification d'une fiche produit ne peut plus remplacer silencieusement la quantité en stock.
+- L'écran d'édition indique que le stock doit être corrigé via l'Inventaire.
+
+### 4.5 Ventes rapides et concurrence réseau
+- Migration 016 : clé d'idempotence par entreprise sur les ventes rapides.
+- Migration 017 : empreinte du contenu associé à la clé.
+- Le serveur agrège les quantités répétées d'un même produit avant de vérifier le stock, évitant qu'une vente contienne plusieurs lignes qui dépassent ensemble la disponibilité.
+- Le client conserve la même clé lors d'une nouvelle tentative après une erreur réseau et désactive le bouton pendant l'enregistrement.
+- La même clé ne peut pas valider un contenu différent.
+
+### 4.6 Caisse rattachée à une session
+- Migration 018 : lien explicite entre les encaissements espèces, les ventes rapides et leur session de caisse.
+- Les nouveaux encaissements espèces de factures et ventes rapides exigent une caisse ouverte.
+- Les mouvements manuels et la clôture verrouillent la session, afin de sérialiser les écritures concurrentes.
+- Le solde théorique et la clôture utilisent désormais les identifiants de session plutôt qu'une simple fenêtre temporelle.
+- Les anciennes opérations pour lesquelles aucune session historique ne peut être identifiée restent non rattachées ; elles ne sont pas attribuées artificiellement.
+
+### 4.7 Sauvegarde opérationnelle
+- Les exports et restaurations d'entreprise incluent désormais les ventes rapides et leurs lignes, auparavant omises.
+- L'ordre de restauration respecte les dépendances entre sessions de caisse, ventes et lignes associées.
+- Le récapitulatif des données exportables compte les lignes de ventes rapides.
+- Migration 019 : index unique partiel pour empêcher deux demandes d'abonnement en attente simultanées pour la même entreprise.
+
+### 4.8 Interface et livraison
+- La personnalisation d'apparence est située dans l'espace Paramètres et sauvegardée par utilisateur.
+- Les employés disposent d'un accès à leurs préférences personnelles sans obtenir les réglages administratifs de l'entreprise.
+- Le cache PWA a été versionné pour renouveler les ressources statiques.
+- Le workflow GitHub de syntaxe a été activé sur main et les pull requests.
+- Une vérification syntaxique est exécutée avant le démarrage du serveur.
+
+## 5. Constat de la base de données au moment de l'audit
+
+Les requêtes effectuées étaient en lecture seule et ne contenaient pas de données personnelles nominatives.
+
+- 4 espaces entreprise non centraux et 5 comptes utilisateur observés au moment de la lecture.
+- 4 entreprises sur 4 avaient un propriétaire principal renseigné après la migration 016.
+- 2 ventes rapides historiques étaient présentes avant l'ajout des clés d'idempotence ; elles gardent leur historique et leur clé reste nulle. Les nouvelles ventes exigent une clé.
+- 1 ancien encaissement de facture et 1 ancienne vente rapide en espèces n'avaient pas de session de caisse identifiable lors de la migration 018. Ils restent conservés mais non rattachés.
+- Aucune entreprise n'avait plusieurs demandes d'abonnement en attente lors de la vérification préalable à l'index unique 019.
+- La base était disponible au moment de la vérification.
+
+## 6. Risques et manques prioritaires
+
+### P0 — à traiter avant l'ouverture commerciale à grande échelle
+
+#### A. Durabilité de PostgreSQL — critique et datée
+La base Render gestora-db est sur le plan Free et l'API Render affiche une expiration au **16 janvier 2027 à 02 h 43 UTC**. Cette échéance doit être traitée immédiatement.
+
+Décision à prendre :
+1. passer la base sur un plan payant adapté et vérifier ses sauvegardes/PITR ; ou
+2. migrer vers une autre base durable, en prévoyant une fenêtre de bascule, un dump vérifié, un test de restauration et un contrôle des écritures récentes.
+
+Ne pas supprimer, recréer ou migrer la base sans sauvegarde testée. Le retour arrière doit être planifié avant la bascule.
+
+#### B. Vérification de l'adresse e-mail à l'inscription
+Le code d'inscription renseigne actuellement email_verified_at au moment de créer le compte. Cela signifie que l'adresse n'a pas réellement été vérifiée. Les OTP sont utilisés pour la réinitialisation de mot de passe, mais pas encore pour un parcours complet de confirmation d'inscription.
+
+À construire :
+- compte en état pending_verification ;
+- code à durée de vie limitée, haché et à usage unique ;
+- nombre d'essais et renvois limités ;
+- confirmation avant activation du propriétaire ;
+- gestion d'un e-mail erroné et renvoi du code ;
+- procédure de support en cas de perte d'accès.
+
+Vérifier aussi que OTP_PEPPER, BREVO_API_KEY et EMAIL_FROM sont réellement configurés en production.
+
+#### C. Tests fonctionnels et d'isolation multi-entreprises
+La validation actuelle vérifie la syntaxe, pas les règles métier. Il manque une suite automatisée qui crée au moins deux entreprises et teste :
+- impossibilité de lire, modifier, supprimer ou exporter les données de l'autre entreprise ;
+- isolation des fichiers de preuve de paiement ;
+- refus d'accès d'un employé suspendu ;
+- refus des modules métier après expiration ou suspension d'abonnement ;
+- accès maintenu à la page de renouvellement ;
+- limites propres à chaque rôle et absence d'élévation de privilèges ;
+- stock jamais négatif même sous requêtes concurrentes ;
+- clé idempotente et double clic sur une vente ;
+- clôture de caisse pendant une tentative d'encaissement ;
+- validation de paiement en double ;
+- export et restauration avec toutes les familles de lignes.
+
+#### D. Sauvegarde et restauration vérifiées
+L'export JSON par entreprise n'est pas un dump de la base : il ne remplace ni les sauvegardes gérées par Render, ni une sauvegarde complète hors site.
+
+À mettre en place :
+- sauvegardes automatiques selon le plan retenu ;
+- copie indépendante, chiffrée et hors du service de production ;
+- politique de rétention explicite ;
+- test de restauration périodique dans une base isolée ;
+- procédure documentée de reprise après incident ;
+- vérification que les preuves de paiement et autres pièces jointes sont couvertes par une sauvegarde complète.
+
+#### E. Durcissement réseau et HTTP
+La liste d'accès réseau de PostgreSQL était réglée sur 0.0.0.0/0 lors de l'audit. C'est une exposition réseau large, même si l'authentification et TLS restent nécessaires. Identifier les flux Render réels et réduire cette liste sans casser le service.
+
+La politique Content Security Policy est désactivée dans Helmet. Il faut inventorier les scripts/CDN utilisés, mettre en place une CSP testée et supprimer progressivement les exceptions. Vérifier aussi HSTS, cookies secure/httpOnly/sameSite, durée de session, rotation et révocation.
+
+### P1 — cœur de gestion professionnelle
+
+#### A. Caisse, achats et dépenses
+La caisse suit les encaissements espèces de factures et de ventes rapides ainsi que les mouvements manuels. Les paiements de fournisseurs et dépenses ne sont pas encore reliés à un mode de règlement et à une session de caisse.
+
+À construire :
+- mode de paiement pour chaque dépense et règlement fournisseur ;
+- association au compte/caisse/session correspondant ;
+- interdiction ou traitement contrôlé d'une sortie sans session ouverte ;
+- rapprochement espèces, banque, Orange Money, MTN et carte ;
+- clôture avec solde attendu, solde compté, écart, motif et validation ;
+- séparation des fonds d'ouverture, recettes, dépenses et retraits ;
+- journaux non modifiables après clôture, avec correction par contre-écriture.
+
+#### B. Fiscalité et facturation
+Des champs de configuration de taxe existent, mais le calcul fiscal n'est pas encore intégré à toute la chaîne de facturation et de reporting.
+
+À définir avant développement :
+- pays et régime fiscal de l'entreprise ;
+- taxe incluse ou ajoutée au prix ;
+- taux, exonérations et arrondis ;
+- facture conforme au cadre légal applicable ;
+- numérotation sans collision ;
+- avoir et remboursement ;
+- export pour l'expert-comptable.
+
+Aucun taux fiscal ne doit être imposé sans décision métier et validation locale.
+
+#### C. Gestion multi-établissements et stocks
+Les établissements peuvent être créés, mais la quantité produit reste commune à l'entreprise.
+
+À développer :
+- stock par dépôt/boutique ;
+- transfert inter-sites ;
+- réception et expédition ;
+- inventaire par site ;
+- coût et valorisation par site ;
+- droit d'accès limité à certains établissements ;
+- journal des mouvements inter-sites.
+
+#### D. Cycle commercial complet
+Ajouter les documents et états manquants :
+- devis avec validité et conversion en facture ;
+- commandes clients et réservations ;
+- bons de préparation et de livraison ;
+- retours partiels et complets ;
+- avoirs, remboursements et annulations contrôlées ;
+- commandes fournisseurs, réception partielle et retour fournisseur ;
+- historique des prix et remises autorisées.
+
+#### E. Créances, dettes et trésorerie
+Les soldes de factures existent, mais il faut développer :
+- échéances et conditions de paiement ;
+- balance âgée clients/fournisseurs ;
+- relevé de compte client et fournisseur ;
+- relances et promesses de paiement ;
+- prévision de trésorerie ;
+- rapprochement bancaire ;
+- suivi des impayés et des paiements partiels dans le temps.
+
+#### F. Modèle d'identité multi-entreprises
+Le modèle actuel associe un compte utilisateur à un seul company_id et l'adresse e-mail est globalement unique. Une personne qui dirige plusieurs entreprises doit donc aujourd'hui jongler avec des comptes séparés.
+
+À terme, introduire une identité utilisateur commune, une table d'appartenance entreprise/utilisateur, un sélecteur d'espace et un rôle par entreprise. Cela demande une migration soignée et des tests d'isolation complets.
+
+#### G. Produits et coûts
+Compléter le catalogue avec unités de mesure, conversion d'unités, variantes, images, lots, numéros de série, dates d'expiration, seuils par site et politique de coût de stock explicitement choisie (coût moyen pondéré ou FIFO, selon le besoin). La marge actuelle est une estimation à partir des coûts enregistrés sur les lignes.
+
+### P2 — qualité, croissance et différenciation
+
+- Icônes PWA et écrans d'installation complets.
+- Accessibilité : navigation clavier, libellés, contraste, tailles et lecteur d'écran.
+- Pagination serveur, filtres robustes et recherche sur grands volumes.
+- Exports CSV/Excel/PDF professionnels et états personnalisables.
+- Import CSV avec prévisualisation, validation, erreurs ligne par ligne et annulation.
+- Notifications réellement distribuées par e-mail/SMS/push avec préférences et journal d'envoi.
+- API partenaire, webhooks et intégrations comptables/e-commerce.
+- Multi-devises, taux de change historisés et conversion des rapports.
+- Tableau de bord personnalisable et rapports programmés.
+- Fonctionnement hors ligne encadré pour un point de vente, avec file locale, synchronisation, idempotence et résolution des conflits. Le cache PWA actuel ne rend pas les ventes hors ligne disponibles.
+- Documentation utilisateur, tutoriels, politique de confidentialité, conditions générales, support et SLA.
+
+## 7. Plan d'exécution recommandé
+
+### Phase 0 — continuité et protection
+1. Résoudre l'échéance de la base Free avant le 16 janvier 2027.
+2. Configurer et tester une sauvegarde hors site.
+3. Fermer proprement le risque de réseau PostgreSQL trop ouvert.
+4. Finaliser la vérification e-mail.
+5. Mettre en place les tests multi-entreprises, permissions, abonnements, stock, caisse et restauration.
+6. Créer une base de préproduction isolée.
+
+### Phase 1 — fiabilité métier
+1. Finaliser la caisse et les liens des dépenses/achats.
+2. Finaliser les taxes et factures selon les règles validées.
+3. Ajouter les devis, commandes, livraisons, retours et avoirs.
+4. Ajouter les créances, dettes, échéanciers et rapprochements.
+5. Définir la méthode de coût de stock et la marge.
+
+### Phase 2 — déploiement multi-sites
+1. Stocks par établissement et transferts.
+2. Identité commune avec plusieurs espaces d'entreprise.
+3. Permissions par site et journal détaillé.
+4. Import/export volumineux et pagination.
+
+### Phase 3 — industrialisation et extension
+1. Optimiser PostgreSQL, index, rétention et observabilité.
+2. Vérifier les performances et la charge.
+3. Terminer l'accessibilité, le multilingue et la PWA.
+4. Intégrer des partenaires et moyens de paiement après validation contractuelle/technique.
+5. Étendre pays par pays après adaptation fiscale, linguistique et monétaire.
+
+## 8. Critères minimums avant le lancement public
+
+Le lancement public ne devrait être autorisé que lorsque :
+- la base est sur une offre durable et son expiration est maîtrisée ;
+- une restauration complète est démontrée ;
+- l'inscription vérifie réellement l'adresse e-mail ;
+- des tests prouvent l'isolation de deux entreprises ;
+- les essais expirés et abonnements suspendus sont testés ;
+- les ventes, factures, achats, stock et caisse sont rapprochés par des scénarios automatisés ;
+- la vérification manuelle des paiements et la séparation des accès centraux sont testées ;
+- les documents et calculs fiscaux sont validés pour le pays de lancement ;
+- les sauvegardes, alertes et procédures de reprise sont documentées.
+
+## 9. Conclusion
+
+La priorité n'est pas d'ajouter immédiatement vingt modules. Il faut d'abord garantir qu'une vente ne soit jamais enregistrée deux fois, qu'un stock ne change jamais sans trace, qu'une entreprise ne puisse jamais voir les données d'une autre, qu'un encaissement soit rattaché à la bonne caisse et que les données puissent être restaurées.
+
+Les fondations commencent à être renforcées dans ce sens. La suite doit suivre l'ordre des phases ci-dessus, avec tests et validation après chaque bloc.
