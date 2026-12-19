@@ -1,4 +1,4 @@
-name: Validation du code
+name: Validation du code # Vérifications PostgreSQL et HTTP
 
 on:
   pull_request:
