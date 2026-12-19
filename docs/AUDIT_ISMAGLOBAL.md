@@ -126,17 +126,9 @@ Décision à prendre :
 Ne pas supprimer, recréer ou migrer la base sans sauvegarde testée. Le retour arrière doit être planifié avant la bascule.
 
 #### B. Vérification de l'adresse e-mail à l'inscription
-Le code d'inscription renseigne actuellement email_verified_at au moment de créer le compte. Cela signifie que l'adresse n'a pas réellement été vérifiée. Les OTP sont utilisés pour la réinitialisation de mot de passe, mais pas encore pour un parcours complet de confirmation d'inscription.
+Le parcours de vérification est désormais implémenté et la route publique ne crée plus de compte avant la preuve de possession de la boîte e-mail. Le code OTP à six chiffres est haché, expire après 10 minutes, comporte une limite d'essais et le payload contenant le hash du mot de passe est effacé après consommation.
 
-À construire :
-- compte en état pending_verification ;
-- code à durée de vie limitée, haché et à usage unique ;
-- nombre d'essais et renvois limités ;
-- confirmation avant activation du propriétaire ;
-- gestion d'un e-mail erroné et renvoi du code ;
-- procédure de support en cas de perte d'accès.
-
-Vérifier aussi que OTP_PEPPER, BREVO_API_KEY et EMAIL_FROM sont réellement configurés en production.
+**Reste bloquant pour l'ouverture publique :** l'inventaire des variables directement déclarées sur Render montre OTP_PEPPER, mais pas BREVO_API_KEY ni EMAIL_FROM. Les variables éventuellement héritées d'un groupe lié ne sont pas visibles dans cet inventaire. Tant que le fournisseur transactionnel n'est pas configuré, l'inscription répond volontairement avec une erreur 503. Il faut vérifier les groupes Render, configurer les variables manquantes sans exposer les secrets, puis tester la réception réelle d'un code.
 
 #### C. Tests fonctionnels et d'isolation multi-entreprises
 La validation actuelle vérifie la syntaxe, pas les règles métier. Il manque une suite automatisée qui crée au moins deux entreprises et teste :
@@ -256,7 +248,7 @@ Compléter le catalogue avec unités de mesure, conversion d'unités, variantes,
 1. Résoudre l'échéance de la base Free avant le 16 janvier 2027.
 2. Configurer et tester une sauvegarde hors site.
 3. Fermer proprement le risque de réseau PostgreSQL trop ouvert.
-4. Finaliser la vérification e-mail.
+4. Configurer le fournisseur transactionnel et valider la réception réelle des OTP d'inscription.
 5. Mettre en place les tests multi-entreprises, permissions, abonnements, stock, caisse et restauration.
 6. Créer une base de préproduction isolée.
 
@@ -285,7 +277,7 @@ Compléter le catalogue avec unités de mesure, conversion d'unités, variantes,
 Le lancement public ne devrait être autorisé que lorsque :
 - la base est sur une offre durable et son expiration est maîtrisée ;
 - une restauration complète est démontrée ;
-- l'inscription vérifie réellement l'adresse e-mail ;
+- le fournisseur e-mail transactionnel est configuré et un OTP d'inscription est reçu puis validé de bout en bout ;
 - des tests prouvent l'isolation de deux entreprises ;
 - les essais expirés et abonnements suspendus sont testés ;
 - les ventes, factures, achats, stock et caisse sont rapprochés par des scénarios automatisés ;
@@ -324,7 +316,7 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 ### 4.12 Protection de l'adresse e-mail du profil
 - Le profil ne permet plus de remplacer l'adresse e-mail de connexion par une adresse non vérifiée.
 - Cette modification est refusée côté serveur tant qu'un parcours de vérification dédié n'est pas disponible. Le contrôle ne repose pas uniquement sur l'interface.
-- **Point P0 restant :** l'inscription actuelle crée encore le compte en renseignant directement `email_verified_at`. Le système OTP existe déjà pour la réinitialisation du mot de passe, mais le parcours OTP d'inscription n'est pas encore raccordé. Il faut le terminer avant d'ouvrir largement les inscriptions, après confirmation de la configuration du service d'e-mail transactionnel et de `OTP_PEPPER`.
+- **État historique :** ce défaut a été corrigé dans le chantier 4.16 ci-dessous. Le parcours OTP d'inscription est raccordé ; seule la configuration du fournisseur transactionnel et la réception réelle restent à confirmer.
 
 ### 4.13 État des contrôles après les corrections
 - Le dernier déploiement observé avant les corrections complémentaires était Live et les journaux montraient le démarrage du serveur sans nouvelle erreur d'initialisation PostgreSQL.
@@ -391,3 +383,12 @@ Elle démarre l'application Express sur un port local éphémère, crée des ent
 - le refus d'une route réservée au propriétaire de la plateforme à un administrateur central secondaire.
 
 Les données de test sont créées dans la base PostgreSQL éphémère de GitHub Actions et supprimées à la fin du test. Ces vérifications ne modifient pas la base de production. Le succès n'est établi qu'après exécution effective de l'étape CI correspondante.
+
+
+## 4.20 — Tests d'abonnement et durcissement de l'environnement de production (19 décembre 2026)
+
+- La suite HTTP vérifie désormais les validations de paiements mensuels, semestriels et annuels, le rejet d'un ancien montant, le refus d'une double validation et le traitement de deux validations concurrentes. Les tests ne génèrent pas de codes d'activation : le flux actuel active directement l'abonnement après confirmation côté administration.
+- Le workflow GitHub Actions du commit a6d377f est terminé avec succès : contrôles de syntaxe/cohérence, construction du schéma PostgreSQL, isolation multi-entreprises et autorisations HTTP avec sessions réelles.
+- Le déploiement Render correspondant est confirmé Live.
+- L'audit des noms de variables Render a révélé que NODE_ENV était absent et qu'une variable mal orthographiée NOD_ENVE existait. NODE_ENV=production a été ajoutée pour activer explicitement le mode production, notamment les cookies de session sécurisés et la configuration TLS PostgreSQL prévue par le serveur. Le déploiement déclenché par ce changement doit être confirmé Live avant clôture.
+- Les variables BREVO_API_KEY et EMAIL_FROM ne figurent pas parmi les variables directement déclarées ; les groupes Render liés doivent encore être vérifiés. Aucun secret n'a été inventé ni modifié.
