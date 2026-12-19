@@ -291,7 +291,7 @@ body.public-menu-open{overflow:hidden}
 
 
 /* Préférences personnelles d’apparence ISMAGLOBAL */
-#appView{font-size:calc(16px * var(--user-font-scale,1));font-family:var(--user-font-family,system-ui,sans-serif)}
+#appView{zoom:var(--user-font-scale,1);font-family:var(--user-font-family,system-ui,sans-serif)}
 #appView .appearance-preview{margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:12px;background:var(--blue2)}
 #appView .appearance-preview-label{display:block;font-size:10px;font-weight:800;letter-spacing:1px;color:var(--blue);margin-bottom:12px}
 #appView .appearance-preview-card{padding:16px;border-radius:10px;background:#fff;color:#172b43;border:1px solid #dce5ef}
