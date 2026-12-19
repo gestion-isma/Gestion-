@@ -52,7 +52,7 @@ async function createUser(companyId, label, role, { platform = false, type = nul
   const hash = await bcrypt.hash(password, 4);
   const result = await pool.query(
     "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) RETURNING id",
-    [companyId, label, email, hash, role, platform, type, active]
+    [companyId, label, email, hash, role, platform, type || 'owner', active]
   );
   return { id: result.rows[0].id, email };
 }
