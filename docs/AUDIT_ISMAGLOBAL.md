@@ -298,3 +298,11 @@ Le lancement public ne devrait être autorisé que lorsque :
 La priorité n'est pas d'ajouter immédiatement vingt modules. Il faut d'abord garantir qu'une vente ne soit jamais enregistrée deux fois, qu'un stock ne change jamais sans trace, qu'une entreprise ne puisse jamais voir les données d'une autre, qu'un encaissement soit rattaché à la bonne caisse et que les données puissent être restaurées.
 
 Les fondations commencent à être renforcées dans ce sens. La suite doit suivre l'ordre des phases ci-dessus, avec tests et validation après chaque bloc.
+
+
+### 4.9 Protection contre les requêtes intersites
+- Les mutations API vérifient désormais l'origine HTTP lorsqu'un navigateur fournit Origin ou Referer ; une origine différente de l'hôte courant est refusée.
+- La génération des alertes de stock a été sortie de la route GET de lecture vers une route POST explicite.
+- L'export opérationnel qui enregistre une entrée d'historique est lui aussi passé de GET à POST.
+- Le cookie de session conserve HttpOnly, Secure en production et SameSite=Lax. Le contrôle Origin/Referer ajoute une défense supplémentaire contre les requêtes intersites.
+- Les clients non-navigateurs qui ne fournissent ni Origin ni Referer restent compatibles ; les intégrations externes devront être authentifiées et documentées séparément.
