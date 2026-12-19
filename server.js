@@ -122,6 +122,7 @@ async function bootstrapPlatformAdmin() {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 10);
 const safeUser = (u) => ({
   id: u.id,
   companyId: u.company_id,
@@ -200,6 +201,36 @@ const publicUserQuery = `
 
 const normalizeEmail = value => String(value || "").trim().toLowerCase();
 const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) && value.length <= 254;
+const AUTH_RATE_LIMIT_SECRET = process.env.SESSION_SECRET || process.env.OTP_PEPPER || 'ismaglobal-development-only';
+function authRateLimitHash(scope, identifier) {
+  return createHmac('sha256', AUTH_RATE_LIMIT_SECRET)
+    .update('ismaglobal-auth-rate|' + scope + '|' + String(identifier || 'unknown'))
+    .digest('hex');
+}
+async function consumeAuthRateLimit(scope, identifier, maximum, windowSeconds) {
+  const keyHash = authRateLimitHash(scope, identifier);
+  const result = await pool.query(`
+    INSERT INTO auth_rate_limits(key_hash,attempt_count,window_started_at,updated_at)
+    VALUES($1,1,NOW(),NOW())
+    ON CONFLICT(key_hash) DO UPDATE SET
+      attempt_count = CASE
+        WHEN auth_rate_limits.window_started_at <= NOW() - ($2 * INTERVAL '1 second') THEN 1
+        ELSE auth_rate_limits.attempt_count + 1
+      END,
+      window_started_at = CASE
+        WHEN auth_rate_limits.window_started_at <= NOW() - ($2 * INTERVAL '1 second') THEN NOW()
+        ELSE auth_rate_limits.window_started_at
+      END,
+      updated_at = NOW()
+    RETURNING attempt_count,window_started_at
+  `, [keyHash, windowSeconds]);
+  const row = result.rows[0];
+  const elapsed = Math.max(0, (Date.now() - new Date(row.window_started_at).getTime()) / 1000);
+  return {allowed:Number(row.attempt_count)<=maximum,retryAfter:Math.max(1,Math.ceil(windowSeconds-elapsed))};
+}
+async function clearAuthRateLimit(scope, identifier) {
+  await pool.query('DELETE FROM auth_rate_limits WHERE key_hash=$1',[authRateLimitHash(scope,identifier)]);
+}
 function otpDigest(email, purpose, code) {
   const pepper = process.env.OTP_PEPPER;
   if (!pepper || pepper.length < 32) throw new Error("OTP_PEPPER_NOT_CONFIGURED");
@@ -269,6 +300,15 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 app.post("/api/register", async (req,res) => {
   const { company,name,email,phone,address,password }=req.body||{};
   const cleanEmail=normalizeEmail(email);
+  const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
+  const [ipLimit,emailLimit]=await Promise.all([
+    consumeAuthRateLimit('register-ip',registrationIp,10,3600),
+    validEmail(cleanEmail)?consumeAuthRateLimit('register-email',cleanEmail,3,3600):Promise.resolve({allowed:true,retryAfter:0})
+  ]);
+  if(!ipLimit.allowed||!emailLimit.allowed){
+    res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
+    return res.status(429).json({error:'Trop de demandes de création de compte. Réessayez plus tard.'});
+  }
   if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
   if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
   if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
@@ -350,9 +390,23 @@ app.post("/api/password/reset",async(req,res)=>{
 app.post("/api/login",async(req,res)=>{
   try{
     const email=normalizeEmail(req.body?.email),password=String(req.body?.password||"");
+    const loginIp=String(req.ip||req.socket?.remoteAddress||'unknown');
+    const [ipLimit,emailLimit]=await Promise.all([
+      consumeAuthRateLimit('login-ip',loginIp,30,900),
+      validEmail(email)?consumeAuthRateLimit('login-email',email,8,900):Promise.resolve({allowed:true,retryAfter:0})
+    ]);
+    if(!ipLimit.allowed||!emailLimit.allowed){
+      res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
+      return res.status(429).json({error:'Trop de tentatives de connexion. Réessayez après quelques minutes.'});
+    }
+    if(!validEmail(email)||password.length<1||password.length>128)
+      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
     const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
     const user=result.rows[0];
-    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!(await bcrypt.compare(password,user.password_hash)))return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+    const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
+    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!matches)
+      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+    await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
       if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
       req.session.user=safeUser(user);
