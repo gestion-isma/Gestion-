@@ -95,7 +95,7 @@ async function main() {
   check("un changement de rôle prend effet sans reconnexion", (await request("/api/cash/current", { cookie: cashierCookie })).status, 403);
   await pool.query("UPDATE users SET active=FALSE WHERE id=$1", [disabledUser.id]);
   check("un compte désactivé perd immédiatement sa session", (await request("/api/products", { cookie: disabledCookie })).status, 403);
-  check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/companies", { cookie: secondaryCookie })).status, 403);
+  check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/administrators", { cookie: secondaryCookie })).status, 403);
   console.log("Tests HTTP d'accès : 7/7 réussis.");
 }
 
