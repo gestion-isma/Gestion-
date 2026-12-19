@@ -104,3 +104,15 @@ body.public-menu-open{overflow:hidden}
  .settings-menu-btn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
  .top-right{gap:6px}
 }
+
+.profile-photo-row,.company-logo-editor{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:12px 0 20px;padding:15px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe}
+.profile-photo-preview{width:88px;height:88px;flex:0 0 88px;border-radius:50%;overflow:hidden;background:#eaf0f7;color:#61758c;display:grid;place-items:center;font-size:12px;font-weight:700;border:1px solid #dce5ef}
+.profile-photo-preview img{width:100%;height:100%;object-fit:cover}
+.profile-photo-controls,.company-logo-controls{display:grid;gap:9px;min-width:190px}
+.profile-photo-controls label,.company-logo-controls label{display:grid;gap:7px;font-size:12px;font-weight:700;color:#40536b}
+.profile-photo-controls input,.company-logo-controls input{font-size:12px;font-weight:400}
+.profile-photo-controls small,.company-logo-controls small{font-size:10px;color:#8491a2;line-height:1.5}
+.company-logo-preview{width:150px;height:100px;flex:0 0 150px;border:1px dashed #b8c7d8;border-radius:11px;background:#fff;display:grid;place-items:center;overflow:hidden;color:#8291a4;font-size:11px;text-align:center;padding:8px}
+.company-logo-preview img{max-width:100%;max-height:100%;object-fit:contain}
+.company-logo-preview img.hidden{display:none}
+.avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}

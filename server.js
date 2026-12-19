@@ -592,9 +592,26 @@ app.post('/api/subscription/redeem-code', requireAuth, requireCompanyAdmin, asyn
 app.get('/api/platform/companies', requirePlatformAdmin, async (req,res) => {
   const r = await pool.query(`SELECT c.id,c.name,c.owner_name,c.email,c.phone,c.status,c.plan,c.created_at,
     c.subscription_status,c.billing_cycle,c.trial_ends_at,c.current_period_end,c.subscription_price_gnf,
-    COUNT(u.id)::int AS users_count FROM companies c LEFT JOIN users u ON u.company_id=c.id AND u.is_platform_admin=FALSE
-    WHERE c.plan <> 'platform' GROUP BY c.id ORDER BY c.created_at DESC`);
+    (COALESCE(cs.logo_url,'') <> '') AS has_logo,
+    COUNT(u.id)::int AS users_count FROM companies c
+    LEFT JOIN company_settings cs ON cs.company_id=c.id
+    LEFT JOIN users u ON u.company_id=c.id AND u.is_platform_admin=FALSE
+    WHERE c.plan <> 'platform' GROUP BY c.id,cs.logo_url ORDER BY c.created_at DESC`);
   res.json(r.rows);
+});
+app.get('/api/platform/companies/:id/logo',requirePlatformAdmin,async(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<=0)return res.status(400).end();
+ const r=await pool.query(`SELECT cs.logo_url FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1 AND c.plan<>'platform'`,[id]);
+ const value=r.rows[0]?.logo_url||'';
+ if(!value)return res.status(404).end();
+ if(/^https:\/\//i.test(value))return res.redirect(302,value);
+ const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+ if(!match)return res.status(404).end();
+ const bytes=Buffer.from(match[2],'base64');
+ res.set('Cache-Control','private, max-age=300');
+ res.set('X-Content-Type-Options','nosniff');
+ res.type('image/'+match[1]).send(bytes);
 });
 app.patch('/api/platform/companies/:id/status', requirePlatformAdmin, async (req,res) => {
   const status = String(req.body.status || '');
@@ -765,8 +782,23 @@ app.post('/api/security/password',requireAuth,async(req,res)=>{const {currentPas
 app.get('/api/security/sessions',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT sid,expire,(sid=$1) AS current FROM user_sessions WHERE sess->'user'->>'id'=$2 AND expire>NOW() ORDER BY expire DESC`,[req.sessionID,String(req.session.user.id)]);res.json(r.rows.map(x=>({id:x.sid,expires_at:x.expire,current:x.current}))) });
 app.delete('/api/security/sessions/:sid',requireAuth,async(req,res)=>{if(req.params.sid===req.sessionID)return res.status(400).json({error:'La session actuelle ne peut pas être supprimée ici.'});const r=await pool.query(`DELETE FROM user_sessions WHERE sid=$1 AND sess->'user'->>'id'=$2 RETURNING sid`,[req.params.sid,String(req.session.user.id)]);if(!r.rowCount)return res.status(404).json({error:'Session introuvable.'});await audit(req,'security.session.revoke');res.json({ok:true})});
 
+
+function validateImageDataUrl(value,{allowHttps=false,maxBytes=1024*1024}={}){
+ const image=String(value??'').trim();
+ if(!image)return '';
+ if(image.length>Math.ceil(maxBytes*1.4)+128)throw new Error('Image trop volumineuse. Réduisez sa taille avant l’enregistrement.');
+ if(allowHttps){try{const u=new URL(image);if(u.protocol==='https:'&&u.hostname&&image.length<=2048)return image;}catch(_){}}
+ const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+ if(!match)throw new Error('Format d’image non autorisé. Utilisez PNG, JPG ou WebP.');
+ const bytes=Buffer.from(match[2],'base64');
+ if(!bytes.length||bytes.length>maxBytes||bytes.toString('base64').replace(/=+$/,'')!==match[2].replace(/=+$/,''))throw new Error('Image invalide ou trop volumineuse.');
+ const mime=match[1];
+ const valid=mime==='png'?bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):mime==='jpeg'?bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes.length>=12&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+ if(!valid)throw new Error('Le contenu du fichier ne correspond pas à son format image.');
+ return image;
+}
 app.get('/api/profile',requireAuth,async(req,res)=>{
-  const r=await pool.query('SELECT id,full_name,email,phone,role,created_at FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
+  const r=await pool.query('SELECT id,full_name,email,phone,avatar_url,role,created_at FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);
   if(!r.rowCount)return res.status(404).json({error:'Profil introuvable.'});
   res.json(r.rows[0]);
 });
@@ -774,13 +806,17 @@ app.patch('/api/profile',requireAuth,async(req,res)=>{
   const name=String(req.body?.fullName||'').trim();
   const email=String(req.body?.email||'').trim().toLowerCase();
   const phone=String(req.body?.phone||'').trim();
+  const avatarProvided=Object.prototype.hasOwnProperty.call(req.body||{},'avatarUrl');
+  let avatarUrl=null;
+  try{if(avatarProvided)avatarUrl=validateImageDataUrl(req.body.avatarUrl,{maxBytes:400*1024});}catch(e){return res.status(400).json({error:e.message});}
   if(name.length<2||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||phone.length>40)
     return res.status(400).json({error:'Vérifiez le nom, l’adresse e-mail et le téléphone.'});
   try{
-    const r=await pool.query('UPDATE users SET full_name=$1,email=$2,phone=$3 WHERE id=$4 AND company_id=$5 AND active=TRUE RETURNING id,full_name,email,phone,role,created_at',[name,email,phone,req.session.user.id,companyId(req)]);
+    const r=await pool.query('UPDATE users SET full_name=$1,email=$2,phone=$3,avatar_url=CASE WHEN $4::boolean THEN $5 ELSE avatar_url END WHERE id=$6 AND company_id=$7 AND active=TRUE RETURNING id,full_name,email,phone,avatar_url,role,created_at',[name,email,phone,avatarProvided,avatarUrl,req.session.user.id,companyId(req)]);
     if(!r.rowCount)return res.status(404).json({error:'Compte introuvable ou désactivé.'});
     req.session.user.name=r.rows[0].full_name;
     req.session.user.email=r.rows[0].email;
+    req.session.user.avatarUrl=r.rows[0].avatar_url||'';
     await audit(req,'profile.update');
     res.json(r.rows[0]);
   }catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cette adresse e-mail est déjà utilisée.':'Mise à jour du profil impossible.'})}
@@ -840,7 +876,7 @@ app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=comp
 
 app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const range=req.query.range==='year'?"date_trunc('year',NOW())":req.query.range==='month'?"date_trunc('month',NOW())":"date_trunc('day',NOW())";const cid=companyId(req);const [sales,expenses,purchases,receivables,stock,margin]=await Promise.all([pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected,COALESCE(SUM(total-paid),0) receivables FROM (SELECT total,paid,created_at FROM invoices WHERE company_id=$1 UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1) s WHERE created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total),0) total FROM purchases WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total-paid),0) total FROM invoices WHERE company_id=$1`,[cid]),pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(stock*purchase_price),0) valuation FROM products WHERE company_id=$1`,[cid]),pool.query(`SELECT COALESCE(SUM(margin),0) gross_margin FROM (SELECT ii.line_total-(ii.quantity*ii.purchase_price) margin,i.created_at FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 UNION ALL SELECT qi.line_total-(qi.quantity*qi.purchase_price),qs.created_at FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1) m WHERE created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
 app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
-app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,logoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
+app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});let safeLogoUrl;try{safeLogoUrl=validateImageDataUrl(logoUrl,{allowHttps:true,maxBytes:1024*1024});}catch(e){return res.status(400).json({error:e.message})}try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,safeLogoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
 app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'starter','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role) VALUES($1,$2,$3,$4,'Administrateur')`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
 
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
