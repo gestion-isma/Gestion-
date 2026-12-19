@@ -247,18 +247,37 @@ proofInput?.addEventListener('change',async()=>{
  if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);proofInput.value='';box?.classList.add('hidden');return;}
  box?.classList.remove('hidden');
  if(file.type.startsWith('image/')){if(preview){preview.src=URL.createObjectURL(file);preview.classList.remove('hidden');}}
- else{preview?.classList.add('hidden');if(status)status.textContent='PDF joint. La référence pourra être vérifiée manuellement.';return;}
+ else if(file.type==='application/pdf'){preview?.classList.add('hidden');}
+ else{toast('Format non pris en charge. Utilisez une image ou un PDF.',true);proofInput.value='';box?.classList.add('hidden');return;}
  if(!window.Tesseract){status.textContent='Lecture automatique indisponible. Saisissez la référence manuellement.';return;}
- status.textContent='Lecture automatique du reçu en cours…';
+ status.textContent=file.type==='application/pdf'?'Préparation du PDF pour la lecture automatique…':'Lecture automatique du reçu en cours…';
  try{
-  const result=await window.Tesseract.recognize(file,'eng');
-  const raw=String(result.data?.text||'').normalize('NFKC').replace(/\s+/g,' ').trim();
-  const labelled=raw.match(/(?:transaction\s*(?:id|no|number|ref(?:erence)?)|reference|référence|réf\.?|id\s*transaction|transaction)\s*[:#=-]?\s*([A-Z0-9][A-Z0-9-]{5,39})/i);
-  const candidates=raw.match(/\b[A-Z0-9][A-Z0-9-]{7,29}\b/gi)||[];
-  detectedPaymentReference=(labelled?.[1]||candidates.find(x=>/\d/.test(x)&&/[A-Z]/i.test(x))||'').replace(/[^A-Z0-9-]/gi,'').trim();
-  if(detectedPaymentReference){const field=document.querySelector('[name="transactionReference"]');if(field&&!field.value)field.value=detectedPaymentReference;status.textContent='Référence détectée : '+detectedPaymentReference+'. Elle a été reportée dans le champ si celui-ci était vide. Vérifiez-la avant l’envoi.';}
-  else status.textContent='Aucune référence reconnue. Saisissez-la manuellement si elle apparaît sur le reçu.';
- }catch(err){status.textContent='Lecture impossible. Saisissez la référence manuellement.';}
+  let raw='';
+  if(file.type==='application/pdf'){
+   if(!window.pdfjsLib)throw new Error('Le lecteur PDF est indisponible.');
+   window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+   const pdf=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+   const pages=Math.min(pdf.numPages,3);
+   for(let pageNo=1;pageNo<=pages;pageNo++){
+    status.textContent='Lecture du PDF : page '+pageNo+' sur '+pages+'…';
+    const page=await pdf.getPage(pageNo),viewport=page.getViewport({scale:2});
+    const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+    await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+    const result=await window.Tesseract.recognize(canvas,'eng');
+    raw+=' '+String(result.data?.text||'');
+    canvas.width=0;canvas.height=0;
+   }
+  }else{
+   const result=await window.Tesseract.recognize(file,'eng');
+   raw=String(result.data?.text||'');
+  }
+  raw=raw.normalize('NFKC').replace(/\\s+/g,' ').trim();
+  const labelled=raw.match(/(?:transaction\\s*(?:id|no|number|ref(?:erence)?)|reference|référence|réf\\.?|id\\s*transaction|transaction)\\s*[:#=-]?\\s*([A-Z0-9][A-Z0-9-]{5,39})/i);
+  const candidates=raw.match(/\\b[A-Z0-9][A-Z0-9-]{7,29}\\b/gi)||[];
+  detectedPaymentReference=(labelled?.[1]||candidates.find(x=>/\\d/.test(x)&&/[A-Z]/i.test(x))||'').replace(/[^A-Z0-9-]/gi,'').trim();
+  if(detectedPaymentReference){const field=document.querySelector('[name="transactionReference"]');if(field&&!field.value)field.value=detectedPaymentReference;status.textContent='Référence détectée : '+detectedPaymentReference+'. Vérifiez-la avec le justificatif avant l’envoi.';}
+  else status.textContent='Aucune référence reconnue. Vérifiez le reçu et saisissez-la manuellement si nécessaire.';
+ }catch(err){console.warn('OCR justificatif :',err);status.textContent='Lecture automatique impossible. Vous pouvez saisir la référence manuellement.';}
 });
 document.getElementById('subscriptionPaymentForm')?.addEventListener('submit',async e=>{e.preventDefault();const data=formData(e.target),file=proofInput?.files?.[0];if(!file){toast('Joignez la preuve du dépôt.',true);return;}if(file.size>6*1024*1024){toast('Le fichier ne doit pas dépasser 6 Mo.',true);return;}try{data.proofData=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Lecture du fichier impossible.'));reader.readAsDataURL(file)});data.detectedReference=detectedPaymentReference;const result=await api('/api/subscription/payment-requests',{method:'POST',body:JSON.stringify(data)});toast(result.message||'Demande envoyée.');e.target.reset();detectedPaymentReference='';document.getElementById('proofPreviewBox')?.classList.add('hidden');await loadSubscription()}catch(err){toast(err.message,true)}});
 
