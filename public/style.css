@@ -116,3 +116,16 @@ body.public-menu-open{overflow:hidden}
 .company-logo-preview img{max-width:100%;max-height:100%;object-fit:contain}
 .company-logo-preview img.hidden{display:none}
 .avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+
+
+/* Identité visuelle officielle ISMAGLOBAL */
+.public-logo{display:flex;align-items:center;line-height:0}
+.public-logo img{display:block;width:226px;height:auto;max-height:56px}
+.brand-mark{width:78px;height:78px;object-fit:contain;border-radius:18px;margin-bottom:35px;background:transparent}
+.small-mark{width:42px;height:42px;object-fit:contain;border-radius:11px;flex-shrink:0}
+.mobile-brand{display:none}
+@media(max-width:700px){
+ .public-logo img{width:190px;max-height:48px}
+ .mobile-brand{display:block;margin-bottom:35px}
+ .mobile-brand img{display:block;width:min(100%,280px);height:auto}
+}
