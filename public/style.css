@@ -729,3 +729,48 @@ body{background:var(--bg);color:var(--ink)}
 @media(prefers-reduced-motion:reduce){
   #appView *,#appView *:before,#appView *:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+
+/* Sélecteurs visuels des thèmes et couleurs dans les préférences personnelles. */
+#appView .appearance-choice-section{margin:20px 0 24px}
+#appView .appearance-choice-title{display:block;margin-bottom:11px;color:#344b65;font-size:13px;font-weight:800}
+#appView .appearance-theme-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#appView .appearance-theme-choice{
+  min-width:0;min-height:104px;padding:13px 10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  border:1px solid #dce5ef;border-radius:13px;background:#fff;color:#30445c;
+  transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease;
+}
+#appView .appearance-theme-choice b{font-size:12px}
+#appView .appearance-theme-choice small{font-size:10px;color:#8290a2;text-align:center}
+#appView .appearance-theme-symbol{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;font-size:19px}
+#appView .light-symbol{background:#fff4d9;color:#c17a0b}
+#appView .dark-symbol{background:#23344d;color:#fff}
+#appView .system-symbol{background:#eaf1ff;color:#3568e8}
+#appView .appearance-theme-choice.selected{
+  border:2px solid var(--blue);padding:12px 9px;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 12%,transparent);
+  background:color-mix(in srgb,var(--blue) 4%,#fff);
+}
+#appView .appearance-color-choices{display:flex;flex-wrap:wrap;gap:9px}
+#appView .appearance-color-choice{
+  min-width:66px;padding:9px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;
+  border:1px solid #e1e8f0;border-radius:11px;background:#fff;color:#52647a;
+}
+#appView .appearance-color-choice>span{width:25px;height:25px;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 2px #ffffff55}
+#appView .appearance-color-choice small{font-size:10px}
+#appView .appearance-color-choice.selected{border:2px solid var(--blue);padding:8px 7px;background:#f6f8ff;box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 10%,transparent)}
+#appView .appearance-theme-choice:focus-visible,#appView .appearance-color-choice:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 30%,transparent);outline-offset:2px}
+#appView.appearance-dark .appearance-choice-title{color:#e5edf7}
+#appView.appearance-dark .appearance-theme-choice,#appView.appearance-dark .appearance-color-choice{background:#1d2c40;color:#e5edf7;border-color:#40516a}
+#appView.appearance-dark .appearance-theme-choice small,#appView.appearance-dark .appearance-color-choice small{color:#b8c6d8}
+#appView.appearance-dark .appearance-theme-choice.selected,#appView.appearance-dark .appearance-color-choice.selected{background:#263b58;border-color:var(--blue)}
+@media(max-width:480px){
+  #appView .appearance-theme-choices{gap:7px}
+  #appView .appearance-theme-choice{min-height:96px;padding:10px 5px}
+  #appView .appearance-theme-choice.selected{padding:9px 4px}
+  #appView .appearance-theme-choice b{font-size:11px}
+  #appView .appearance-theme-choice small{font-size:9px}
+  #appView .appearance-color-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #appView .appearance-color-choice{min-width:0}
+}
