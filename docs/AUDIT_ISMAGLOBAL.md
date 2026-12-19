@@ -375,3 +375,19 @@ Les fondations commencent à être renforcées dans ce sens. La suite doit suivr
 - Avant migration, une vérification en lecture seule des 11 familles de relations existantes n'a révélé aucune incohérence inter-entreprises. Après migration, les 29 lignes de détail existantes ont conservé leur rattachement et aucune valeur `company_id` n'est manquante dans les tables contrôlées.
 - Les 14 contraintes composites attendues et l'enregistrement de la migration 021 ont été vérifiés dans PostgreSQL. Le déploiement Render du commit `7a06e2d` est confirmé Live ; GitHub Actions a validé les contrôles du dépôt.
 - **Limite des tests :** les contrôles CI actuels vérifient la syntaxe et des invariants statiques. Un scénario d'intégration automatisé avec deux entreprises distinctes doit encore tenter explicitement les accès croisés et confirmer leur rejet.
+
+
+## 4.19 — Tests HTTP des autorisations et sessions (19 décembre 2026)
+
+Une suite d'intégration HTTP est ajoutée dans `scripts/test-http-access.js` et exécutée dans le pipeline CI après les migrations et les tests PostgreSQL d'isolation.
+
+Elle démarre l'application Express sur un port local éphémère, crée des entreprises et des comptes temporaires dans la base CI, ouvre de vraies sessions via `POST /api/login`, puis vérifie :
+- le refus d'accès d'un vendeur à la liste de l'équipe ;
+- le refus d'accès d'un caissier aux paramètres réservés à la direction ;
+- l'absence de lecture d'une facture appartenant à une autre entreprise ;
+- l'accès autorisé du caissier à la caisse ;
+- la prise en compte immédiate d'un changement de rôle sans reconnexion ;
+- la révocation immédiate d'une session après désactivation du compte ;
+- le refus d'une route réservée au propriétaire de la plateforme à un administrateur central secondaire.
+
+Les données de test sont créées dans la base PostgreSQL éphémère de GitHub Actions et supprimées à la fin du test. Ces vérifications ne modifient pas la base de production. Le succès n'est établi qu'après exécution effective de l'étape CI correspondante.
