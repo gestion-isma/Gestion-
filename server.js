@@ -196,7 +196,7 @@ const requireAuth = async (req, res, next) => {
 // Toutes les API métier passent par la même vérification d'identité, de statut et d'abonnement.
 // Les routes d'authentification restent accessibles ; le portail central garde son propre contrôle.
 const API_ACCESS_EXEMPT_PATHS = new Set([
-  '/api/register', '/api/password/forgot', '/api/password/reset',
+  '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me'
 ]);
 app.use('/api', (req, res, next) => {
