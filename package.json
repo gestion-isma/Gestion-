@@ -9,7 +9,7 @@
     "dev": "node --watch server.js",
     "migrate": "node scripts/migrate.js",
     "db:backup": "bash scripts/backup-db.sh",
-    "check": "node --check server.js && node --check public/app.js && node scripts/check-product-consistency.js && node scripts/check-auth-verification.js && bash -n scripts/backup-db.sh",
+    "check": "node --check server.js && node --check public/app.js && node scripts/check-product-consistency.js && node scripts/check-auth-verification.js && node scripts/check-tenant-security.js && bash -n scripts/backup-db.sh",
     "prestart": "npm run check",
     "test:tenant-isolation": "node scripts/test-tenant-isolation.js"
   },
