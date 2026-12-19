@@ -133,30 +133,58 @@ const safeUser = (u) => ({
   platformAdminType: u.platform_admin_type || 'owner'
 });
 const requireAuth = async (req, res, next) => {
-  if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
+  if (req._ismagCompanyAccessVerified) return next();
+  if (!req.session.user?.id || !req.session.user?.companyId) return res.status(401).json({ error: "Veuillez vous connecter." });
   try {
-    const r = await pool.query('SELECT status, plan, subscription_status, trial_ends_at, current_period_end FROM companies WHERE id = $1', [req.session.user.companyId]);
-    if (!r.rowCount || r.rows[0].status !== 'active') {
+    // Revalide aussi le compte utilisateur à chaque requête : une session ancienne ne doit pas
+    // conserver des droits après suspension, changement de rôle ou retrait d'accès.
+    const r = await pool.query(`
+      SELECT c.status, c.plan, c.subscription_status, c.trial_ends_at, c.current_period_end,
+             u.active AS user_active, u.role AS user_role, u.is_platform_admin AS user_is_platform_admin,
+             u.platform_admin_type, u.company_id AS user_company_id
+      FROM users u
+      JOIN companies c ON c.id = u.company_id
+      WHERE u.id = $1 AND u.company_id = $2
+    `, [req.session.user.id, req.session.user.companyId]);
+    if (!r.rowCount || !r.rows[0].user_active || r.rows[0].status !== 'active') {
       req.session.destroy(() => {});
-      return res.status(403).json({ error: "Cet espace entreprise est suspendu ou désactivé. Contactez l'administration ISMAGLOBAL." });
+      return res.status(403).json({ error: "Votre compte ou votre espace entreprise est suspendu ou désactivé. Contactez l'administration ISMAGLOBAL." });
     }
+    const current = r.rows[0];
+    // Synchronise les autorisations courantes avec la session pour éviter les rôles obsolètes.
+    req.session.user.role = current.user_role;
+    req.session.user.isPlatformAdmin = Boolean(current.user_is_platform_admin);
+    req.session.user.platformAdminType = current.platform_admin_type || 'owner';
+    const requestPath = String(req.originalUrl || req.path).split('?')[0];
     const allowedBillingPaths = new Set(['/api/subscription','/api/subscription/payments','/api/subscription/payment-requests','/api/subscription/redeem-code']);
-    const billingPath = allowedBillingPaths.has(req.path);
-    const c = r.rows[0];
-    const inTrial = c.subscription_status === 'trialing' && c.trial_ends_at && new Date(c.trial_ends_at) > new Date();
-    const paidActive = c.subscription_status === 'active' && c.current_period_end && new Date(c.current_period_end) > new Date();
+    const billingPath = allowedBillingPaths.has(requestPath);
+    const inTrial = current.subscription_status === 'trialing' && current.trial_ends_at && new Date(current.trial_ends_at) > new Date();
+    const paidActive = current.subscription_status === 'active' && current.current_period_end && new Date(current.current_period_end) > new Date();
     if (!req.session.user.isPlatformAdmin && !billingPath && !inTrial && !paidActive) {
-      if (['trialing','active'].includes(c.subscription_status)) {
+      if (['trialing','active'].includes(current.subscription_status)) {
         await pool.query("UPDATE companies SET subscription_status='suspended' WHERE id=$1 AND subscription_status IN ('trialing','active')",[req.session.user.companyId]);
       }
       return res.status(402).json({ error: "Votre période d'essai ou votre abonnement est terminé. Choisissez une formule et effectuez le paiement pour réactiver votre espace.", subscriptionRequired: true });
     }
+    req._ismagCompanyAccessVerified = true;
     next();
   } catch (error) {
     console.error('Vérification de l’espace :', error);
     res.status(503).json({ error: "Impossible de vérifier votre espace pour le moment." });
   }
 };
+
+// Toutes les API métier passent par la même vérification d'identité, de statut et d'abonnement.
+// Les routes d'authentification restent accessibles ; le portail central garde son propre contrôle.
+const API_ACCESS_EXEMPT_PATHS = new Set([
+  '/api/register', '/api/password/forgot', '/api/password/reset',
+  '/api/login', '/api/logout', '/api/me'
+]);
+app.use('/api', (req, res, next) => {
+  const requestPath = String(req.originalUrl || req.path).split('?')[0];
+  if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || requestPath.startsWith('/api/platform/')) return next();
+  return requireAuth(req, res, next);
+});
 const companyId = (req) => req.session.user.companyId;
 const cleanNumber = (value) => {
   const n = Number(value);
