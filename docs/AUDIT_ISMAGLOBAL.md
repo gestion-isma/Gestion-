@@ -413,3 +413,11 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - Le plan Free ne fournit pas de sauvegardes gérées par Render. Le dump manuel présent dans le dépôt est un début utile, mais il ne chiffre pas le fichier et ne le copie pas automatiquement hors de l'instance.
 - La configuration TLS de l'application chiffre la connexion ; le paramètre actuel `rejectUnauthorized: false` ne vérifie toutefois pas l'identité du certificat serveur. À réévaluer séparément après validation de la chaîne de certificats Render, sans casser la connexion de production.
 - Ces réglages réseau n'ont pas été modifiés par l'audit : aucun outil Render disponible dans cette session ne permettait de modifier directement la liste IP PostgreSQL. Aucun changement de production non vérifié n'a été appliqué.
+
+
+## 4.23 — Volume et présence de données en production (19 décembre 2026)
+
+- La taille de la base mesurée est d'environ **11 MB**.
+- Les requêtes de comptage en lecture seule ont trouvé : 5 utilisateurs, 5 entreprises, 4 produits, 9 factures, 3 paiements de plateforme, 0 client et 0 achat.
+- La base n'est donc pas vide, même si aucun utilisateur réel n'a encore été invité ou n'utilise le service selon l'état du projet. Ces enregistrements peuvent être des comptes ou données de test ; leur origine n'a pas été déterminée.
+- **Conséquence :** ne pas réinitialiser, vider ou recréer la base pour préparer les sauvegardes. Conserver les données et effectuer tout test de restauration dans une base séparée.
