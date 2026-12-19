@@ -153,7 +153,15 @@ main()
   .catch(error => { console.error(error); process.exitCode = 1; })
   .finally(async () => {
     if (httpServer) await new Promise(resolve => httpServer.close(resolve));
-    try { if (fixture.companyIds.length) await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]); }
-    catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }
+    try {
+      if (fixture.companyIds.length) {
+        // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
+        // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]);
+      }
+    } catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }
     await pool.end();
   });
