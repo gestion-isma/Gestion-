@@ -610,7 +610,7 @@ private fun IsmaGlobalApp() {
     MaterialTheme(colorScheme = scheme) {
         val density = LocalDensity.current
         val textScale = appearance.optString("fontScale", "1").toFloatOrNull() ?: 1f
-        CompositionLocalProvider(LocalDensity provides density.copy(fontScale = density.fontScale * textScale)) {
+        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
