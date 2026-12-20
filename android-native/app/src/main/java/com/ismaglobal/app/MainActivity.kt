@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Logout
@@ -158,6 +159,49 @@ object IsmaApi {
         return request("/api/quick-sales", "POST", payload)
     }
 
+    suspend fun contacts(kind: String): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        require(kind == "customers" || kind == "suppliers")
+        val req = Request.Builder().url(API_BASE + "/api/$kind").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger les contacts." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun supplierBalances(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/suppliers/balances").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger les soldes fournisseurs." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun createContact(kind: String, name: String, phone: String, email: String, address: String): JSONObject =
+        request("/api/$kind", "POST", JSONObject().put("name", name.trim()).put("phone", phone.trim()).put("email", email.trim()).put("address", address.trim()))
+
+    suspend fun supplierPayment(supplierId: Int, amount: Double, note: String): JSONObject =
+        request("/api/supplier-payments", "POST", JSONObject().put("supplierId", supplierId).put("amount", amount).put("note", note.trim()))
+
+    suspend fun customerHistory(id: Int): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/customers/$id/history").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Impossible de charger l'historique du client.")
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
     suspend fun invoices(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/invoices").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -262,6 +306,7 @@ private fun IsmaGlobalApp() {
     var showingCash by remember { mutableStateOf(false) }
     var showingHistory by remember { mutableStateOf(false) }
     var showingInvoices by remember { mutableStateOf(false) }
+    var showingContacts by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -310,6 +355,8 @@ private fun IsmaGlobalApp() {
                 SalesHistoryScreen(onBack = { showingHistory = false })
             } else if (showingInvoices) {
                 InvoicesScreen(onBack = { showingInvoices = false })
+            } else if (showingContacts) {
+                ContactsScreen(onBack = { showingContacts = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -317,6 +364,7 @@ private fun IsmaGlobalApp() {
                     onCash = { showingCash = true },
                     onHistory = { showingHistory = true },
                     onInvoices = { showingInvoices = true },
+                    onContacts = { showingContacts = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -381,6 +429,7 @@ private fun DashboardScreen(
     onCash: () -> Unit,
     onHistory: () -> Unit,
     onInvoices: () -> Unit,
+    onContacts: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -429,6 +478,12 @@ private fun DashboardScreen(
             Icon(Icons.Default.ReceiptLong, null)
             Spacer(Modifier.width(8.dp))
             Text("Factures et règlements")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onContacts, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.People, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Clients et fournisseurs")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -883,6 +938,155 @@ private fun InvoicesScreen(onBack: () -> Unit) {
                     enabled = !saving && !loading && paymentAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= remaining } == true,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (saving) "Enregistrement..." else "Enregistrer le règlement") }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ContactsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf("customers") }
+    var customers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var balances by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var selectedCustomer by remember { mutableStateOf<JSONObject?>(null) }
+    var customerHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var paymentId by remember { mutableStateOf<Int?>(null) }
+    var paymentAmount by remember { mutableStateOf("") }
+    var paymentNote by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                customers = IsmaApi.contacts("customers")
+                suppliers = IsmaApi.contacts("suppliers")
+                balances = IsmaApi.supplierBalances()
+            } catch (e: Exception) { error = e.message ?: "Impossible de charger les contacts." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { if (selectedCustomer != null) selectedCustomer = null else onBack() }) {
+                Text(if (selectedCustomer != null) "← Clients" else "← Retour")
+            }
+            Text("Répertoire", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        val customer = selectedCustomer
+        if (customer != null) {
+            Text(customer.optString("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Téléphone : ${customer.optString("phone")}")
+            Text("E-mail : ${customer.optString("email")}")
+            Text("Adresse : ${customer.optString("address")}")
+            Spacer(Modifier.height(12.dp))
+            Text("Historique des factures", fontWeight = FontWeight.SemiBold)
+            customerHistory.forEach { inv ->
+                Text("${inv.optString("invoice_no")} · ${money(inv.optDouble("total"))} GNF · payé ${money(inv.optDouble("paid"))} GNF", style = MaterialTheme.typography.bodySmall)
+            }
+            if (customerHistory.isEmpty() && !loading) Text("Aucune facture trouvée.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null }, label = { Text("Clients (${customers.size})") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = kind == "suppliers", onClick = { kind = "suppliers"; message = null }, label = { Text("Fournisseurs (${suppliers.size})") })
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+            }
+            Text(if (kind == "customers") "Ajouter un client" else "Ajouter un fournisseur", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(name, { name = it }, label = { Text("Nom *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
+            Button(
+                onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            if (name.isBlank()) throw IOException("Le nom est obligatoire.")
+                            IsmaApi.createContact(kind, name, phone, email, address)
+                            name = ""; phone = ""; email = ""; address = ""
+                            message = if (kind == "customers") "Client ajouté." else "Fournisseur ajouté."
+                            refresh()
+                        } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
+                        finally { saving = false }
+                    }
+                },
+                enabled = !saving && !loading && name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Enregistrement..." else "Ajouter") }
+
+            Spacer(Modifier.height(16.dp))
+            Text(if (kind == "customers") "Liste des clients" else "Liste des fournisseurs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val list = if (kind == "customers") customers else suppliers
+            list.forEach { item ->
+                val id = item.optInt("id")
+                val balance = balances.firstOrNull { it.optInt("id") == id }
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(item.optString("name"), fontWeight = FontWeight.SemiBold)
+                        Text(item.optString("phone"), style = MaterialTheme.typography.bodySmall)
+                        if (kind == "suppliers") {
+                            Text("Solde fournisseur : ${money(balance?.optDouble("balance") ?: 0.0)} GNF", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { paymentId = id }) { Text("Enregistrer un règlement") }
+                        } else {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    loading = true; error = null
+                                    try { selectedCustomer = item; customerHistory = IsmaApi.customerHistory(id) }
+                                    catch (e: Exception) { error = e.message ?: "Historique indisponible." }
+                                    finally { loading = false }
+                                }
+                            }) { Text("Voir l'historique") }
+                        }
+                    }
+                }
+            }
+            if (list.isEmpty() && !loading) Text("Aucun contact enregistré.")
+            if (paymentId != null) {
+                val supplier = suppliers.firstOrNull { it.optInt("id") == paymentId }
+                Spacer(Modifier.height(12.dp))
+                Text("Règlement : ${supplier?.optString("name")}", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(paymentAmount, { paymentAmount = it }, label = { Text("Montant (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(paymentNote, { paymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(onClick = { paymentId = null; paymentAmount = ""; paymentNote = "" }) { Text("Annuler") }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                saving = true; error = null; message = null
+                                try {
+                                    val amount = paymentAmount.toDoubleOrNull()
+                                    if (amount == null || !amount.isFinite() || amount <= 0) throw IOException("Saisissez un montant positif.")
+                                    IsmaApi.supplierPayment(paymentId!!, amount, paymentNote)
+                                    paymentId = null; paymentAmount = ""; paymentNote = ""
+                                    message = "Règlement fournisseur enregistré."
+                                    refresh()
+                                } catch (e: Exception) { error = e.message ?: "Règlement impossible." }
+                                finally { saving = false }
+                            }
+                        },
+                        enabled = !saving && paymentAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
+                    ) { Text("Valider") }
+                }
             }
         }
     }
