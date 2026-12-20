@@ -664,7 +664,8 @@ object IsmaApi {
 private class InvoicePrintAdapter(
     private val context: Context,
     private val invoice: JSONObject,
-    private val companyName: String
+    private val companyName: String,
+    private val companyLogo: Bitmap? = null
 ) : PrintDocumentAdapter() {
     private var document: PrintedPdfDocument? = null
     private var pageCount = 1
@@ -720,7 +721,8 @@ private class InvoicePrintAdapter(
                     val width = canvas.width.toFloat()
                     val margin = 38f
                     var y = 48f
-                    canvas.drawText("ISMAGLOBAL", margin, y, title)
+                    if (companyLogo != null) canvas.drawBitmap(companyLogo, null, android.graphics.RectF(margin, y - 30f, margin + 52f, y + 22f), Paint(Paint.ANTI_ALIAS_FLAG))
+                    canvas.drawText("ISMAGLOBAL", if (companyLogo != null) margin + 64f else margin, y, title)
                     y += 28f
                     canvas.drawText(companyName.take(60), margin, y, bold)
                     y += 28f
@@ -781,7 +783,7 @@ private class InvoicePrintAdapter(
     }
 }
 
-private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: String) {
+private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: String, companyLogo: Bitmap? = null) {
     val items = invoice.optJSONArray("items") ?: org.json.JSONArray()
     val document = android.graphics.pdf.PdfDocument()
     val regular = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
@@ -796,7 +798,8 @@ private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: 
             val canvas = page.canvas
             val margin = 38f
             var y = 48f
-            canvas.drawText("ISMAGLOBAL", margin, y, heading); y += 28f
+            if (companyLogo != null) canvas.drawBitmap(companyLogo, null, android.graphics.RectF(margin, y - 30f, margin + 52f, y + 22f), Paint(Paint.ANTI_ALIAS_FLAG))
+            canvas.drawText("ISMAGLOBAL", if (companyLogo != null) margin + 64f else margin, y, heading); y += 28f
             canvas.drawText(companyName.take(60), margin, y, bold); y += 28f
             canvas.drawText("FACTURE : " + invoice.optString("invoice_no"), margin, y, bold); y += 18f
             canvas.drawText("Client : " + invoice.optString("customer_name").ifBlank { "Client comptoir" }, margin, y, regular); y += 16f
@@ -1119,7 +1122,18 @@ private fun PlatformAdministratorsScreen(onBack: () -> Unit) {
             finally { loading = false }
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        try {
+            val settings = IsmaApi.companySettings().optJSONObject("company") ?: JSONObject()
+            val logoData = settings.optString("logo_url")
+            if (logoData.startsWith("data:image/")) {
+                val encoded = logoData.substringAfter(",", "")
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                companyLogo = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        } catch (_: Exception) { }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Administrateurs plateforme", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -2718,6 +2732,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var invoices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var companyLogo by remember { mutableStateOf<Bitmap?>(null) }
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var draftLines by remember { mutableStateOf<List<InvoiceDraftLine>>(emptyList()) }
     var customerName by remember { mutableStateOf("") }
@@ -2868,10 +2883,10 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
             val paid = invoice.optDouble("paid")
             val remaining = (total-paid).coerceAtLeast(0.0)
             Text(invoice.optString("invoice_no"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            OutlinedButton(onClick = { shareInvoicePdf(context, invoice, companyName) }, modifier = Modifier.fillMaxWidth()) { Text("Partager la facture en PDF") }
+            OutlinedButton(onClick = { shareInvoicePdf(context, invoice, companyName, companyLogo) }, modifier = Modifier.fillMaxWidth()) { Text("Partager la facture en PDF") }
             OutlinedButton(onClick = {
                 val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-                val adapter = InvoicePrintAdapter(context, invoice, companyName)
+                val adapter = InvoicePrintAdapter(context, invoice, companyName, companyLogo)
                 val attributes = PrintAttributes.Builder()
                     .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                     .setResolution(PrintAttributes.Resolution("ismaglobal", "ISMAGLOBAL", 300, 300))
