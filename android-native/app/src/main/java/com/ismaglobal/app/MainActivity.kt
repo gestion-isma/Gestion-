@@ -536,6 +536,9 @@ object IsmaApi {
     }
 
     suspend fun platformSummary(): JSONObject = request("/api/platform/summary")
+    suspend fun createPlatformCompany(company: String, name: String, email: String, password: String, phone: String, address: String): JSONObject =
+        request("/api/platform/companies", "POST", JSONObject().put("company", company.trim()).put("name", name.trim())
+            .put("email", email.trim()).put("password", password).put("phone", phone.trim()).put("address", address.trim()))
 
     suspend fun platformAdministrators(): List<JSONObject> = jsonArray("/api/platform/administrators")
     suspend fun createPlatformAdministrator(name: String, email: String, password: String): JSONObject =
@@ -1245,6 +1248,12 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var action by remember { mutableStateOf("") }
     var subscriptionMenuFor by remember { mutableStateOf<Int?>(null) }
     var proofDialog by remember { mutableStateOf<String?>(null) }
+    var newCompany by remember { mutableStateOf("") }
+    var ownerName by remember { mutableStateOf("") }
+    var ownerEmail by remember { mutableStateOf("") }
+    var initialPassword by remember { mutableStateOf("") }
+    var companyPhone by remember { mutableStateOf("") }
+    var companyAddress by remember { mutableStateOf("") }
 
     fun refresh() {
         scope.launch {
@@ -1322,6 +1331,29 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
             MetricCard("Abonnements actifs", data.optString("subscribers", "0"), "Essais en cours : ${data.optString("trials", "0")}", Icons.Default.ReceiptLong)
             MetricCard("Revenus récurrents", "${data.optString("recurring_amount", "0")} GNF", "Paiements collectés ce mois : ${data.optString("collected_month", "0")} GNF", Icons.Default.Payments)
         }
+        Text("Créer un espace entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Création réservée à l'administration centrale. Le compte reçoit un essai initial de 21 jours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(newCompany, { newCompany = it }, label = { Text("Nom de l'entreprise *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(ownerName, { ownerName = it }, label = { Text("Nom du responsable *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(ownerEmail, { ownerEmail = it }, label = { Text("E-mail de connexion *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(initialPassword, { initialPassword = it }, label = { Text("Mot de passe initial (8 caractères minimum) *") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(companyPhone, { companyPhone = it }, label = { Text("Téléphone") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(companyAddress, { companyAddress = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    IsmaApi.createPlatformCompany(newCompany, ownerName, ownerEmail, initialPassword, companyPhone, companyAddress)
+                    newCompany = ""; ownerName = ""; ownerEmail = ""; initialPassword = ""; companyPhone = ""; companyAddress = ""
+                    message = "Espace entreprise créé avec succès."
+                    refresh()
+                } catch (e: Exception) { error = e.message ?: "Création de l'entreprise impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && newCompany.isNotBlank() && ownerName.isNotBlank() && ownerEmail.contains("@") && initialPassword.length >= 8, modifier = Modifier.fillMaxWidth()) {
+            Text(if (saving) "Création en cours..." else "Créer l'espace entreprise")
+        }
+        Spacer(Modifier.height(14.dp))
         Text("Demandes de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val pending = payments.filter { it.optString("status") == "pending" }
         if (pending.isEmpty()) Text("Aucune demande en attente.")
