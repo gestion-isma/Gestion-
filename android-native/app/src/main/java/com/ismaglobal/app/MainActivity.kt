@@ -98,7 +98,7 @@ object SessionCookies : CookieJar {
 
     private fun persistLocked() {
         try {
-            val plain = cookies.joinToString("\\n") { it.toString() }.toByteArray(Charsets.UTF_8)
+            val plain = cookies.joinToString("\n") { it.toString() }.toByteArray(Charsets.UTF_8)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
             val encrypted = cipher.doFinal(plain)
