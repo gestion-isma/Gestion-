@@ -2196,6 +2196,7 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<JSONObject?>(null) }
     var currentPassword by remember { mutableStateOf("") }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
@@ -2279,6 +2280,7 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
             TextButton(onClick = onBack) { Text("Retour") }
         }
         Text("Les éléments archivés restent récupérables selon les règles du serveur.")
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp)) }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Rechercher dans la corbeille") }, singleLine = true)
