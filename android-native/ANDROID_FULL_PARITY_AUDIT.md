@@ -56,8 +56,8 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Export/restauration JSON et historique de sauvegarde | Présent | Tester archive invalide, grande archive et restauration non destructive |
 | Journal d'audit | Lecture présente | Vérifier filtres, pagination et exhaustivité |
 | Suppression définitive de l'entreprise | Ajoutée dans cette révision, propriétaire uniquement, avec export confirmé, nom exact, mot de passe et confirmation supplémentaire | Tester avec entreprise de test uniquement |
-| Recherche par rubrique du site | Recherche ajoutée automatiquement dans les pages web ; Android ne présente pas encore de champ de recherche équivalent dans chaque module | Ajouter la recherche/filtre dans les listes natives, dont corbeille, clients, fournisseurs, achats, dépenses, ventes et factures |
-| Restauration de la dernière page/position | Le site mémorise le dernier module et les positions de défilement ; Android revient au tableau de bord et ne restaure pas ces positions | Mémoriser/restaurer le dernier module et les états de défilement de façon isolée par entreprise/utilisateur |
+| Recherche par rubrique du site | Recherche native présente dans ventes, factures, clients, fournisseurs, achats, dépenses et corbeille ; d'autres écrans restent à vérifier | Étendre aux autres listes, vérifier les champs recherchés et ajouter les filtres métier manquants |
+| Restauration de la dernière page/position | Le dernier module est maintenant mémorisé par utilisateur et entreprise ; les positions de défilement ne sont pas restaurées | Ajouter la persistance/restauration des positions de défilement par écran |
 
 ## Écarts techniques à traiter
 
@@ -92,10 +92,10 @@ Le backend actuel ne fournit pas un vrai mode hors ligne ni une gestion de stock
 - Dernière compilation GitHub Actions réussie : run 104, commit `55e88bec5b69c5cb3bd28e51c16072dbc3299aca`. APK debug généré, taille 16 955 374 octets. Cela confirme la compilation, pas la validation fonctionnelle sur appareil.
 
 ### Écarts Android confirmés à traiter
-1. **Recherche dans les modules :** le site ajoute un champ de recherche à chaque rubrique et filtre les lignes/cartes affichées. L'application native ne dispose pas encore de mécanisme de recherche équivalent dans les écrans de listes. La corbeille native n'a pas non plus les filtres texte et type du site.
-2. **Reprise de navigation :** le site mémorise le dernier module ouvert et les positions de défilement par entreprise/utilisateur. Android ne restaure pas encore cet état après relancement.
+1. **Recherche dans les modules :** recherche native ajoutée aux ventes, factures, clients, fournisseurs, achats, dépenses et corbeille (texte + filtre par type). Les autres listes et les filtres métier doivent encore être comparés au site.
+2. **Reprise de navigation :** Android mémorise et restaure désormais le dernier module par utilisateur/entreprise ; la position de défilement reste à implémenter.
 3. **Langues :** Android enregistre le choix fr/en/es/pt/ar, mais les écrans restent majoritairement écrits en français ; il n'y a pas de dictionnaire natif complet, ni gestion RTL arabe. Le sélecteur ne doit pas être présenté comme une traduction achevée.
-4. **Guide :** le guide Android actuel est un bref résumé de deux paragraphes, tandis que le guide web comporte des instructions plus détaillées. Reprendre les rubriques, procédures et avertissements du guide web.
+4. **Guide :** guide Android enrichi avec démarrage, opérations quotidiennes, sécurité et sauvegardes ; vérifier encore l'exhaustivité par rapport à chaque rubrique du guide web.
 5. **PDF de facture :** partage et logo sont ajoutés, mais le générateur natif reste plus sommaire que le document web. Il faut vérifier et reproduire le nom légal, coordonnées, devise, pied de page, option d'affichage de la marque ISMAGLOBAL, remises et rendu multi-pages ; le rendu ne doit pas couper ni superposer les totaux.
 6. **Rapports :** les sept cartes natives reprennent les principaux indicateurs, mais il reste à comparer chaque formule et chaque période au site. La frontière de la journée doit utiliser le fuseau de l'entreprise ; la cohérence des chiffres doit être prouvée avec un jeu de données de test.
 7. **Listes et volumes :** les API serveur ont des limites fixes (factures 100, ventes 200, ventes rapides 150, dépenses 500, audit 200, mouvements 300, achats 300, paiements fournisseurs 300, caisse 100, notifications 100, activité sécurité 150, sauvegardes 100, paiements entreprise 50, paiements plateforme 200). Pas de pagination serveur complète identifiée. Les produits ne doivent pas recevoir de limite artificielle.
