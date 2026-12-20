@@ -3541,19 +3541,38 @@ private fun SettingsHubScreen(
             Text("Paramètres", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
-        Text("Votre espace personnel, votre abonnement et la configuration de votre entreprise.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(14.dp))
-        SettingsHubEntry("Mon profil, sécurité et apparence", "Informations personnelles, mot de passe, sessions, thème et couleurs.", onProfile)
-        SettingsHubEntry("Mon abonnement", "Formule, durée d'essai, échéances, paiements et code d'activation.", onSubscription)
+        Text(
+            "Retrouvez les mêmes rubriques de configuration que sur le site ISMAGLOBAL. Chaque rubrique ouvre l'écran Android qui gère réellement ces réglages.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(18.dp))
+        Text("COMPTE PERSONNEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        SettingsHubEntry("Mon profil", "Informations personnelles, photo et coordonnées du compte.", onProfile)
+        SettingsHubEntry("Apparence et personnalisation", "Thème clair, sombre ou automatique, couleurs, taille et police du texte, densité et menu.", onProfile)
+        SettingsHubEntry("Sécurité et confidentialité", "Mot de passe, sessions actives, révocation des autres appareils et suppression du compte personnel.", onProfile)
+        Spacer(Modifier.height(12.dp))
         if (canManageCompany) {
-            SettingsHubEntry("Paramètres de l'entreprise", "Identité, logo, devise, facturation, taxes, établissements, moyens de paiement et notifications.", onCompanySettings)
-            SettingsHubEntry("Permissions des rôles", "Configurer les autorisations des membres de l'équipe.", onPermissions)
-            SettingsHubEntry("Données et sauvegardes", "Résumé, export, restauration, sauvegardes et journal d'activité.", onData)
+            Text("CONFIGURATION DE L'ENTREPRISE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            SettingsHubEntry("Entreprise et documents", "Identité, coordonnées, logo, devise, préfixe et pied de page des factures.", onCompanySettings)
+            SettingsHubEntry("Langue et région", "Langue de l'interface et fuseau horaire de l'entreprise.", onCompanySettings)
+            SettingsHubEntry("Utilisateurs et permissions", "Comptes de l'équipe, rôles et autorisations d'accès.", onPermissions)
+            SettingsHubEntry("Magasin et établissement", "Boutiques, agences, entrepôts et succursales.", onCompanySettings)
+            SettingsHubEntry("Fonctionnement des modules", "Règles de facturation, achats, taxes et seuils de stock.", onCompanySettings)
+            SettingsHubEntry("Paiement", "Moyen de paiement par défaut, moyens acceptés et instructions.", onCompanySettings)
+            SettingsHubEntry("Notifications", "Alertes de stock, ventes, paiements, sécurité et centre de notifications.", onCompanySettings)
+            SettingsHubEntry("Suppression définitive", "Suppression du compte personnel ou de l'entreprise selon les droits et confirmations exigées.", onCompanySettings)
+            SettingsHubEntry("Sauvegarde et données", "Volumes, exportation, restauration, historique des sauvegardes et journal d'activité.", onData)
         }
-        if (isPlatformAdmin) SettingsHubEntry("Administration centrale", "Entreprises, abonnements, paiements et validation des justificatifs.", onPlatform)
+        Spacer(Modifier.height(12.dp))
+        Text("ABONNEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        SettingsHubEntry("Abonnement et facturation", "Formule active, période d'essai, échéances, demandes de paiement et code d'activation.", onSubscription)
+        if (isPlatformAdmin) {
+            Spacer(Modifier.height(12.dp))
+            Text("ADMINISTRATION ISMAGLOBAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            SettingsHubEntry("Administration centrale", "Entreprises, abonnements, paiements et validation des justificatifs.", onPlatform)
+        }
     }
 }
-
 @Composable
 private fun SettingsHubEntry(title: String, description: String, onClick: () -> Unit) {
     ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
