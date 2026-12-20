@@ -636,7 +636,7 @@ private fun IsmaGlobalApp() {
                                 "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
                                 "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
                                 "invoices" -> InvoicesScreen(onBack = { page = "dashboard" })
-                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" })
+                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers")
                                 "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
@@ -1558,9 +1558,9 @@ private fun InvoicesScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun ContactsScreen(onBack: () -> Unit) {
+private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers") {
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf("customers") }
+    var kind by remember(initialKind) { mutableStateOf(initialKind) }
     var customers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var balances by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
