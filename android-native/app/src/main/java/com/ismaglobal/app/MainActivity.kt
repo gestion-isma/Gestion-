@@ -1617,10 +1617,21 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireCustomer, { requireCustomer = it }); Text("Client obligatoire sur les factures") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireSupplier, { requireSupplier = it }); Text("Fournisseur obligatoire sur les achats") }
         OutlinedTextField(footer, { footer = it }, label = { Text("Pied de page des documents") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        OutlinedTextField(language, { language = it }, label = { Text("Langue (fr, en, es, pt, ar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(timezone, { timezone = it }, label = { Text("Fuseau horaire") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(defaultPaymentMethod, { defaultPaymentMethod = it }, label = { Text("Moyen de paiement par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Text("Valeurs acceptées : Espèces, Orange Money, MTN Mobile Money, Visa, Mastercard, Virement, Autre.", style = MaterialTheme.typography.bodySmall)
+        PreferenceDropdown("Langue de l'interface", language, listOf("fr" to "Français", "en" to "English", "es" to "Español", "pt" to "Português", "ar" to "العربية")) { language = it }
+        PreferenceDropdown("Fuseau horaire", timezone, listOf(
+            "Africa/Conakry" to "Guinée — Conakry (GMT)",
+            "Africa/Dakar" to "Sénégal — Dakar",
+            "Africa/Abidjan" to "Côte d'Ivoire — Abidjan",
+            "Africa/Lagos" to "Nigeria — Lagos",
+            "Europe/Paris" to "Europe — Paris",
+            "Europe/London" to "Europe — Londres",
+            "America/New_York" to "Amérique — New York"
+        )) { timezone = it }
+        PreferenceDropdown("Moyen de paiement par défaut", defaultPaymentMethod, listOf(
+            "Espèces" to "Espèces", "Orange Money" to "Orange Money", "MTN Mobile Money" to "MTN Mobile Money",
+            "Visa" to "Visa", "Mastercard" to "Mastercard", "Virement" to "Virement", "Autre" to "Autre"
+        )) { defaultPaymentMethod = it }
+        Text("Le choix du moyen par défaut ne connecte pas automatiquement un prestataire de paiement.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(14.dp))
         Text("Moyens de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         paymentMethods.forEachIndexed { index, method ->
