@@ -1600,6 +1600,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         Text("Identité de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
+        if (logoUrl.isNotBlank()) TextButton(onClick = { logoUrl = ""; logoName = "" }) { Text("Retirer le logo de l'entreprise") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(showPlatformBranding, { showPlatformBranding = it })
             Text("Afficher la marque ISMAGLOBAL sur les documents")
