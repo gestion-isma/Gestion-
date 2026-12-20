@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
@@ -741,15 +742,22 @@ private fun IsmaGlobalApp() {
         "orange" -> androidx.compose.ui.graphics.Color(0xFFEA580C)
         else -> androidx.compose.ui.graphics.Color(0xFF2563EB)
     }
-    val darkMode = appearance.optString("theme", "light") == "dark"
+    val selectedTheme = appearance.optString("theme", "system")
+    val darkMode = when (selectedTheme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
     val scheme = if (darkMode) darkColorScheme(
-        primary = accentColor, secondary = accentColor,
-        background = androidx.compose.ui.graphics.Color(0xFF0F172A),
-        surface = androidx.compose.ui.graphics.Color(0xFF1E293B)
+        primary = accentColor, secondary = accentColor, tertiary = accentColor,
+        background = androidx.compose.ui.graphics.Color(0xFF101827),
+        surface = androidx.compose.ui.graphics.Color(0xFF1B2638),
+        onPrimary = androidx.compose.ui.graphics.Color.White
     ) else lightColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF10243D), secondary = accentColor,
+        primary = accentColor, secondary = accentColor, tertiary = accentColor,
         background = androidx.compose.ui.graphics.Color(0xFFF5F7FB),
-        surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+        surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+        onPrimary = androidx.compose.ui.graphics.Color.White
     )
     MaterialTheme(colorScheme = scheme) {
         val density = LocalDensity.current
@@ -800,10 +808,10 @@ private fun IsmaGlobalApp() {
                     drawerState = drawerState,
                     drawerContent = {
                         ModalDrawerSheet(
-                            drawerContainerColor = androidx.compose.ui.graphics.Color(0xFF10243D),
+                            drawerContainerColor = if (darkMode) androidx.compose.ui.graphics.Color(0xFF101827) else androidx.compose.ui.graphics.Color(0xFF10243D),
                             drawerContentColor = androidx.compose.ui.graphics.Color.White
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp)) {
                                 Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(46.dp))
                                 Spacer(Modifier.height(10.dp))
                                 Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
@@ -824,7 +832,7 @@ private fun IsmaGlobalApp() {
                                     )
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.height(16.dp))
                             TextButton(onClick = {
                                 scope.launch {
                                     loading = true
@@ -3100,6 +3108,34 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
 
 
 @Composable
+private fun PreferenceDropdown(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == value }?.second ?: options.firstOrNull()?.second.orEmpty()
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selectedLabel, modifier = Modifier.weight(1f))
+                Text("▾")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { (key, title) ->
+                    DropdownMenuItem(
+                        text = { Text(title) },
+                        onClick = { onSelected(key); expanded = false }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<JSONObject?>(null) }
@@ -3194,13 +3230,13 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
 
         Spacer(Modifier.height(20.dp))
         Text("Préférences d'affichage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Ces préférences sont enregistrées sur votre compte personnel.", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(theme, { theme = it }, label = { Text("Thème : light, dark ou system") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(fontScale, { fontScale = it }, label = { Text("Taille du texte : 0.9, 0.95, 1, 1.1 ou 1.2") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(accent, { accent = it }, label = { Text("Couleur : blue, indigo, teal, green, violet, orange") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(fontFamily, { fontFamily = it }, label = { Text("Police : system, arial, georgia, verdana") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(density, { density = it }, label = { Text("Densité : comfortable ou compact") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(sidebar, { sidebar = it }, label = { Text("Menu : normal ou compact") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text("Choisissez un thème et une couleur : les changements seront appliqués à l'ensemble de l'application après l'enregistrement.", style = MaterialTheme.typography.bodySmall)
+        PreferenceDropdown("Thème", theme, listOf("system" to "Automatique (selon le téléphone)", "light" to "Clair", "dark" to "Sombre")) { theme = it }
+        PreferenceDropdown("Couleur principale", accent, listOf("blue" to "Bleu", "indigo" to "Indigo", "teal" to "Turquoise", "green" to "Vert", "violet" to "Violet", "orange" to "Orange")) { accent = it }
+        PreferenceDropdown("Taille du texte", fontScale, listOf("0.9" to "Très petite", "0.95" to "Petite", "1" to "Normale", "1.1" to "Grande", "1.2" to "Très grande")) { fontScale = it }
+        PreferenceDropdown("Police", fontFamily, listOf("system" to "Système", "arial" to "Arial", "georgia" to "Georgia", "verdana" to "Verdana")) { fontFamily = it }
+        PreferenceDropdown("Densité de l'interface", density, listOf("comfortable" to "Confortable", "compact" to "Compacte")) { density = it }
+        PreferenceDropdown("Présentation du menu", sidebar, listOf("normal" to "Normale", "compact" to "Compacte")) { sidebar = it }
         Button(onClick = {
             scope.launch {
                 saving = true; error = null; message = null
