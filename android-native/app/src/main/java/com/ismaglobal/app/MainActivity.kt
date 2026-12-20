@@ -3749,7 +3749,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
         if (avatarUrl.isNotBlank()) TextButton(onClick = { avatarUrl = ""; avatarName = "" }) { Text("Retirer la photo") }
         Text("PNG, JPEG ou WebP · 400 Ko maximum.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(email, {}, label = { Text("E-mail (non modifiable ici)") }, readOnly = true, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Rôle : ${profile?.optString("role").orEmpty()}", style = MaterialTheme.typography.bodySmall)
         Button(onClick = {
