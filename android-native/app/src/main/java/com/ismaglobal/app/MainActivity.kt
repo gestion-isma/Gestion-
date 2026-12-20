@@ -12,6 +12,9 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.graphics.Bitmap
+import android.content.Intent
+import android.content.ClipData
+import androidx.core.content.FileProvider
 import android.graphics.pdf.PdfRenderer
 import java.io.FileFactory
 import android.graphics.Bitmap
@@ -773,6 +776,69 @@ private class InvoicePrintAdapter(
             document = null
         }
     }
+}
+
+private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: String) {
+    val items = invoice.optJSONArray("items") ?: org.json.JSONArray()
+    val document = android.graphics.pdf.PdfDocument()
+    val regular = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+    val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+    val heading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+    val money = { value: Double -> "%,.0f".format(value).replace(',', ' ') + " GNF" }
+    val pageCount = maxOf(1, (items.length() + 23) / 24)
+    try {
+        for (pageIndex in 0 until pageCount) {
+            val info = android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageIndex + 1).create()
+            val page = document.startPage(info)
+            val canvas = page.canvas
+            val margin = 38f
+            var y = 48f
+            canvas.drawText("ISMAGLOBAL", margin, y, heading); y += 28f
+            canvas.drawText(companyName.take(60), margin, y, bold); y += 28f
+            canvas.drawText("FACTURE : " + invoice.optString("invoice_no"), margin, y, bold); y += 18f
+            canvas.drawText("Client : " + invoice.optString("customer_name").ifBlank { "Client comptoir" }, margin, y, regular); y += 16f
+            canvas.drawText("Date : " + invoice.optString("created_at"), margin, y, regular); y += 26f
+            canvas.drawLine(margin, y, 557f, y, regular); y += 18f
+            canvas.drawText("Désignation", margin, y, bold)
+            canvas.drawText("Qté", 360f, y, bold)
+            canvas.drawText("Prix unitaire", 405f, y, bold)
+            canvas.drawText("Total", 510f, y, bold); y += 24f
+            val first = pageIndex * 24
+            val last = minOf(items.length(), first + 24)
+            for (index in first until last) {
+                val line = items.optJSONObject(index) ?: continue
+                canvas.drawText(line.optString("product_name").take(30), margin, y, regular)
+                canvas.drawText(line.optDouble("quantity").toString(), 360f, y, regular)
+                canvas.drawText(money(line.optDouble("unit_price")).take(13), 405f, y, regular)
+                canvas.drawText(money(line.optDouble("line_total")).take(13), 510f, y, regular)
+                y += 20f
+            }
+            if (pageIndex == pageCount - 1) {
+                y += 20f
+                canvas.drawText("Sous-total : " + money(invoice.optDouble("subtotal")), 360f, y, regular); y += 18f
+                canvas.drawText("Remise : " + money(invoice.optDouble("discount")), 360f, y, regular); y += 20f
+                canvas.drawText("TOTAL : " + money(invoice.optDouble("total")), 360f, y, bold); y += 18f
+                canvas.drawText("Payé : " + money(invoice.optDouble("paid")), 360f, y, regular); y += 18f
+                canvas.drawText("Reste : " + money((invoice.optDouble("total") - invoice.optDouble("paid")).coerceAtLeast(0.0)), 360f, y, bold)
+                canvas.drawText("Merci pour votre confiance.", margin, 790f, regular)
+            }
+            document.finishPage(page)
+        }
+        val safeName = invoice.optString("invoice_no", "facture").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val directory = File(context.cacheDir, "shared-invoices").apply { mkdirs() }
+        val output = File(directory, "Facture-" + safeName + ".pdf")
+        FileOutputStream(output).use { document.writeTo(it) }
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", output)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Facture " + invoice.optString("invoice_no"))
+            putExtra(Intent.EXTRA_TEXT, "Veuillez trouver ci-joint votre facture ISMAGLOBAL.")
+            clipData = ClipData.newUri(context.contentResolver, "Facture PDF", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Partager la facture"))
+    } finally { document.close() }
 }
 
 class MainActivity : ComponentActivity() {
@@ -2799,6 +2865,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
             val paid = invoice.optDouble("paid")
             val remaining = (total-paid).coerceAtLeast(0.0)
             Text(invoice.optString("invoice_no"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = { shareInvoicePdf(context, invoice, companyName) }, modifier = Modifier.fillMaxWidth()) { Text("Partager la facture en PDF") }
             OutlinedButton(onClick = {
                 val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
                 val adapter = InvoicePrintAdapter(context, invoice, companyName)
