@@ -1446,7 +1446,9 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: throw IOException("Impossible de lire le fichier sélectionné.")
                     if (bytes.size > 6 * 1024 * 1024) throw IOException("La preuve doit faire 6 Mo maximum.")
-                    proofData = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    val encodedProof = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    if (encodedProof.length > 8 * 1024 * 1024) throw IOException("Le justificatif est trop volumineux pour être transmis.")
+                    proofData = encodedProof
                     proofName = uri.lastPathSegment ?: "Preuve de paiement"
                     error = null
                 }
