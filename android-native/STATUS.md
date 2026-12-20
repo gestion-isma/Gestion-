@@ -112,3 +112,21 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Ajout d'icônes de rubrique dans le menu Android, en reprenant les symboles du menu du site.
 - Palette native rapprochée des valeurs CSS du site : bleu principal #2563EB, fond de l'espace #F3F6FB, bleu nuit du menu #102A43.
 - Ces corrections sont sur android-native-foundation uniquement. Elles ne modifient ni main, ni le site de production. Compilation CI et vérification sur appareil à confirmer pour cette révision.
+
+## Adaptation du site vers Android — chantier en cours (20 décembre 2026)
+
+Les dernières révisions rapprochent les parcours natifs des actions réellement disponibles dans le site :
+- Tiroir de navigation corrigé : en-tête, rubriques et déconnexion partagent une colonne défilante ; les entrées ne sont plus poussées hors de l'écran.
+- Hub des paramètres enrichi avec les 13 rubriques du site : profil, entreprise/documents, apparence, langue/région, utilisateurs/permissions, établissements, règles des modules, paiements, notifications, sécurité, sauvegardes/données, suppression définitive et abonnement ; les droits de visibilité restent contrôlés selon le rôle.
+- Thème Material natif relié aux principaux tokens de `public/style.css` : couleurs de fond, texte, texte secondaire, surfaces et bordures, en plus de la palette d'accent personnalisable.
+- Profil : adresse e-mail modifiable comme sur le site ; ajout de l'historique des activités de sécurité en plus du mot de passe et des sessions.
+- Paramètres de paiement : édition native des libellés et instructions, pas seulement activation/désactivation des moyens.
+- Inventaire : ajout du formulaire d'ajustement (+/- quantité et motif) qui manquait à l'écran Android, avec rechargement du journal.
+- Équipe : affectation d'un établissement à la création d'un compte employé et accès direct à l'éditeur des permissions par rôle.
+- Corbeille : actions d'archivage des clients, fournisseurs, achats et dépenses ; vidage global protégé par mot de passe et réservé au rôle autorisé.
+
+### Validation et limites
+- Ces adaptations restent sur `android-native-foundation`; `main` et le site de production ne sont pas modifiés.
+- Les compilations automatiques des anciennes révisions ont rencontré ponctuellement une limitation Maven Central HTTP 429 (trop de requêtes), qui n'est pas une erreur de compilation Kotlin. Le workflow est maintenant configuré pour annuler les compilations remplacées et éviter leur concurrence.
+- La compilation de la dernière révision et les tests fonctionnels des parcours doivent être confirmés avant de livrer un nouvel APK.
+- Une vérification visuelle et fonctionnelle sur un appareil Android réel reste nécessaire ; elle n'est pas revendiquée ici.
