@@ -1122,18 +1122,7 @@ private fun PlatformAdministratorsScreen(onBack: () -> Unit) {
             finally { loading = false }
         }
     }
-    LaunchedEffect(Unit) {
-        refresh()
-        try {
-            val settings = IsmaApi.companySettings().optJSONObject("company") ?: JSONObject()
-            val logoData = settings.optString("logo_url")
-            if (logoData.startsWith("data:image/")) {
-                val encoded = logoData.substringAfter(",", "")
-                val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                companyLogo = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }
-        } catch (_: Exception) { }
-    }
+    LaunchedEffect(Unit) { refresh() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Administrateurs plateforme", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -2766,7 +2755,18 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
             finally { loading = false }
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        try {
+            val settings = IsmaApi.companySettings().optJSONObject("company") ?: JSONObject()
+            val logoData = settings.optString("logo_url")
+            if (logoData.startsWith("data:image/")) {
+                val encoded = logoData.substringAfter(",", "")
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                companyLogo = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        } catch (_: Exception) { }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
