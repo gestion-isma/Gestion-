@@ -12,6 +12,8 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -170,6 +172,37 @@ object SessionCookies : CookieJar {
         cookies.clear()
         preferences?.edit()?.remove(COOKIE_KEY)?.apply()
     }
+}
+
+private fun encodeImageDataUrl(context: Context, uri: android.net.Uri, maxBytes: Int): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IOException("Lecture de l'image impossible.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Image invalide.")
+    var sample = 1
+    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 1800) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    var bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IOException("Décodage de l'image impossible.")
+    var quality = 88
+    repeat(10) {
+        val output = ByteArrayOutputStream()
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) throw IOException("Compression de l'image impossible.")
+        val bytes = output.toByteArray()
+        if (bytes.size <= maxBytes) return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        if (quality > 52) {
+            quality -= 9
+        } else {
+            val nextWidth = (bitmap.width * 0.78f).toInt().coerceAtLeast(320)
+            val nextHeight = (bitmap.height * 0.78f).toInt().coerceAtLeast(320)
+            if (nextWidth >= bitmap.width || nextHeight >= bitmap.height) throw IOException("Image trop volumineuse après optimisation.")
+            val smaller = Bitmap.createScaledBitmap(bitmap, nextWidth, nextHeight, true)
+            if (smaller !== bitmap) bitmap.recycle()
+            bitmap = smaller
+            quality = 82
+        }
+    }
+    throw IOException("Impossible de réduire l'image à la taille autorisée.")
 }
 
 object IsmaApi {
@@ -1526,10 +1559,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
             try {
                 val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
                 if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Lecture du logo impossible.")
-                val data = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                if (data.length > 1024 * 1024) throw IOException("Le logo doit faire moins de 1 Mo.")
-                logoUrl = data
+                logoUrl = encodeImageDataUrl(context, uri, 700 * 1024)
                 logoName = uri.lastPathSegment ?: "Logo"
                 error = null
             } catch (e: Exception) { error = e.message ?: "Chargement du logo impossible." }
@@ -3331,10 +3361,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
             try {
                 val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
                 if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IOException("Lecture de la photo impossible.")
-                if (bytes.size > 400 * 1024) throw IOException("La photo doit faire 400 Ko maximum. Réduisez sa taille avant de l'ajouter.")
-                avatarUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                avatarUrl = encodeImageDataUrl(context, uri, 380 * 1024)
                 avatarName = uri.lastPathSegment ?: "Photo de profil"
                 error = null
             } catch (e: Exception) { error = e.message ?: "Chargement de la photo impossible." }
