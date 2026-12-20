@@ -1,0 +1,263 @@
+package com.ismaglobal.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+private const val API_BASE = "https://gestion-p5z4.onrender.com"
+
+data class AppUser(
+    val name: String,
+    val email: String,
+    val company: String,
+    val role: String
+)
+
+data class DashboardData(
+    val products: Int = 0,
+    val stockUnits: Double = 0.0,
+    val salesCount: Int = 0,
+    val revenue: Double = 0.0,
+    val paid: Double = 0.0,
+    val lowStock: Int = 0
+)
+
+object SessionCookies : CookieJar {
+    private val cookies = mutableListOf<Cookie>()
+    @Synchronized override fun saveFromResponse(url: HttpUrl, received: List<Cookie>) {
+        cookies.removeAll { old -> received.any { it.name == old.name && it.domain == old.domain && it.path == old.path } }
+        cookies.addAll(received.filterNot { it.expiresAt < System.currentTimeMillis() })
+    }
+    @Synchronized override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        cookies.removeAll { it.expiresAt < System.currentTimeMillis() }
+        return cookies.filter { it.matches(url) }
+    }
+    @Synchronized fun clear() = cookies.clear()
+}
+
+object IsmaApi {
+    private val client = OkHttpClient.Builder()
+        .cookieJar(SessionCookies)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val builder = Request.Builder().url(API_BASE + path).header("Accept", "application/json")
+            if (method == "POST") builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType))
+            else builder.get()
+            client.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val data = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (!response.isSuccessful) throw IOException(data.optString("error").ifBlank { "Erreur serveur (${response.code})." })
+                data
+            }
+        }
+
+    suspend fun login(email: String, password: String): AppUser {
+        val data = request("/api/login", "POST", JSONObject().put("email", email).put("password", password))
+        return parseUser(data.getJSONObject("user"))
+    }
+
+    suspend fun currentUser(): AppUser? {
+        val data = request("/api/me")
+        val user = data.optJSONObject("user") ?: return null
+        return parseUser(user)
+    }
+
+    suspend fun logout() {
+        try { request("/api/logout", "POST") } finally { SessionCookies.clear() }
+    }
+
+    suspend fun dashboard(): DashboardData {
+        val data = request("/api/dashboard")
+        val products = data.optJSONObject("products") ?: JSONObject()
+        val sales = data.optJSONObject("sales") ?: JSONObject()
+        return DashboardData(
+            products = products.optInt("count"),
+            stockUnits = products.optDouble("units"),
+            salesCount = sales.optInt("count"),
+            revenue = sales.optDouble("revenue"),
+            paid = sales.optDouble("paid"),
+            lowStock = data.optInt("lowStock")
+        )
+    }
+
+    private fun parseUser(user: JSONObject) = AppUser(
+        name = user.optString("name"),
+        email = user.optString("email"),
+        company = user.optString("companyName"),
+        role = user.optString("role")
+    )
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { IsmaGlobalApp() }
+    }
+}
+
+@Composable
+private fun IsmaGlobalApp() {
+    var user by remember { mutableStateOf<AppUser?>(null) }
+    var dashboard by remember { mutableStateOf<DashboardData?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF142B45),
+            secondary = androidx.compose.ui.graphics.Color(0xFF2878B8),
+            background = androidx.compose.ui.graphics.Color(0xFFF4F7FB)
+        )
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            if (user == null) {
+                LoginScreen(
+                    loading = loading,
+                    error = error,
+                    onLogin = { email, password ->
+                        scope.launch {
+                            loading = true; error = null
+                            try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard() }
+                            catch (e: Exception) { error = e.message ?: "Connexion impossible." }
+                            finally { loading = false }
+                        }
+                    }
+                )
+            } else {
+                DashboardScreen(
+                    user = user!!,
+                    data = dashboard,
+                    loading = loading,
+                    error = error,
+                    onRefresh = {
+                        scope.launch {
+                            loading = true; error = null
+                            try { dashboard = IsmaApi.dashboard() }
+                            catch (e: Exception) { error = e.message ?: "Actualisation impossible." }
+                            finally { loading = false }
+                        }
+                    },
+                    onLogout = {
+                        scope.launch {
+                            loading = true
+                            try { IsmaApi.logout() } finally { user = null; dashboard = null; loading = false }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    loading: Boolean,
+    error: String?,
+    onLogin: (String, String) -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("ISMAGLOBAL", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(32.dp))
+        Text("Connexion", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(password, { password = it }, label = { Text("Mot de passe") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        if (error != null) { Spacer(Modifier.height(12.dp)); Text(error, color = MaterialTheme.colorScheme.error) }
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = { onLogin(email, password) }, enabled = !loading && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Se connecter")
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Connectez-vous avec les mêmes identifiants que sur votre site ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    user: AppUser,
+    data: DashboardData?,
+    loading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(user.company.ifBlank { user.name }, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = onRefresh, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualiser") }
+            IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(20.dp))
+        if (loading && data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error != null) { Text(error, color = MaterialTheme.colorScheme.error); Spacer(Modifier.height(12.dp)) }
+        data?.let {
+            MetricCard("Ventes aujourd'hui", it.salesCount.toString(), "Chiffre d'affaires : ${it.revenue.toLong()} GNF", Icons.Default.PointOfSale)
+            MetricCard("Produits", it.products.toString(), "Stock total : ${it.stockUnits}", Icons.Default.Inventory2)
+            MetricCard("Alertes de stock", it.lowStock.toString(), "Produits à réapprovisionner", Icons.Default.Inventory2)
+            MetricCard("Montant encaissé", "${it.paid.toLong()} GNF", "Sur les ventes du jour", Icons.Default.PointOfSale)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Application native — première étape", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("La connexion et le tableau de bord utilisent directement les API sécurisées du site. Les autres modules seront ajoutés progressivement avant la version complète.", style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    ElevatedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(detail, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
