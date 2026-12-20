@@ -361,8 +361,9 @@ private fun IsmaGlobalApp() {
         try {
             user = IsmaApi.currentUser()
             if (user != null) dashboard = IsmaApi.dashboard()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             user = null
+            error = e.message ?: "Impossible de vérifier la session. Vérifiez votre connexion puis reconnectez-vous."
         } finally {
             loading = false
         }
