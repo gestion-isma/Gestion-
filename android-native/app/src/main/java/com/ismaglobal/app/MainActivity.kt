@@ -3786,6 +3786,7 @@ private fun ExpensesScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var expenseSearch by remember { mutableStateOf("") }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
@@ -3846,7 +3847,10 @@ private fun ExpensesScreen(onBack: () -> Unit) {
         }
         val total = expenses.sumOf { it.optDouble("amount") }
         Text("Total affiché : ${money(total)} GNF", fontWeight = FontWeight.SemiBold)
-        expenses.forEach { item ->
+        OutlinedTextField(expenseSearch, { expenseSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Rechercher une dépense") }, singleLine = true)
+        val filteredExpenses = expenses.filter { item -> listOf(item.optString("label"), item.optString("category"), item.optString("note"), item.optString("created_at")).any { it.contains(expenseSearch, ignoreCase = true) } }
+        if (expenses.isNotEmpty() && filteredExpenses.isEmpty()) Text("Aucune dépense ne correspond à votre recherche.")
+        filteredExpenses.forEach { item ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
