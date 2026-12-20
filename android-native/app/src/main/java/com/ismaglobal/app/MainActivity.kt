@@ -1667,102 +1667,97 @@ private fun DashboardScreen(
     onRefresh: () -> Unit,
     onLogout: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(44.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(42.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                Text(user.company.ifBlank { user.name }, style = MaterialTheme.typography.bodyMedium)
+                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(user.company.ifBlank { user.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             IconButton(onClick = onRefresh, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualiser") }
             IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
         }
-        Spacer(Modifier.height(24.dp))
-        FilledTonalButton(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.PointOfSale, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Effectuer une vente rapide")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Inventory2, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Consulter les produits et les stocks")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onCash, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.PointOfSale, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Gérer la caisse")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.ReceiptLong, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Historique des ventes")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onInvoices, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.ReceiptLong, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Factures et règlements")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onContacts, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.People, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Clients et fournisseurs")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onExpenses, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Payments, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Dépenses")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Inventory2, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Achats et approvisionnements")
-        }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.ReceiptLong, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Rapports et analyses")
-        }
-        if (user.role in listOf("Administrateur", "Gérant", "Comptable")) {
-            Spacer(Modifier.height(8.dp))
-            FilledTonalButton(onClick = onTeam, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.People, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Équipe et employés")
+        Spacer(Modifier.height(22.dp))
+        Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(18.dp))
+        Text("Vue d'ensemble", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (loading && data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp)) }
+        data?.let {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                DashboardMetric("Chiffre d'affaires", "${it.revenue.toLong()} GNF", "Aujourd'hui", Modifier.weight(1f))
+                DashboardMetric("Ventes", it.salesCount.toString(), "Transactions du jour", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                DashboardMetric("Produits", it.products.toString(), "Catalogue", Modifier.weight(1f))
+                DashboardMetric("Alertes de stock", it.lowStock.toString(), "À réapprovisionner", Modifier.weight(1f))
+            }
+            ElevatedCard(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp)) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Inventory2, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Unités en stock", style = MaterialTheme.typography.bodySmall)
+                        Text(it.stockUnits.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Montant encaissé", style = MaterialTheme.typography.bodySmall)
+                        Text("${it.paid.toLong()} GNF", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.People, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Mon profil et sécurité")
+        Text("Accès rapides", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DashboardActionCard("Nouvelle vente", Icons.Default.PointOfSale, onSales, Modifier.weight(1f))
+            DashboardActionCard("Produits & stocks", Icons.Default.Inventory2, onProducts, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(20.dp))
-        if (loading && data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error != null) { Text(error, color = MaterialTheme.colorScheme.error); Spacer(Modifier.height(12.dp)) }
-        data?.let {
-            MetricCard("Ventes aujourd'hui", it.salesCount.toString(), "Chiffre d'affaires : ${it.revenue.toLong()} GNF", Icons.Default.PointOfSale)
-            MetricCard("Produits", it.products.toString(), "Stock total : ${it.stockUnits}", Icons.Default.Inventory2)
-            MetricCard("Alertes de stock", it.lowStock.toString(), "Produits à réapprovisionner", Icons.Default.Inventory2)
-            MetricCard("Montant encaissé", "${it.paid.toLong()} GNF", "Sur les ventes du jour", Icons.Default.PointOfSale)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DashboardActionCard("Créer / suivre une facture", Icons.Default.ReceiptLong, onInvoices, Modifier.weight(1f))
+            DashboardActionCard("Gestion de caisse", Icons.Default.Payments, onCash, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Application native — première étape", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("La connexion et le tableau de bord utilisent directement les API sécurisées du site. Les autres modules seront ajoutés progressivement avant la version complète.", style = MaterialTheme.typography.bodyMedium)
+        Text("Gestion de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DashboardActionCard("Historique des ventes", Icons.Default.ReceiptLong, onHistory, Modifier.weight(1f))
+            DashboardActionCard("Clients", Icons.Default.People, onContacts, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DashboardActionCard("Achats & livraisons", Icons.Default.Inventory2, onPurchases, Modifier.weight(1f))
+            DashboardActionCard("Dépenses", Icons.Default.Payments, onExpenses, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DashboardActionCard("Rapports", Icons.Default.ReceiptLong, onReports, Modifier.weight(1f))
+            DashboardActionCard("Mon profil", Icons.Default.People, onProfile, Modifier.weight(1f))
+        }
+        if (user.role in listOf("Administrateur", "Gérant", "Comptable")) {
+            DashboardActionCard("Équipe & employés", Icons.Default.People, onTeam, Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Les données affichées proviennent de votre espace ISMAGLOBAL sécurisé.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DashboardMetric(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    ElevatedCard(modifier.padding(bottom = 10.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DashboardActionCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(onClick = onClick, modifier = modifier.padding(bottom = 8.dp).heightIn(min = 72.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, contentDescription = null)
+            Spacer(Modifier.height(4.dp))
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+        }
     }
 }
 
