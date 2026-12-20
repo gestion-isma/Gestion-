@@ -999,35 +999,45 @@ private fun IsmaGlobalApp() {
                             drawerContainerColor = if (darkMode) androidx.compose.ui.graphics.Color(0xFF101827) else androidx.compose.ui.graphics.Color(0xFF10243D),
                             drawerContentColor = androidx.compose.ui.graphics.Color.White
                         ) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp)) {
-                                Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(46.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
-                                Text(user?.company.orEmpty(), style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFFB8C9DC), maxLines = 1)
-                            }
-                            HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
-                            navigation.forEach { (key, label) ->
-                                NavigationDrawerItem(
-                                    label = { Text(label, maxLines = 1) },
-                                    selected = page == key,
-                                    onClick = { page = key; scope.launch { drawerState.close() } },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (appearance.optString("sidebar", "normal") == "compact") 0.dp else 2.dp),
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = accentColor,
-                                        selectedTextColor = androidx.compose.ui.graphics.Color.White,
-                                        unselectedTextColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8),
-                                        unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8)
-                                    )
-                                )
-                            }
-                            Spacer(Modifier.height(16.dp))
-                            TextButton(onClick = {
-                                scope.launch {
-                                    loading = true
-                                    try { IsmaApi.logout() } finally { user = null; dashboard = null; page = "dashboard"; loading = false }
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 16.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                    Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(46.dp))
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                                    Text(user?.company.orEmpty(), style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFFB8C9DC), maxLines = 1)
                                 }
-                            }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text("Déconnexion", color = androidx.compose.ui.graphics.Color.White)
+                                Spacer(Modifier.height(10.dp))
+                                HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
+                                Spacer(Modifier.height(10.dp))
+                                Text("ESPACE DE GESTION", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF9FB4CA), fontWeight = FontWeight.Bold)
+                                navigation.forEach { (key, label) ->
+                                    NavigationDrawerItem(
+                                        label = { Text(label, maxLines = 1) },
+                                        selected = page == key,
+                                        onClick = { page = key; scope.launch { drawerState.close() } },
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = if (appearance.optString("sidebar", "normal") == "compact") 0.dp else 2.dp),
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = accentColor,
+                                            selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                                            unselectedTextColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8),
+                                            unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8)
+                                        )
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
+                                HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        loading = true
+                                        try { IsmaApi.logout() } finally { user = null; dashboard = null; page = "dashboard"; loading = false }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Text("Déconnexion", color = androidx.compose.ui.graphics.Color.White)
+                                }
                             }
                         }
                     }
