@@ -11,7 +11,7 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Les sessions HTTP sont conservées par OkHttp ; les cookies persistés sont chiffrés AES-GCM avec une clé Android Keystore.
 - Les autorisations et l'isolation multi-entreprises restent contrôlées par le serveur, jamais uniquement par l'interface.
 - Le code Android est isolé sur `android-native-foundation`. La branche principale du site et la base de production n'ont pas été modifiées.
-- Les APK CI sont des APK debug. Le workflow prépare une clé debug stable en cache pour éviter les signatures différentes entre les prochaines compilations. Cette clé ne doit jamais être utilisée pour une publication Play Store.
+- Les APK CI sont des APK debug. Le workflow a initialisé et mis en cache une clé debug stable ; les compilations suivantes doivent la réutiliser pour éviter des signatures différentes. Cette clé ne doit jamais être utilisée pour une publication Play Store.
 
 ## Modules et parcours natifs présents
 
