@@ -321,8 +321,9 @@ object IsmaApi {
     suspend fun appearance(): JSONObject = request("/api/appearance")
     suspend fun saveAppearance(payload: JSONObject): JSONObject = request("/api/appearance", "PUT", payload)
 
-    suspend fun updateProfile(name: String, email: String, phone: String): JSONObject =
-        request("/api/profile", "PATCH", JSONObject().put("fullName", name.trim()).put("email", email.trim()).put("phone", phone.trim()))
+    suspend fun updateProfile(name: String, email: String, phone: String, avatarUrl: String): JSONObject =
+        request("/api/profile", "PATCH", JSONObject().put("fullName", name.trim()).put("email", email.trim())
+            .put("phone", phone.trim()).put("avatarUrl", avatarUrl))
     suspend fun deleteProfile(currentPassword: String, confirmEmail: String): JSONObject =
         request("/api/profile", "DELETE", JSONObject().put("currentPassword", currentPassword).put("confirmEmail", confirmEmail.trim()))
     suspend fun deleteCompany(currentPassword: String, confirmCompanyName: String): JSONObject =
@@ -3311,6 +3312,8 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var avatarUrl by remember { mutableStateOf("") }
+    var avatarName by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -3322,6 +3325,21 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
     var deleteConfirmEmail by remember { mutableStateOf("") }
     var confirmAccountDeletion by remember { mutableStateOf(false) }
 
+    val profilePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = LocalContext.current.contentResolver.getType(uri).orEmpty().lowercase()
+                if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
+                val bytes = LocalContext.current.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IOException("Lecture de la photo impossible.")
+                if (bytes.size > 400 * 1024) throw IOException("La photo doit faire 400 Ko maximum. Réduisez sa taille avant de l'ajouter.")
+                avatarUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                avatarName = uri.lastPathSegment ?: "Photo de profil"
+                error = null
+            } catch (e: Exception) { error = e.message ?: "Chargement de la photo impossible." }
+        }
+    }
+
     fun refresh() {
         scope.launch {
             loading = true; error = null
@@ -3331,6 +3349,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
                 fullName = p.optString("full_name")
                 email = p.optString("email")
                 phone = p.optString("phone")
+                avatarUrl = p.optString("avatar_url")
                 val appearanceData = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
                 theme = appearanceData.optString("theme", "system")
                 fontScale = appearanceData.optString("fontScale", "1")
@@ -3377,6 +3396,11 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
 
         Text("Informations personnelles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(fullName, { fullName = it }, label = { Text("Nom complet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedButton(onClick = { profilePhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (avatarName.isNotBlank()) "Photo sélectionnée : $avatarName" else if (avatarUrl.isNotBlank()) "Remplacer la photo de profil" else "Ajouter une photo de profil")
+        }
+        if (avatarUrl.isNotBlank()) TextButton(onClick = { avatarUrl = ""; avatarName = "" }) { Text("Retirer la photo") }
+        Text("PNG, JPEG ou WebP · 400 Ko maximum.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(email, {}, label = { Text("E-mail (non modifiable ici)") }, readOnly = true, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("Rôle : ${profile?.optString("role").orEmpty()}", style = MaterialTheme.typography.bodySmall)
@@ -3385,8 +3409,9 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
                 saving = true; error = null; message = null
                 try {
                     if (fullName.trim().length < 2) throw IOException("Le nom doit contenir au moins 2 caractères.")
-                    IsmaApi.updateProfile(fullName, email, phone)
+                    IsmaApi.updateProfile(fullName, email, phone, avatarUrl)
                     message = "Profil mis à jour."
+                    refresh()
                 } catch (e: Exception) { error = e.message ?: "Mise à jour impossible." }
                 finally { saving = false }
             }
