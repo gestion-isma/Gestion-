@@ -497,9 +497,10 @@ object IsmaApi {
                 val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Exportation impossible." }
                 throw IOException(message.ifBlank { "Exportation impossible (${response.code})." })
             }
-            val bytes = response.body?.bytes() ?: throw IOException("Archive vide.")
-            context.contentResolver.openOutputStream(destination)?.use { it.write(bytes) }
+            val input = response.body?.byteStream() ?: throw IOException("Archive vide.")
+            val output = context.contentResolver.openOutputStream(destination)
                 ?: throw IOException("Impossible d'enregistrer le fichier.")
+            input.use { source -> output.use { target -> source.copyTo(target) } }
         }
     }
 
@@ -762,7 +763,6 @@ private fun DataManagementScreen(onBack: () -> Unit) {
             try {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IOException("Impossible de lire l'archive.")
-                if (bytes.size > 20 * 1024 * 1024) throw IOException("L'archive dépasse la limite de 20 Mo.")
                 val payload = JSONObject(bytes.toString(Charsets.UTF_8))
                 val result = IsmaApi.restoreData(payload)
                 message = result.optString("message", "Restauration terminée.")
