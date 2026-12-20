@@ -2025,6 +2025,7 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
     val context = LocalContext.current
     var subscription by remember { mutableStateOf<JSONObject?>(null) }
     var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showPaymentHistory by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var senderPhone by remember { mutableStateOf("") }
     var transactionReference by remember { mutableStateOf("") }
