@@ -1728,6 +1728,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
     var defaultPaymentMethod by remember { mutableStateOf("Espèces") }
     var paymentMethods by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var appNotifications by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showNotificationHistory by remember { mutableStateOf(false) }
     var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var locationName by remember { mutableStateOf("") }
     var locationAddress by remember { mutableStateOf("") }
@@ -1946,6 +1947,8 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 } catch (e: Exception) { error = e.message ?: "Actualisation des alertes impossible." }
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Détecter les stocks faibles") }
+        OutlinedButton(onClick = { showNotificationHistory = !showNotificationHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showNotificationHistory) "Masquer les notifications" else "Afficher les notifications (${appNotifications.size})") }
+        if (showNotificationHistory) {
         if (appNotifications.isEmpty()) Text("Aucune notification enregistrée.")
         appNotifications.forEach { notification ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -1960,6 +1963,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                     } else Text("Lue", style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
         }
         Spacer(Modifier.height(18.dp))
         Button(
