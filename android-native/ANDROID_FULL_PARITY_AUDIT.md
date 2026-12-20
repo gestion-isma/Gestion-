@@ -37,11 +37,11 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Équipe et activation/suspension | Présent | Tester restrictions et erreurs |
 | Permissions des rôles | Présent | Tester chaque permission avec plusieurs comptes |
 | Paramètres entreprise | Présent | Tester chaque champ et vérifier la persistance côté site |
-| Logo entreprise | Upload présent | Ajouter aperçu/retrait et propagation dans les en-têtes/documents |
+| Logo entreprise | Upload, compression, aperçu et retrait ajoutés | Propager le logo dans les en-têtes et les documents natifs comme sur le site |
 | Langue entreprise | Enregistrée | Les libellés natifs ne sont pas encore traduits dynamiquement |
 | Notifications et préférences | Présent dans les paramètres entreprise | Tester génération, lecture, destinataires et rafraîchissement |
 | Établissements | Présent | Tester activation/désactivation et limites du backend |
-| Profil personnel | Lecture/modification présentes | Photo de profil et suppression du compte personnel ajoutées dans cette révision ; suppression protégée par le serveur |
+| Profil personnel | Lecture/modification, photo avec compression/aperçu/retrait et suppression du compte personnel présentes | Tester avec un compte employé ; restrictions propriétaire/dernier administrateur appliquées par le serveur |
 | Sessions et changement de mot de passe | Présent | Tester révocation, expiration et changement de mot de passe |
 | Apparence | Améliorée | Les polices Arial/Verdana utilisent le sans-serif Android ; Georgia utilise le serif Android, pas les fichiers de polices exacts du navigateur |
 | Abonnement : formule, échéance, historique | Présent | Vérifier tarifs et états avec les données renvoyées par le serveur |
