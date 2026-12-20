@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -560,13 +561,17 @@ private fun IsmaGlobalApp() {
     var page by remember { mutableStateOf("dashboard") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var appearance by remember { mutableStateOf(JSONObject()) }
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     LaunchedEffect(Unit) {
         try {
             user = IsmaApi.currentUser()
-            if (user != null) dashboard = IsmaApi.dashboard()
+            if (user != null) {
+                dashboard = IsmaApi.dashboard()
+                appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
+            }
         } catch (e: Exception) {
             user = null
             error = e.message ?: "Impossible de vérifier la session. Vérifiez votre connexion."
@@ -702,7 +707,7 @@ private fun IsmaGlobalApp() {
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
-                                "profile" -> ProfileScreen(onBack = { page = "dashboard" })
+                                "profile" -> ProfileScreen(onBack = { page = "dashboard" }, onAppearanceSaved = { appearance = it })
                                 "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
                                 "permissions" -> RolePermissionsScreen(onBack = { page = "dashboard" })
                                 "data" -> DataManagementScreen(onBack = { page = "dashboard" })
@@ -723,6 +728,7 @@ private fun IsmaGlobalApp() {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -2645,7 +2651,7 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
 
 
 @Composable
-private fun ProfileScreen(onBack: () -> Unit) {
+private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var theme by remember { mutableStateOf("light") }
@@ -2750,9 +2756,10 @@ private fun ProfileScreen(onBack: () -> Unit) {
             scope.launch {
                 saving = true; error = null; message = null
                 try {
-                    IsmaApi.saveAppearance(JSONObject().put("theme", theme).put("fontScale", fontScale).put("accent", accent)
+                    val saved = IsmaApi.saveAppearance(JSONObject().put("theme", theme).put("fontScale", fontScale).put("accent", accent)
                         .put("fontFamily", fontFamily).put("density", density).put("sidebar", sidebar))
-                    message = "Préférences enregistrées."
+                    onAppearanceSaved(saved.optJSONObject("preferences") ?: JSONObject())
+                    message = "Préférences enregistrées et appliquées."
                 } catch (e: Exception) { error = e.message ?: "Enregistrement des préférences impossible." }
                 finally { saving = false }
             }
