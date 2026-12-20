@@ -431,6 +431,26 @@ object IsmaApi {
         }
     }
 
+
+    private suspend fun jsonArray(path: String): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + path).header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Chargement impossible." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun stockMovements(): List<JSONObject> = jsonArray("/api/stock/movements")
+    suspend fun trashItems(): List<JSONObject> = jsonArray("/api/trash")
+    suspend fun restoreTrash(type: String, id: String) {
+        request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/${java.net.URLEncoder.encode(id, "UTF-8")}/restore", "POST")
+    }
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -467,20 +487,11 @@ class MainActivity : ComponentActivity() {
 private fun IsmaGlobalApp() {
     var user by remember { mutableStateOf<AppUser?>(null) }
     var dashboard by remember { mutableStateOf<DashboardData?>(null) }
-    var showingProducts by remember { mutableStateOf(false) }
-    var showingSales by remember { mutableStateOf(false) }
-    var showingCash by remember { mutableStateOf(false) }
-    var showingHistory by remember { mutableStateOf(false) }
-    var showingInvoices by remember { mutableStateOf(false) }
-    var showingContacts by remember { mutableStateOf(false) }
-    var showingExpenses by remember { mutableStateOf(false) }
-    var showingPurchases by remember { mutableStateOf(false) }
-    var showingReports by remember { mutableStateOf(false) }
-    var showingTeam by remember { mutableStateOf(false) }
-    var showingProfile by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("dashboard") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     LaunchedEffect(Unit) {
         try {
@@ -488,90 +499,248 @@ private fun IsmaGlobalApp() {
             if (user != null) dashboard = IsmaApi.dashboard()
         } catch (e: Exception) {
             user = null
-            error = e.message ?: "Impossible de vérifier la session. Vérifiez votre connexion puis reconnectez-vous."
-        } finally {
-            loading = false
-        }
+            error = e.message ?: "Impossible de vérifier la session. Vérifiez votre connexion."
+        } finally { loading = false }
     }
 
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFF142B45),
-            secondary = androidx.compose.ui.graphics.Color(0xFF2878B8),
-            background = androidx.compose.ui.graphics.Color(0xFFF4F7FB)
-        )
-    ) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF10243D),
+        secondary = androidx.compose.ui.graphics.Color(0xFF2563EB),
+        background = androidx.compose.ui.graphics.Color(0xFFF5F7FB),
+        surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    )) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (user == null) {
-                LoginScreen(
-                    loading = loading,
-                    error = error,
-                    onLogin = { email, password ->
-                        scope.launch {
-                            loading = true; error = null
-                            try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard() }
-                            catch (e: Exception) { error = e.message ?: "Connexion impossible." }
-                            finally { loading = false }
-                        }
+                LoginScreen(loading = loading, error = error, onLogin = { email, password ->
+                    scope.launch {
+                        loading = true; error = null
+                        try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard(); page = "dashboard" }
+                        catch (e: Exception) { error = e.message ?: "Connexion impossible." }
+                        finally { loading = false }
                     }
-                )
-            } else if (showingProducts) {
-                ProductsScreen(onBack = { showingProducts = false })
-            } else if (showingSales) {
-                QuickSalesScreen(onBack = { showingSales = false })
-            } else if (showingCash) {
-                CashScreen(onBack = { showingCash = false })
-            } else if (showingHistory) {
-                SalesHistoryScreen(onBack = { showingHistory = false })
-            } else if (showingInvoices) {
-                InvoicesScreen(onBack = { showingInvoices = false })
-            } else if (showingContacts) {
-                ContactsScreen(onBack = { showingContacts = false })
-            } else if (showingExpenses) {
-                ExpensesScreen(onBack = { showingExpenses = false })
-            } else if (showingPurchases) {
-                PurchasesScreen(onBack = { showingPurchases = false })
-            } else if (showingReports) {
-                ReportsScreen(onBack = { showingReports = false })
-            } else if (showingTeam) {
-                TeamScreen(onBack = { showingTeam = false }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
-            } else if (showingProfile) {
-                ProfileScreen(onBack = { showingProfile = false })
+                })
             } else {
-                DashboardScreen(
-                    onProducts = { showingProducts = true },
-                    onSales = { showingSales = true },
-                    onCash = { showingCash = true },
-                    onHistory = { showingHistory = true },
-                    onInvoices = { showingInvoices = true },
-                    onContacts = { showingContacts = true },
-                    onExpenses = { showingExpenses = true },
-                    onPurchases = { showingPurchases = true },
-                    onReports = { showingReports = true },
-                    onTeam = { showingTeam = true },
-                    onProfile = { showingProfile = true },
-                    user = user!!,
-                    data = dashboard,
-                    loading = loading,
-                    error = error,
-                    onRefresh = {
-                        scope.launch {
-                            loading = true; error = null
-                            try { dashboard = IsmaApi.dashboard() }
-                            catch (e: Exception) { error = e.message ?: "Actualisation impossible." }
-                            finally { loading = false }
-                        }
-                    },
-                    onLogout = {
-                        scope.launch {
-                            loading = true
-                            try { IsmaApi.logout() } finally { user = null; dashboard = null; loading = false }
+                val navigation = listOf(
+                    "dashboard" to "Tableau de bord",
+                    "products" to "Produits & stocks",
+                    "inventory" to "Inventaire & mouvements",
+                    "sales" to "Ventes rapides",
+                    "invoices" to "Facturier",
+                    "trash" to "Corbeille",
+                    "customers" to "Clients",
+                    "suppliers" to "Fournisseurs",
+                    "purchases" to "Achats & livraisons",
+                    "expenses" to "Dépenses",
+                    "cash" to "Gestion de caisse",
+                    "team" to "Équipe & accès",
+                    "reports" to "Rapports",
+                    "guide" to "Guide d'utilisation",
+                    "profile" to "Mon profil & sécurité"
+                ) + if (user?.isPlatformAdmin == true) listOf("platform" to "Administration centrale") else emptyList()
+
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet(
+                            drawerContainerColor = androidx.compose.ui.graphics.Color(0xFF10243D),
+                            drawerContentColor = androidx.compose.ui.graphics.Color.White
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)) {
+                                Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(46.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                                Text(user?.company.orEmpty(), style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFFB8C9DC), maxLines = 1)
+                            }
+                            HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
+                            navigation.forEach { (key, label) ->
+                                NavigationDrawerItem(
+                                    label = { Text(label, maxLines = 1) },
+                                    selected = page == key,
+                                    onClick = { page = key; scope.launch { drawerState.close() } },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = androidx.compose.ui.graphics.Color(0xFF294765),
+                                        selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                                        unselectedTextColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8),
+                                        unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8)
+                                    )
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = {
+                                scope.launch {
+                                    loading = true
+                                    try { IsmaApi.logout() } finally { user = null; dashboard = null; page = "dashboard"; loading = false }
+                                }
+                            }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text("Déconnexion", color = androidx.compose.ui.graphics.Color.White)
+                            }
                         }
                     }
-                )
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) { Text("☰", style = MaterialTheme.typography.titleLarge) }
+                            Column(Modifier.weight(1f)) {
+                                Text("ESPACE DE TRAVAIL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(navigation.firstOrNull { it.first == page }?.second ?: "ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    loading = true; error = null
+                                    try { dashboard = IsmaApi.dashboard() }
+                                    catch (e: Exception) { error = e.message ?: "Actualisation impossible." }
+                                    finally { loading = false }
+                                }
+                            }, enabled = !loading) { Text("Actualiser") }
+                        }
+                        HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFE7ECF2))
+                        Box(Modifier.fillMaxSize()) {
+                            when (page) {
+                                "dashboard" -> DashboardScreen(
+                                    onProducts = { page = "products" }, onSales = { page = "sales" },
+                                    onCash = { page = "cash" }, onHistory = { page = "sales-history" },
+                                    onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
+                                    onExpenses = { page = "expenses" }, onPurchases = { page = "purchases" },
+                                    onReports = { page = "reports" }, onTeam = { page = "team" },
+                                    onProfile = { page = "profile" }, user = user!!, data = dashboard,
+                                    loading = loading, error = error,
+                                    onRefresh = { scope.launch { loading = true; try { dashboard = IsmaApi.dashboard() } catch (e: Exception) { error = e.message } finally { loading = false } } },
+                                    onLogout = { scope.launch { loading = true; try { IsmaApi.logout() } finally { user = null; dashboard = null; loading = false } } }
+                                )
+                                "products" -> ProductsScreen(onBack = { page = "dashboard" })
+                                "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
+                                "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
+                                "invoices" -> InvoicesScreen(onBack = { page = "dashboard" })
+                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" })
+                                "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
+                                "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
+                                "cash" -> CashScreen(onBack = { page = "dashboard" })
+                                "reports" -> ReportsScreen(onBack = { page = "dashboard" })
+                                "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
+                                "profile" -> ProfileScreen(onBack = { page = "dashboard" })
+                                "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
+                                "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
+                                "guide" -> GuideScreen(onBack = { page = "dashboard" })
+                                "platform" -> GuideScreen(onBack = { page = "dashboard" }, platform = true)
+                                else -> DashboardScreen(
+                                    onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
+                                    onHistory = { page = "sales-history" }, onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
+                                    onExpenses = { page = "expenses" }, onPurchases = { page = "purchases" }, onReports = { page = "reports" },
+                                    onTeam = { page = "team" }, onProfile = { page = "profile" }, user = user!!, data = dashboard,
+                                    loading = loading, error = error, onRefresh = {}, onLogout = {}
+                                )
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun InventoryScreen(onBack: () -> Unit) {
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { rows = IsmaApi.stockMovements() } catch (e: Exception) { error = e.message ?: "Chargement impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Inventaire & mouvements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Journal réel des mouvements de stock de votre entreprise.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser le journal") }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (!loading && rows.isEmpty() && error == null) Text("Aucun mouvement de stock enregistré.", modifier = Modifier.padding(top = 20.dp))
+        rows.forEach { item ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(item.optString("product_name", "Produit"), fontWeight = FontWeight.SemiBold)
+                    Text("${item.optString("movement_type")} · ${item.optString("quantity")}", color = MaterialTheme.colorScheme.primary)
+                    Text(item.optString("note").ifBlank { "Aucune note" }, style = MaterialTheme.typography.bodySmall)
+                    Text(item.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { rows = IsmaApi.trashItems() } catch (e: Exception) { error = e.message ?: "Chargement impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Corbeille", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Les éléments archivés restent récupérables selon les règles du serveur.")
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (!loading && rows.isEmpty() && error == null) Text("La corbeille est vide.", modifier = Modifier.padding(top = 20.dp))
+        rows.forEach { item ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(item.optString("label", "Élément archivé"), fontWeight = FontWeight.SemiBold)
+                    Text("${item.optString("type")} · ${item.optString("deleted_at")}", style = MaterialTheme.typography.bodySmall)
+                    Text("Archivé par : ${item.optString("deleted_by_name").ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        scope.launch {
+                            try { IsmaApi.restoreTrash(item.optString("type"), item.optString("record_id")); rows = IsmaApi.trashItems() }
+                            catch (e: Exception) { error = e.message ?: "Restauration impossible." }
+                        }
+                    }) { Text("Restaurer") }
+                }
+            }
+        }
+        if (canDelete) Text("La suppression définitive reste gérée depuis le site avec confirmation renforcée.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
+private fun GuideScreen(onBack: () -> Unit, platform: Boolean = false) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (platform) "Administration centrale" else "Guide d'utilisation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        if (platform) {
+            Text("Cet espace est réservé aux administrateurs de la plateforme. Les opérations centrales ne sont pas encore activées dans cette version Android. Utilisez l'interface centrale sécurisée du site pour gérer les entreprises, paiements et abonnements.")
+        } else {
+            Text("Bienvenue dans ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Commencez par enregistrer vos produits et leurs stocks. Utilisez Ventes rapides pour enregistrer les ventes, Facturier pour suivre les factures et paiements, puis Gestion de caisse pour suivre les ouvertures, mouvements et clôtures.")
+            Spacer(Modifier.height(12.dp))
+            Text("Les clients, fournisseurs, achats, dépenses et rapports sont accessibles depuis le menu principal. Les autorisations et les données restent gérées par votre compte d'entreprise sur le serveur.")
         }
     }
 }
