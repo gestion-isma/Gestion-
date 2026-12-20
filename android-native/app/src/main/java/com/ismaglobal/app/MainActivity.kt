@@ -2136,7 +2136,7 @@ private fun GuideScreen(onBack: () -> Unit, platform: Boolean = false) {
             TextButton(onClick = onBack) { Text("Retour") }
         }
         if (platform) {
-            Text("Cet espace est réservé aux administrateurs de la plateforme. Les opérations centrales ne sont pas encore activées dans cette version Android. Utilisez l'interface centrale sécurisée du site pour gérer les entreprises, paiements et abonnements.")
+            Text("Les opérations d’administration centrale sont accessibles aux administrateurs autorisés : gestion des entreprises, suivi des abonnements, vérification des paiements et gestion des administrateurs plateforme.")
         } else {
             Text("Bienvenue dans ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text("Commencez par enregistrer vos produits et leurs stocks. Utilisez Ventes rapides pour enregistrer les ventes, Facturier pour suivre les factures et paiements, puis Gestion de caisse pour suivre les ouvertures, mouvements et clôtures.")
