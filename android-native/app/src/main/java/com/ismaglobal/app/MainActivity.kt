@@ -59,7 +59,8 @@ data class AppUser(
     val company: String,
     val role: String,
     val isCompanyOwner: Boolean = false,
-    val isPlatformAdmin: Boolean = false
+    val isPlatformAdmin: Boolean = false,
+    val platformAdminType: String = "owner"
 )
 
 data class ProductItem(val id: Int, val name: String, val sku: String, val category: String, val stock: Double, val minStock: Double, val salePrice: Double, val purchasePrice: Double = 0.0, val barcode: String = "")
@@ -521,6 +522,14 @@ object IsmaApi {
     }
 
     suspend fun platformSummary(): JSONObject = request("/api/platform/summary")
+
+    suspend fun platformAdministrators(): List<JSONObject> = jsonArray("/api/platform/administrators")
+    suspend fun createPlatformAdministrator(name: String, email: String, password: String): JSONObject =
+        request("/api/platform/administrators", "POST", JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password))
+    suspend fun setPlatformAdministratorActive(id: Int, active: Boolean): JSONObject =
+        request("/api/platform/administrators/$id", "PATCH", JSONObject().put("active", active))
+    suspend fun setPlatformSubscriptionStatus(id: Int, status: String): JSONObject =
+        request("/api/platform/companies/$id/subscription", "PATCH", JSONObject().put("plan", "pro").put("status", status))
     suspend fun platformCompanies(): List<JSONObject> = jsonArray("/api/platform/companies")
     suspend fun platformPayments(): List<JSONObject> = jsonArray("/api/platform/payments")
     suspend fun approvePlatformPayment(id: Int): JSONObject = request("/api/platform/payments/$id/approve", "POST")
@@ -553,7 +562,8 @@ object IsmaApi {
         company = user.optString("companyName"),
         role = user.optString("role"),
         isCompanyOwner = user.optBoolean("isCompanyOwner"),
-        isPlatformAdmin = user.optBoolean("isPlatformAdmin")
+        isPlatformAdmin = user.optBoolean("isPlatformAdmin"),
+        platformAdminType = user.optString("platformAdminType", "owner")
     )
 }
 
@@ -649,6 +659,7 @@ private fun IsmaGlobalApp() {
                     }
                     add("subscription" to "Abonnement")
                     if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
+                    if (user?.isPlatformAdmin == true && user?.platformAdminType != "secondary") add("platform-admins" to "Administrateurs plateforme")
                 }
 
                 ModalNavigationDrawer(
@@ -743,6 +754,7 @@ private fun IsmaGlobalApp() {
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
                                 "platform" -> PlatformAdminScreen(onBack = { page = "dashboard" })
+                                "platform-admins" -> PlatformAdministratorsScreen(onBack = { page = "dashboard" })
                                 else -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
                                     onHistory = { page = "sales-history" }, onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
@@ -756,6 +768,74 @@ private fun IsmaGlobalApp() {
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun PlatformAdministratorsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var administrators by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { administrators = IsmaApi.platformAdministrators() }
+            catch (e: Exception) { error = e.message ?: "Chargement des administrateurs impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Administrateurs plateforme", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Seul le propriétaire principal peut créer ou suspendre les administrateurs secondaires.")
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Text("Créer un administrateur secondaire", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(name, { name = it }, label = { Text("Nom complet") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(password, { password = it }, label = { Text("Mot de passe initial (12 caractères minimum)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    IsmaApi.createPlatformAdministrator(name, email, password)
+                    name = ""; email = ""; password = ""; message = "Administrateur secondaire créé."; refresh()
+                } catch (e: Exception) { error = e.message ?: "Création impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && name.isNotBlank() && email.isNotBlank() && password.length >= 12, modifier = Modifier.fillMaxWidth()) {
+            Text("Créer l'administrateur")
+        }
+        Text("Administrateurs secondaires", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        administrators.forEach { admin ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(admin.optString("full_name"), fontWeight = FontWeight.SemiBold)
+                        Text(admin.optString("email"), style = MaterialTheme.typography.bodySmall)
+                        Text(if (admin.optBoolean("active")) "Actif" else "Suspendu", style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(enabled = !saving, onClick = {
+                        scope.launch {
+                            saving = true
+                            try { IsmaApi.setPlatformAdministratorActive(admin.optInt("id"), !admin.optBoolean("active")); refresh() }
+                            catch (e: Exception) { error = e.message ?: "Modification impossible." }
+                            finally { saving = false }
+                        }
+                    }) { Text(if (admin.optBoolean("active")) "Suspendre" else "Réactiver") }
+                }
+            }
         }
     }
 }
