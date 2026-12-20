@@ -451,6 +451,18 @@ object IsmaApi {
         request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/${java.net.URLEncoder.encode(id, "UTF-8")}/restore", "POST")
     }
 
+
+    suspend fun companySettings(): JSONObject = request("/api/settings/full")
+    suspend fun saveCompanySettings(payload: JSONObject): JSONObject = request("/api/settings", "PUT", payload)
+    suspend fun notificationSettings(): JSONObject = request("/api/settings/notifications")
+    suspend fun saveNotificationSettings(payload: JSONObject): JSONObject = request("/api/settings/notifications", "PUT", payload)
+    suspend fun subscription(): JSONObject = request("/api/subscription")
+    suspend fun subscriptionPayments(): List<JSONObject> = jsonArray("/api/subscription/payments")
+    suspend fun redeemActivationCode(code: String): JSONObject =
+        request("/api/subscription/redeem-code", "POST", JSONObject().put("code", code.trim().uppercase()))
+    suspend fun dataSummary(): JSONObject = request("/api/data/summary")
+    suspend fun backupHistory(): List<JSONObject> = jsonArray("/api/data/backups")
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -537,7 +549,9 @@ private fun IsmaGlobalApp() {
                     "team" to "Équipe & accès",
                     "reports" to "Rapports",
                     "guide" to "Guide d'utilisation",
-                    "profile" to "Mon profil & sécurité"
+                    "profile" to "Mon profil & sécurité",
+                    "settings" to "Paramètres de l'entreprise",
+                    "subscription" to "Abonnement"
                 ) + if (user?.isPlatformAdmin == true) listOf("platform" to "Administration centrale") else emptyList()
 
                 ModalNavigationDrawer(
@@ -624,6 +638,8 @@ private fun IsmaGlobalApp() {
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
                                 "profile" -> ProfileScreen(onBack = { page = "dashboard" })
+                                "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
+                                "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" })
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
@@ -641,6 +657,203 @@ private fun IsmaGlobalApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompanySettingsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var settings by remember { mutableStateOf<JSONObject?>(null) }
+    var notifications by remember { mutableStateOf<JSONObject?>(null) }
+    var legalName by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf("GNF") }
+    var invoicePrefix by remember { mutableStateOf("GES") }
+    var footer by remember { mutableStateOf("Merci pour votre confiance.") }
+    var minStock by remember { mutableStateOf("5") }
+    var taxRate by remember { mutableStateOf("0") }
+    var taxEnabled by remember { mutableStateOf(false) }
+    var requireCustomer by remember { mutableStateOf(false) }
+    var requireSupplier by remember { mutableStateOf(false) }
+    var lowStock by remember { mutableStateOf(true) }
+    var salesNotifications by remember { mutableStateOf(true) }
+    var paymentNotifications by remember { mutableStateOf(true) }
+    var securityNotifications by remember { mutableStateOf(true) }
+    var recipients by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                val data = IsmaApi.companySettings()
+                settings = data
+                val company = data.optJSONObject("company") ?: JSONObject()
+                legalName = company.optString("legal_name", company.optString("name"))
+                phone = company.optString("phone")
+                email = company.optString("email")
+                address = company.optString("address")
+                currency = company.optString("currency", "GNF")
+                invoicePrefix = company.optString("invoice_prefix", "GES")
+                footer = company.optString("document_footer", "Merci pour votre confiance.")
+                minStock = company.optString("default_min_stock", "5")
+                taxRate = company.optString("tax_rate", "0")
+                taxEnabled = company.optBoolean("tax_enabled")
+                requireCustomer = company.optBoolean("require_customer_on_invoice")
+                requireSupplier = company.optBoolean("require_supplier_on_purchase")
+                val n = IsmaApi.notificationSettings()
+                notifications = n
+                val p = n.optJSONObject("preferences") ?: JSONObject()
+                lowStock = p.optBoolean("low_stock", true)
+                salesNotifications = p.optBoolean("sales", true)
+                paymentNotifications = p.optBoolean("payments", true)
+                securityNotifications = p.optBoolean("security", true)
+                recipients = p.optString("recipients")
+            } catch (e: Exception) { error = e.message ?: "Chargement des paramètres impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Paramètres de l'entreprise", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Ces réglages sont enregistrés sur le compte de votre entreprise.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Text("Identité de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(14.dp))
+        Text("Facturation et stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(currency, { currency = it }, label = { Text("Devise (ex. GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(invoicePrefix, { invoicePrefix = it }, label = { Text("Préfixe des factures") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(minStock, { minStock = it }, label = { Text("Seuil de stock par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(taxRate, { taxRate = it }, label = { Text("Taux de taxe (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(taxEnabled, { taxEnabled = it }); Text("Activer la taxe") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireCustomer, { requireCustomer = it }); Text("Client obligatoire sur les factures") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireSupplier, { requireSupplier = it }); Text("Fournisseur obligatoire sur les achats") }
+        OutlinedTextField(footer, { footer = it }, label = { Text("Pied de page des documents") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Spacer(Modifier.height(14.dp))
+        Text("Notifications de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(lowStock, { lowStock = it }); Text("Alertes de stock faible") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(salesNotifications, { salesNotifications = it }); Text("Notifications de ventes") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paymentNotifications, { paymentNotifications = it }); Text("Notifications de paiements") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(securityNotifications, { securityNotifications = it }); Text("Alertes de sécurité") }
+        OutlinedTextField(recipients, { recipients = it }, label = { Text("Destinataires des notifications") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = {
+                scope.launch {
+                    saving = true; error = null; message = null
+                    try {
+                        val payload = JSONObject()
+                            .put("legalName", legalName.trim()).put("phone", phone.trim()).put("email", email.trim())
+                            .put("address", address.trim()).put("currency", currency.trim().uppercase())
+                            .put("invoicePrefix", invoicePrefix.trim()).put("documentFooter", footer)
+                            .put("defaultMinStock", minStock.toDoubleOrNull() ?: throw IOException("Seuil de stock invalide."))
+                            .put("taxRate", taxRate.toDoubleOrNull() ?: throw IOException("Taux de taxe invalide."))
+                            .put("taxEnabled", taxEnabled).put("requireCustomerOnInvoice", requireCustomer)
+                            .put("requireSupplierOnPurchase", requireSupplier)
+                            .put("defaultInvoicePaymentMethod", settings?.optJSONObject("company")?.optString("default_invoice_payment_method") ?: "Espèces")
+                        IsmaApi.saveCompanySettings(payload)
+                        IsmaApi.saveNotificationSettings(JSONObject().put("low_stock", lowStock).put("sales", salesNotifications)
+                            .put("payments", paymentNotifications).put("security", securityNotifications).put("recipients", recipients))
+                        message = "Paramètres enregistrés."
+                        refresh()
+                    } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
+                    finally { saving = false }
+                }
+            },
+            enabled = !saving && !loading && legalName.isNotBlank() && currency.isNotBlank() && invoicePrefix.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Enregistrer les paramètres") }
+        TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
+    }
+}
+
+@Composable
+private fun SubscriptionScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var subscription by remember { mutableStateOf<JSONObject?>(null) }
+    var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var code by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { subscription = IsmaApi.subscription(); payments = IsmaApi.subscriptionPayments() }
+            catch (e: Exception) { error = e.message ?: "Chargement de l'abonnement impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mon abonnement", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        subscription?.let { sub ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(sub.optString("name", "ISMAGLOBAL"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Formule : ${sub.optString("plan", "—").uppercase()}")
+                    Text("État : ${sub.optString("subscription_status", "—")}")
+                    Text("Cycle : ${sub.optString("billing_cycle", "—")}")
+                    if (sub.has("trial_days_remaining")) Text("Jours d'essai restants : ${sub.optInt("trial_days_remaining")}")
+                    Text("Fin de période : ${sub.optString("current_period_end", sub.optString("trial_ends_at", "—"))}")
+                    Text("Paiement manuel Orange Money : ${sub.optString("orange_money_number", "—")}")
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Activer mon abonnement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Saisissez le code d'activation transmis après vérification de votre paiement. Un code est personnel à votre entreprise et ne peut être utilisé qu'une seule fois.")
+        OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Code d'activation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    val result = IsmaApi.redeemActivationCode(code)
+                    message = result.optString("message", "Code accepté.")
+                    code = ""; refresh()
+                } catch (e: Exception) { error = e.message ?: "Activation impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Valider le code")
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Historique des paiements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (payments.isEmpty() && !loading) Text("Aucun paiement enregistré.")
+        payments.forEach { p ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("${p.optString("plan_code").uppercase()} · ${p.optString("billing_cycle")}", fontWeight = FontWeight.SemiBold)
+                    Text("${p.optString("amount_gnf")} GNF · ${p.optString("status")}")
+                    Text(p.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                    if (p.optString("rejection_reason").isNotBlank()) Text(p.optString("rejection_reason"), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
     }
 }
 
