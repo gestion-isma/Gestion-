@@ -301,6 +301,9 @@ object IsmaApi {
 
     suspend fun profile(): JSONObject = request("/api/profile")
 
+    suspend fun appearance(): JSONObject = request("/api/appearance")
+    suspend fun saveAppearance(payload: JSONObject): JSONObject = request("/api/appearance", "PUT", payload)
+
     suspend fun updateProfile(name: String, email: String, phone: String): JSONObject =
         request("/api/profile", "PATCH", JSONObject().put("fullName", name.trim()).put("email", email.trim()).put("phone", phone.trim()))
 
@@ -2645,6 +2648,12 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
 private fun ProfileScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<JSONObject?>(null) }
+    var theme by remember { mutableStateOf("light") }
+    var fontScale by remember { mutableStateOf("1") }
+    var accent by remember { mutableStateOf("blue") }
+    var fontFamily by remember { mutableStateOf("system") }
+    var density by remember { mutableStateOf("comfortable") }
+    var sidebar by remember { mutableStateOf("normal") }
     var sessions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -2666,6 +2675,13 @@ private fun ProfileScreen(onBack: () -> Unit) {
                 fullName = p.optString("full_name")
                 email = p.optString("email")
                 phone = p.optString("phone")
+                val appearanceData = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
+                theme = appearanceData.optString("theme", "light")
+                fontScale = appearanceData.optString("fontScale", "1")
+                accent = appearanceData.optString("accent", "blue")
+                fontFamily = appearanceData.optString("fontFamily", "system")
+                density = appearanceData.optString("density", "comfortable")
+                sidebar = appearanceData.optString("sidebar", "normal")
                 sessions = try { IsmaApi.securitySessions() } catch (_: Exception) { emptyList() }
             } catch (e: Exception) { error = e.message ?: "Impossible de charger le profil." }
             finally { loading = false }
@@ -2721,6 +2737,26 @@ private fun ProfileScreen(onBack: () -> Unit) {
             Text("Modifier le mot de passe")
         }
 
+        Spacer(Modifier.height(20.dp))
+        Text("Préférences d'affichage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Ces préférences sont enregistrées sur votre compte personnel.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(theme, { theme = it }, label = { Text("Thème : light, dark ou system") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(fontScale, { fontScale = it }, label = { Text("Taille du texte : 0.9, 0.95, 1, 1.1 ou 1.2") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(accent, { accent = it }, label = { Text("Couleur : blue, indigo, teal, green, violet, orange") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(fontFamily, { fontFamily = it }, label = { Text("Police : system, arial, georgia, verdana") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(density, { density = it }, label = { Text("Densité : comfortable ou compact") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(sidebar, { sidebar = it }, label = { Text("Menu : normal ou compact") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    IsmaApi.saveAppearance(JSONObject().put("theme", theme).put("fontScale", fontScale).put("accent", accent)
+                        .put("fontFamily", fontFamily).put("density", density).put("sidebar", sidebar))
+                    message = "Préférences enregistrées."
+                } catch (e: Exception) { error = e.message ?: "Enregistrement des préférences impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading, modifier = Modifier.fillMaxWidth()) { Text("Enregistrer les préférences") }
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Sessions actives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
