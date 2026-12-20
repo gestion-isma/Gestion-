@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Payments
@@ -491,7 +490,7 @@ private fun DashboardScreen(
         }
         Spacer(Modifier.height(8.dp))
         FilledTonalButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.History, null)
+            Icon(Icons.Default.ReceiptLong, null)
             Spacer(Modifier.width(8.dp))
             Text("Historique des ventes")
         }
