@@ -119,7 +119,7 @@ object IsmaApi {
             val array = org.json.JSONArray(raw)
             (0 until array.length()).map { i ->
                 val item = array.getJSONObject(i)
-                ProductItem(item.optInt("id"), item.optString("name"), item.optString("sku"), item.optString("category"), item.optDouble("stock"), item.optDouble("min_stock", 5.0), item.optDouble("suggested_price"))
+                ProductItem(item.optInt("id"), item.optString("name"), item.optString("sku"), item.optString("category"), item.optDouble("stock"), item.optDouble("min_stock", 5.0), item.optDouble("suggested_price"), item.optDouble("purchase_price"), item.optString("barcode"))
             }
         }
     }
