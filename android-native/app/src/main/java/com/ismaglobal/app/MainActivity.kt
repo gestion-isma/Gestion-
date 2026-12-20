@@ -3403,6 +3403,15 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    val avatarPreview = remember(avatarUrl) {
+        try {
+            val encoded = avatarUrl.substringAfter(",", "")
+            if (avatarUrl.startsWith("data:image/") && encoded.isNotBlank()) {
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            } else null
+        } catch (_: Exception) { null }
+    }
     if (confirmAccountDeletion) {
         AlertDialog(
             onDismissRequest = { if (!saving) confirmAccountDeletion = false },
@@ -3436,6 +3445,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
 
         Text("Informations personnelles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(fullName, { fullName = it }, label = { Text("Nom complet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        avatarPreview?.let { Image(it, contentDescription = "Photo de profil", modifier = Modifier.size(88.dp), contentScale = ContentScale.Crop) }
         OutlinedButton(onClick = { profilePhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
             Text(if (avatarName.isNotBlank()) "Photo sélectionnée : $avatarName" else if (avatarUrl.isNotBlank()) "Remplacer la photo de profil" else "Ajouter une photo de profil")
         }
