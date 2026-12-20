@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Logout
@@ -158,6 +159,22 @@ object IsmaApi {
             .put("requestKey", java.util.UUID.randomUUID().toString())
         return request("/api/quick-sales", "POST", payload)
     }
+
+    suspend fun expenses(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/expenses").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger les dépenses." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun createExpense(label: String, amount: Double, category: String, note: String): JSONObject =
+        request("/api/expenses", "POST", JSONObject().put("label", label.trim()).put("amount", amount).put("category", category).put("note", note.trim()))
 
     suspend fun contacts(kind: String): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         require(kind == "customers" || kind == "suppliers")
@@ -307,6 +324,7 @@ private fun IsmaGlobalApp() {
     var showingHistory by remember { mutableStateOf(false) }
     var showingInvoices by remember { mutableStateOf(false) }
     var showingContacts by remember { mutableStateOf(false) }
+    var showingExpenses by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -357,6 +375,8 @@ private fun IsmaGlobalApp() {
                 InvoicesScreen(onBack = { showingInvoices = false })
             } else if (showingContacts) {
                 ContactsScreen(onBack = { showingContacts = false })
+            } else if (showingExpenses) {
+                ExpensesScreen(onBack = { showingExpenses = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -365,6 +385,7 @@ private fun IsmaGlobalApp() {
                     onHistory = { showingHistory = true },
                     onInvoices = { showingInvoices = true },
                     onContacts = { showingContacts = true },
+                    onExpenses = { showingExpenses = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -430,6 +451,7 @@ private fun DashboardScreen(
     onHistory: () -> Unit,
     onInvoices: () -> Unit,
     onContacts: () -> Unit,
+    onExpenses: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -484,6 +506,12 @@ private fun DashboardScreen(
             Icon(Icons.Default.People, null)
             Spacer(Modifier.width(8.dp))
             Text("Clients et fournisseurs")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onExpenses, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Payments, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Dépenses")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -1089,5 +1117,96 @@ private fun ContactsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun ExpensesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var expenses by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var label by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Autre") }
+    var note by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { expenses = IsmaApi.expenses() }
+            catch (e: Exception) { error = e.message ?: "Impossible de charger les dépenses." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Dépenses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        Text("Enregistrer une dépense", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(label, { label = it }, label = { Text("Libellé *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(amount, { amount = it }, label = { Text("Montant (GNF) *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Catégorie : $category") }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf("Loyer","Transport","Électricité","Eau","Salaires","Fournitures","Entretien","Autre").forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { category = option; expanded = false })
+                }
+            }
+        }
+        OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+        Button(
+            onClick = {
+                scope.launch {
+                    saving = true; error = null; message = null
+                    try {
+                        val value = amount.toDoubleOrNull()
+                        if (label.isBlank() || value == null || !value.isFinite() || value <= 0) throw IOException("Saisissez un libellé et un montant positif.")
+                        IsmaApi.createExpense(label, value, category, note)
+                        label = ""; amount = ""; note = ""
+                        message = "Dépense enregistrée."
+                        refresh()
+                    } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
+                    finally { saving = false }
+                }
+            },
+            enabled = !saving && !loading && label.isNotBlank() && amount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (saving) "Enregistrement..." else "Enregistrer la dépense") }
+
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Historique des dépenses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        val total = expenses.sumOf { it.optDouble("amount") }
+        Text("Total affiché : ${money(total)} GNF", fontWeight = FontWeight.SemiBold)
+        expenses.forEach { item ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.optString("label"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${money(item.optDouble("amount"))} GNF", fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(item.optString("category"), style = MaterialTheme.typography.bodySmall)
+                    if (item.optString("note").isNotBlank()) Text(item.optString("note"), style = MaterialTheme.typography.bodySmall)
+                    val created = item.optString("created_at")
+                    if (created.isNotBlank()) Text(created.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        if (expenses.isEmpty() && !loading) Text("Aucune dépense enregistrée.")
     }
 }
