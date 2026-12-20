@@ -3928,23 +3928,52 @@ private fun SettingsHubScreen(
 }
 @Composable
 private fun SettingsHubEntry(title: String, description: String, onClick: () -> Unit) {
+    val glyph = when (title) {
+        "Mon profil" -> "♙"
+        "Apparence et personnalisation" -> "◐"
+        "Sécurité et confidentialité" -> "◇"
+        "Entreprise et documents" -> "▣"
+        "Langue et région" -> "文"
+        "Utilisateurs et permissions" -> "♧"
+        "Magasin et établissement" -> "⌂"
+        "Fonctionnement des modules" -> "⚙"
+        "Paiement" -> "₣"
+        "Notifications" -> "♢"
+        "Suppression définitive" -> "!"
+        "Sauvegarde et données" -> "▤"
+        "Abonnement et facturation" -> "★"
+        else -> "•"
+    }
+    val accent = if (title in listOf("Paiement", "Notifications", "Abonnement et facturation")) {
+        MaterialTheme.colorScheme.secondary
+    } else MaterialTheme.colorScheme.primary
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp
     ) {
         Row(
-                Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                color = accent.copy(alpha = 0.12f)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Text(glyph, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.Bold)
                 }
-                Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
             }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(3.dp))
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = accent)
+        }
     }
 }
 
