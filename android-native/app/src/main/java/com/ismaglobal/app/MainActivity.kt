@@ -263,6 +263,25 @@ object IsmaApi {
 
     suspend fun reports(range: String): JSONObject = request("/api/reports?range=$range")
 
+    suspend fun team(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/team").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger l'équipe." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun createTeamMember(name: String, email: String, password: String, role: String): JSONObject =
+        request("/api/team", "POST", JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password).put("role", role))
+
+    suspend fun setTeamMemberActive(id: Int, active: Boolean): JSONObject =
+        request("/api/team/$id", "PATCH", JSONObject().put("active", active))
+
     suspend fun expenses(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/expenses").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -431,6 +450,7 @@ private fun IsmaGlobalApp() {
     var showingExpenses by remember { mutableStateOf(false) }
     var showingPurchases by remember { mutableStateOf(false) }
     var showingReports by remember { mutableStateOf(false) }
+    var showingTeam by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -488,6 +508,8 @@ private fun IsmaGlobalApp() {
                 PurchasesScreen(onBack = { showingPurchases = false })
             } else if (showingReports) {
                 ReportsScreen(onBack = { showingReports = false })
+            } else if (showingTeam) {
+                TeamScreen(onBack = { showingTeam = false }, currentUserEmail = user?.email.orEmpty())
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -499,6 +521,7 @@ private fun IsmaGlobalApp() {
                     onExpenses = { showingExpenses = true },
                     onPurchases = { showingPurchases = true },
                     onReports = { showingReports = true },
+                    onTeam = { showingTeam = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -567,6 +590,7 @@ private fun DashboardScreen(
     onExpenses: () -> Unit,
     onPurchases: () -> Unit,
     onReports: () -> Unit,
+    onTeam: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -639,6 +663,14 @@ private fun DashboardScreen(
             Icon(Icons.Default.ReceiptLong, null)
             Spacer(Modifier.width(8.dp))
             Text("Rapports et analyses")
+        }
+        if (user.role in listOf("Administrateur", "Gérant", "Comptable")) {
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(onClick = onTeam, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.People, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Équipe et employés")
+            }
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -1454,6 +1486,103 @@ private fun ReportsScreen(onBack: () -> Unit) {
         }
         TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser les rapports") }
         Text("Les chiffres suivent les calculs fournis par le serveur ISMAGLOBAL et les droits du compte connecté.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+
+@Composable
+private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String) {
+    val scope = rememberCoroutineScope()
+    var members by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("Vendeur") }
+    var roleMenu by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try { members = IsmaApi.team() }
+            catch (e: Exception) { error = e.message ?: "Impossible de charger l'équipe." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Équipe et employés", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        Text("Créer un compte employé", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(name, { name = it }, label = { Text("Nom complet *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(password, { password = it }, label = { Text("Mot de passe (8 caractères minimum) *") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Box {
+            OutlinedButton(onClick = { roleMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Rôle : $role") }
+            DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
+                listOf("Vendeur", "Caissier", "Magasinier", "Comptable", "Gérant", "Administrateur").forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { role = option; roleMenu = false })
+                }
+            }
+        }
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    if (name.isBlank() || !email.contains("@") || password.length < 8) throw IOException("Vérifiez le nom, l'adresse e-mail et le mot de passe (8 caractères minimum).")
+                    IsmaApi.createTeamMember(name, email, password, role)
+                    name = ""; email = ""; password = ""; role = "Vendeur"
+                    message = "Compte employé créé."
+                    refresh()
+                } catch (e: Exception) { error = e.message ?: "Création impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && name.isNotBlank() && email.contains("@") && password.length >= 8, modifier = Modifier.fillMaxWidth()) {
+            Text(if (saving) "Création..." else "Créer l'employé")
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Comptes de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        members.forEach { member ->
+            val memberEmail = member.optString("email")
+            val active = member.optBoolean("active")
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(member.optString("full_name"), fontWeight = FontWeight.SemiBold)
+                    Text(memberEmail, style = MaterialTheme.typography.bodySmall)
+                    Text("${member.optString("role")} · ${member.optString("location_name").ifBlank { "Sans établissement" }}")
+                    Text(if (active) "Compte actif" else "Compte suspendu", color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                    if (!memberEmail.equals(currentUserEmail, ignoreCase = true)) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                saving = true; error = null; message = null
+                                try {
+                                    IsmaApi.setTeamMemberActive(member.optInt("id"), !active)
+                                    message = if (active) "Compte employé suspendu." else "Compte employé réactivé."
+                                    refresh()
+                                } catch (e: Exception) { error = e.message ?: "Modification impossible." }
+                                finally { saving = false }
+                            }
+                        }, enabled = !saving) { Text(if (active) "Suspendre" else "Réactiver") }
+                    }
+                }
+            }
+        }
+        if (members.isEmpty() && !loading) Text("Aucun compte employé trouvé.")
+        Text("La création et la suspension sont vérifiées par le serveur selon les droits du compte connecté. Le compte propriétaire reste protégé.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
