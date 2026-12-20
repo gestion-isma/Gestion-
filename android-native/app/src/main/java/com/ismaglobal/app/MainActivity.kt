@@ -578,12 +578,28 @@ private fun IsmaGlobalApp() {
         } finally { loading = false }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF10243D),
-        secondary = androidx.compose.ui.graphics.Color(0xFF2563EB),
+    val accentColor = when (appearance.optString("accent", "blue")) {
+        "indigo" -> androidx.compose.ui.graphics.Color(0xFF4F46E5)
+        "teal" -> androidx.compose.ui.graphics.Color(0xFF0F766E)
+        "green" -> androidx.compose.ui.graphics.Color(0xFF15803D)
+        "violet" -> androidx.compose.ui.graphics.Color(0xFF7C3AED)
+        "orange" -> androidx.compose.ui.graphics.Color(0xFFEA580C)
+        else -> androidx.compose.ui.graphics.Color(0xFF2563EB)
+    }
+    val darkMode = appearance.optString("theme", "light") == "dark"
+    val scheme = if (darkMode) darkColorScheme(
+        primary = accentColor, secondary = accentColor,
+        background = androidx.compose.ui.graphics.Color(0xFF0F172A),
+        surface = androidx.compose.ui.graphics.Color(0xFF1E293B)
+    ) else lightColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF10243D), secondary = accentColor,
         background = androidx.compose.ui.graphics.Color(0xFFF5F7FB),
         surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
-    )) {
+    )
+    MaterialTheme(colorScheme = scheme) {
+        val density = LocalDensity.current
+        val textScale = appearance.optString("fontScale", "1").toFloatOrNull() ?: 1f
+        CompositionLocalProvider(LocalDensity provides density.copy(fontScale = density.fontScale * textScale)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -591,7 +607,7 @@ private fun IsmaGlobalApp() {
                 LoginScreen(loading = loading, error = error, onLogin = { email, password ->
                     scope.launch {
                         loading = true; error = null
-                        try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard(); page = "dashboard" }
+                        try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard(); appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject(); page = "dashboard" }
                         catch (e: Exception) { error = e.message ?: "Connexion impossible." }
                         finally { loading = false }
                     }
