@@ -3167,6 +3167,7 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var customersLoadError by remember { mutableStateOf<String?>(null) }
     var suppliersLoadError by remember { mutableStateOf<String?>(null) }
     var contactSearch by remember { mutableStateOf("") }
+    var archiveContact by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
@@ -3185,6 +3186,28 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
         }
     }
     LaunchedEffect(Unit) { refresh() }
+
+    if (archiveContact != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) archiveContact = null },
+            title = { Text("Placer ce contact dans la corbeille ?") },
+            text = { Text("Le contact pourra être restauré depuis la corbeille. Les historiques comptables restent protégés par le serveur.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    val target = archiveContact ?: return@TextButton
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.archiveItem(target.second, target.first.optInt("id"))
+                            archiveContact = null; message = "Contact placé dans la corbeille."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "Archivage impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text("Confirmer") }
+            },
+            dismissButton = { TextButton(onClick = { archiveContact = null }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3264,6 +3287,9 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                                     finally { loading = false }
                                 }
                             }) { Text("Voir l'historique") }
+                        }
+                        TextButton(onClick = { archiveContact = item to if (kind == "customers") "Client" else "Fournisseur" }, enabled = !saving) {
+                            Text("Placer dans la corbeille")
                         }
                     }
                 }
