@@ -1066,6 +1066,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var pendingPayment by remember { mutableStateOf<JSONObject?>(null) }
     var action by remember { mutableStateOf("") }
+    var subscriptionMenuFor by remember { mutableStateOf<Int?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -1148,6 +1149,22 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                     Text("ID ${c.optInt("id")} · ${c.optString("owner_name")} · ${c.optString("email")}")
                     Text("État : ${c.optString("status")} · Abonnement : ${c.optString("subscription_status")}")
                     Text("Utilisateurs : ${c.optInt("users_count")} · Formule : ${c.optString("plan")}")
+                    Box {
+                        OutlinedButton(onClick = { subscriptionMenuFor = c.optInt("id") }, enabled = !saving) { Text("Gérer l'abonnement") }
+                        DropdownMenu(expanded = subscriptionMenuFor == c.optInt("id"), onDismissRequest = { subscriptionMenuFor = null }) {
+                            listOf("trialing" to "Mettre en essai", "active" to "Activer l'abonnement", "suspended" to "Suspendre l'abonnement", "cancelled" to "Annuler l'abonnement").forEach { (status, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    subscriptionMenuFor = null
+                                    scope.launch {
+                                        saving = true; error = null
+                                        try { IsmaApi.setPlatformSubscriptionStatus(c.optInt("id"), status); message = "Statut d'abonnement mis à jour."; refresh() }
+                                        catch (e: Exception) { error = e.message ?: "Modification impossible." }
+                                        finally { saving = false }
+                                    }
+                                })
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (c.optString("status") != "active") OutlinedButton(enabled = !saving, onClick = {
                             scope.launch { saving = true; try { IsmaApi.setPlatformCompanyStatus(c.optInt("id"), "active"); message = "Entreprise réactivée."; refresh() } catch (e: Exception) { error = e.message } finally { saving = false } }
