@@ -6,3 +6,8 @@ data/
 # Sauvegardes PostgreSQL locales
 backups/
 *.dump
+
+# Android signing material (never commit)
+android/keystore/
+*.keystore
+*.jks
