@@ -864,12 +864,21 @@ private fun IsmaGlobalApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var appearance by remember { mutableStateOf(JSONObject()) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     LaunchedEffect(Unit) {
         try {
             user = IsmaApi.currentUser()
             if (user != null) {
+                val navigationPrefs = context.getSharedPreferences("ismaglobal_navigation", Context.MODE_PRIVATE)
+                val savedPageKey = "last_page_${user!!.email.lowercase()}_${user!!.company}"
+                val savedPage = navigationPrefs.getString(savedPageKey, "dashboard") ?: "dashboard"
+                val allowedPages = setOf("dashboard", "products", "inventory", "sales", "invoices", "trash", "customers", "suppliers", "purchases", "expenses", "cash", "team", "reports", "guide", "profile", "settings-hub", "settings", "permissions", "data", "subscription", "platform", "platform-admins")
+                val roleCanManageCompany = user!!.isCompanyOwner || user!!.role in listOf("Administrateur", "Gérant") || user!!.isPlatformAdmin
+                page = savedPage.takeIf { it in allowedPages &&
+                    (it !in setOf("settings", "permissions", "data") || roleCanManageCompany) &&
+                    (it !in setOf("platform", "platform-admins") || user!!.isPlatformAdmin) } ?: "dashboard"
                 dashboard = IsmaApi.dashboard()
                 appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
             }
@@ -877,6 +886,16 @@ private fun IsmaGlobalApp() {
             user = null
             error = e.message ?: "Impossible de vérifier la session. Vérifiez votre connexion."
         } finally { loading = false }
+    }
+
+    LaunchedEffect(user?.email, user?.company, page, loading) {
+        val activeUser = user
+        if (activeUser != null && !loading) {
+            context.getSharedPreferences("ismaglobal_navigation", Context.MODE_PRIVATE)
+                .edit()
+                .putString("last_page_${activeUser.email.lowercase()}_${activeUser.company}", page)
+                .apply()
+        }
     }
 
     val accentColor = when (appearance.optString("accent", "blue")) {
