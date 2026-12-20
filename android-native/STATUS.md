@@ -130,3 +130,12 @@ Les dernières révisions rapprochent les parcours natifs des actions réellemen
 - Les compilations automatiques des anciennes révisions ont rencontré ponctuellement une limitation Maven Central HTTP 429 (trop de requêtes), qui n'est pas une erreur de compilation Kotlin. Le workflow est maintenant configuré pour annuler les compilations remplacées et éviter leur concurrence.
 - La compilation de la dernière révision et les tests fonctionnels des parcours doivent être confirmés avant de livrer un nouvel APK.
 - Une vérification visuelle et fonctionnelle sur un appareil Android réel reste nécessaire ; elle n'est pas revendiquée ici.
+
+
+## Correctif du panneau des paramètres — 20 décembre 2026
+- Les rubriques du compte ouvrent maintenant directement la section ciblée : profil, apparence ou sécurité.
+- Les rubriques de l'entreprise transmettent une section de destination précise et déplacent l'écran vers le bon groupe de réglages au lieu d'afficher systématiquement le début du formulaire.
+- Correction du routage « Utilisateurs et permissions » : ouverture de l'éditeur des permissions par rôle, y compris depuis l'écran Équipe.
+- Les retours des écrans de configuration permettent de revenir au panneau des paramètres.
+- Refonte visuelle des entrées du panneau : cartes mieux hiérarchisées, icônes, accents bleu/orange, contraste et zones tactiles plus claires.
+- Ces changements restent sur android-native-foundation. La compilation de cette révision et les essais sur appareil doivent encore être confirmés.
