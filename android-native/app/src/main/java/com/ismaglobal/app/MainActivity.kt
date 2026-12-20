@@ -3301,6 +3301,7 @@ private fun PreferenceDropdown(
 @Composable
 private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}, onAccountDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var theme by remember { mutableStateOf("light") }
     var fontScale by remember { mutableStateOf("1") }
@@ -3328,9 +3329,9 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
     val profilePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
-                val mime = LocalContext.current.contentResolver.getType(uri).orEmpty().lowercase()
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
                 if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
-                val bytes = LocalContext.current.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IOException("Lecture de la photo impossible.")
                 if (bytes.size > 400 * 1024) throw IOException("La photo doit faire 400 Ko maximum. Réduisez sa taille avant de l'ajouter.")
                 avatarUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
