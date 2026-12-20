@@ -2057,6 +2057,8 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<JSONObject?>(null) }
     var currentPassword by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf("Tous") }
     val scope = rememberCoroutineScope()
     fun refresh() {
         scope.launch {
@@ -2066,6 +2068,14 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    val types = listOf("Tous") + rows.map { it.optString("type").ifBlank { "Autre" } }.distinct().sorted()
+    val filteredRows = rows.filter { item ->
+        val type = item.optString("type").ifBlank { "Autre" }
+        val query = search.trim().lowercase()
+        (selectedType == "Tous" || type == selectedType) &&
+            (query.isBlank() || listOf(item.optString("label"), type, item.optString("deleted_at"), item.optString("deleted_by_name"), item.optString("record_id"))
+                .any { it.lowercase().contains(query) })
+    }
     if (target != null) {
         AlertDialog(
             onDismissRequest = { if (!saving) { target = null; currentPassword = "" } },
@@ -2100,11 +2110,22 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
         }
         Text("Les éléments archivés restent récupérables selon les règles du serveur.")
         Spacer(Modifier.height(12.dp))
+        OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Rechercher dans la corbeille") }, singleLine = true)
+        if (types.size > 1) {
+            Text("Type d’élément", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                types.forEach { type -> FilterChip(selected = selectedType == type, onClick = { selectedType = type }, label = { Text(type) }) }
+            }
+        }
+        Text("${filteredRows.size} élément(s) affiché(s) sur ${rows.size}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
         OutlinedButton(onClick = { refresh() }, enabled = !loading && !saving) { Text("Actualiser") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!loading && rows.isEmpty() && error == null) Text("La corbeille est vide.", modifier = Modifier.padding(top = 20.dp))
-        rows.forEach { item ->
+        if (!loading && rows.isNotEmpty() && filteredRows.isEmpty()) Text("Aucun élément ne correspond à votre recherche ou à ce filtre.", modifier = Modifier.padding(top = 20.dp))
+        filteredRows.forEach { item ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(item.optString("label", "Élément archivé"), fontWeight = FontWeight.SemiBold)
@@ -2113,7 +2134,7 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = {
                         scope.launch {
-                            saving = true
+                            saving = true; error = null
                             try { IsmaApi.restoreTrash(item.optString("type"), item.optString("record_id")); refresh() }
                             catch (e: Exception) { error = e.message ?: "Restauration impossible." }
                             finally { saving = false }
@@ -2130,18 +2151,49 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
 
 @Composable
 private fun GuideScreen(onBack: () -> Unit, platform: Boolean = false) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (platform) "Administration centrale" else "Guide d'utilisation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
         if (platform) {
-            Text("Les opérations d’administration centrale sont accessibles aux administrateurs autorisés : gestion des entreprises, suivi des abonnements, vérification des paiements et gestion des administrateurs plateforme.")
+            Text("Les opérations d’administration centrale sont réservées aux administrateurs plateforme autorisés.")
+            GuideBlock("Entreprises", "Consultez les espaces professionnels, vérifiez leur état et utilisez les actions d’administration uniquement après avoir contrôlé l’entreprise concernée.")
+            GuideBlock("Abonnements et paiements", "Examinez la formule, les échéances et l’historique. Pour un paiement manuel, vérifiez le reçu et la réception effective des fonds avant toute validation.")
+            GuideBlock("Justificatifs", "Contrôlez le montant, la référence, la date et l’entreprise. Un fichier envoyé par un client n’est jamais, à lui seul, une preuve de réception d’argent.")
+            GuideBlock("Administrateurs plateforme", "Attribuez les accès avec prudence. Ne partagez pas les identifiants et conservez au minimum les privilèges nécessaires.")
         } else {
-            Text("Bienvenue dans ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Commencez par enregistrer vos produits et leurs stocks. Utilisez Ventes rapides pour enregistrer les ventes, Facturier pour suivre les factures et paiements, puis Gestion de caisse pour suivre les ouvertures, mouvements et clôtures.")
-            Spacer(Modifier.height(12.dp))
-            Text("Les clients, fournisseurs, achats, dépenses et rapports sont accessibles depuis le menu principal. Les autorisations et les données restent gérées par votre compte d'entreprise sur le serveur.")
+            Text("CENTRE D’ASSISTANCE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Bienvenue dans votre guide", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Suivez les étapes dans l’ordre lors de votre première utilisation. Vous pouvez revenir ici à tout moment pour retrouver une explication.")
+            GuideBlock("1. Configurez votre entreprise", "Ouvrez Paramètres pour renseigner le nom, les coordonnées, le logo, la devise, le fuseau horaire et les informations de facturation. Vérifiez les informations qui apparaîtront sur vos documents.")
+            GuideBlock("2. Ajoutez vos produits", "Dans Produits et stocks, créez une fiche par article avec son nom, sa référence, son prix d’achat, son prix de vente et son stock initial. Utilisez des références faciles à retrouver.")
+            GuideBlock("3. Organisez votre équipe", "Invitez chaque collaborateur avec son propre compte et attribuez uniquement les permissions nécessaires à son rôle. Vérifiez les droits avant de confier des opérations sensibles.")
+            Text("Les opérations quotidiennes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            GuideBlock("Produits et stocks", "Consultez les articles, recherchez un produit, créez ou modifiez une fiche et surveillez les quantités disponibles. Enregistrez les entrées et sorties dans les fonctions prévues pour conserver un historique cohérent.")
+            GuideBlock("Inventaire et mouvements", "Effectuez un comptage physique, comparez les quantités réelles à celles du système et contrôlez les écarts avant de valider un ajustement.")
+            GuideBlock("Ventes rapides", "Sélectionnez les articles, indiquez les quantités et vérifiez le montant avant d’enregistrer la vente. Contrôlez le moyen de paiement et le rendu éventuel de monnaie.")
+            GuideBlock("Factures", "Créez une facture, ajoutez les articles et les informations du client, vérifiez les prix et les totaux, puis enregistrez-la. Suivez les paiements partiels et utilisez l’impression ou le partage PDF pour transmettre le document.")
+            GuideBlock("Clients", "Enregistrez les coordonnées utiles et consultez l’historique des opérations associées à chaque client. Vérifiez les informations avant de créer une facture.")
+            GuideBlock("Fournisseurs, achats et livraisons", "Créez les fiches fournisseurs, enregistrez les achats et les livraisons réellement reçues, puis suivez les avances, paiements et soldes dus. Vérifiez le fournisseur concerné avant chaque règlement.")
+            GuideBlock("Dépenses et caisse", "Enregistrez chaque dépense avec sa date, son montant et son motif. Comparez les mouvements de caisse avec l’argent réellement disponible et justifiez les écarts.")
+            GuideBlock("Rapports", "Analysez les ventes, achats, dépenses et stocks sur la période choisie. Vérifiez les dates et la période avant de tirer une conclusion.")
+            Text("Bonnes pratiques et sécurité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            GuideBlock("Saisir les opérations au bon moment", "Enregistrez ventes, achats, dépenses et règlements lorsqu’ils ont réellement lieu. Évitez les doubles saisies et contrôlez les confirmations.")
+            GuideBlock("Protéger votre compte", "Ne partagez jamais votre mot de passe ou vos codes de connexion. Déconnectez-vous sur un appareil partagé et révoquez les sessions inconnues.")
+            GuideBlock("Vérifier avant de valider", "Contrôlez les montants, quantités, clients et fournisseurs avant toute validation définitive. Les suppressions définitives peuvent être irréversibles.")
+            GuideBlock("Conserver des sauvegardes", "Exportez régulièrement les données et conservez les justificatifs importants dans un endroit sûr. Vérifiez qu’une sauvegarde peut être restaurée avant de vous y fier.")
+            Text("En cas de difficulté, notez le nom de la rubrique, l’action effectuée et le message d’erreur exact afin de faciliter le diagnostic.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun GuideBlock(title: String, description: String) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(description, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
