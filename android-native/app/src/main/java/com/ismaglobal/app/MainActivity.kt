@@ -549,10 +549,10 @@ private fun IsmaGlobalApp() {
                     "team" to "Équipe & accès",
                     "reports" to "Rapports",
                     "guide" to "Guide d'utilisation",
-                    "profile" to "Mon profil & sécurité",
-                    "settings" to "Paramètres de l'entreprise",
-                    "subscription" to "Abonnement"
-                ) + if (user?.isPlatformAdmin == true) listOf("platform" to "Administration centrale") else emptyList()
+                    "profile" to "Mon profil & sécurité"
+                ) + if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.isPlatformAdmin == true) listOf("settings" to "Paramètres de l'entreprise") else emptyList() +
+                    listOf("subscription" to "Abonnement") +
+                    if (user?.isPlatformAdmin == true) listOf("platform" to "Administration centrale") else emptyList()
 
                 ModalNavigationDrawer(
                     drawerState = drawerState,
