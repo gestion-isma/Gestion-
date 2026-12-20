@@ -2102,10 +2102,8 @@ private fun InventoryScreen(onBack: () -> Unit) {
         scope.launch {
             loading = true; error = null
             try {
-                val result = kotlinx.coroutines.async { IsmaApi.stockMovements() }
-                val catalog = kotlinx.coroutines.async { IsmaApi.products() }
-                rows = result.await()
-                products = catalog.await()
+                rows = IsmaApi.stockMovements()
+                products = IsmaApi.products()
                 if (selectedProductId.isBlank() && products.isNotEmpty()) selectedProductId = products.first().id.toString()
             } catch (e: Exception) { error = e.message ?: "Chargement impossible." }
             finally { loading = false }
