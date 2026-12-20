@@ -1028,8 +1028,6 @@ private fun IsmaGlobalApp() {
                         "reports" to "Rapports",
                         "guide" to "Guide d'utilisation",
                     ))
-                    if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true) {
-                    }
                     if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
                     if (user?.isPlatformAdmin == true && user?.platformAdminType != "secondary") add("platform-admins" to "Administrateurs plateforme")
                 }
