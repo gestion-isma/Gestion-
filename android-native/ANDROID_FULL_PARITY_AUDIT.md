@@ -33,7 +33,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Achats, détails et livraisons | Présent | Vérifier l'intégralité des détails et historiques |
 | Dépenses | Présent en lecture/création | Comparer toutes les actions de ligne du site |
 | Caisse : ouverture, mouvements, clôture, historique | Présent | Tester clôture et calculs avec jeu de test |
-| Rapports jour/mois/année | Présent partiellement | Comparer toutes les métriques et fuseaux horaires |
+| Rapports jour/mois/année | Indicateurs principaux présents ; comparaison exhaustive des métriques web encore à faire | Comparer les 7 indicateurs du site (CA, nombre de ventes, encaissé, dépenses, achats, créances, valeur du stock, marge brute) et fuseaux horaires |
 | Équipe et activation/suspension | Présent | Tester restrictions et erreurs |
 | Permissions des rôles | Présent | Tester chaque permission avec plusieurs comptes |
 | Paramètres entreprise | Présent | Tester chaque champ et vérifier la persistance côté site |
@@ -61,7 +61,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 
 ## Écarts techniques à traiter
 
-1. **Pagination et plafonds serveur :** certaines listes côté serveur sont plafonnées. Une interface native ne peut pas afficher les données qui ne sont jamais renvoyées. Inventorier chaque requête SQL et ajouter une pagination serveur documentée sans changer les règles métier.
+1. **Pagination et plafonds serveur :** l'inspection de `server.js` confirme notamment : factures 100, historique des ventes 200, ventes rapides 150, dépenses 500, audit 200, mouvements de stock 300, achats 300, paiements fournisseurs 300, historique de caisse 100, notifications 100, activité de sécurité 150, sauvegardes 100, paiements d'entreprise 50 et paiements centraux 200. Les produits et plusieurs répertoires ne présentent pas de limite explicite dans ces routes. Une interface native ne peut pas afficher les enregistrements qui ne sont jamais renvoyés. Ajouter une pagination serveur documentée et rétrocompatible sans plafonner le catalogue produits.
 2. **Fuseaux horaires :** le rapport « aujourd'hui » du serveur utilise une frontière fondée sur `NOW()`. Harmoniser les périodes avec le fuseau configuré pour l'entreprise avant de certifier les chiffres.
 3. **Erreurs et session :** uniformiser les réponses JSON/array, erreurs 401/402/403/409, reprise de session, annulation réseau et messages compréhensibles. Vérifier les actions répétées et les requêtes interrompues.
 4. **Sécurité des pièces jointes :** tester tailles, MIME réel, contenu base64, PDF, images, mémoire et erreurs de lecture. Ne jamais accepter un succès visuel comme preuve de paiement.
