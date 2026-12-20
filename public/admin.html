@@ -3,6 +3,68 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#17283d;font:14px Inter,system-ui,Arial,sans-serif}.hidden{display:none!important}.login-wrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:linear-gradient(135deg,#081526,#173a5d)}.card{width:min(100%,440px);background:white;border-radius:20px;padding:30px;box-shadow:0 20px 70px #0003}.brand{margin-bottom:28px}.brand img{display:block;width:min(100%,280px);height:auto}.admin-top-brand{display:flex;flex-direction:column;gap:5px}.admin-top-brand img{display:block;width:210px;height:auto;max-height:48px;object-fit:contain;object-position:left center}.admin-top-brand small{display:block;color:#b6c7d9}.eyebrow{color:#1677d2;font-size:11px;font-weight:800;letter-spacing:1.4px}h1{margin:8px 0 10px;font-size:27px}p{color:#65758a;line-height:1.55}label{display:block;font-weight:700;margin:15px 0 6px}input,select{width:100%;padding:12px;border:1px solid #ccd6e2;border-radius:9px;font:inherit}button{border:0;border-radius:9px;padding:11px 15px;background:#1268b3;color:white;font-weight:750;cursor:pointer}button.secondary{background:#e9f0f7;color:#24415f}button.danger{background:#fff0ed;color:#b42318}button:disabled{opacity:.5}.login-btn{width:100%;margin-top:20px}.msg{color:#b42318;min-height:22px;margin-top:12px}.shell{min-height:100vh}.top{background:#10243d;color:white;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}.top small{display:block;color:#b6c7d9}.wrap{max-width:1400px;margin:auto;padding:25px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:18px 0}.stat,.panel{background:white;border:1px solid #e2e9f0;border-radius:14px;padding:18px}.stat small{color:#64748b}.stat strong{display:block;font-size:25px;margin-top:9px}.panel{margin:18px 0;overflow:hidden}.panel h2{font-size:17px;margin:0 0 14px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:760px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #edf1f5;vertical-align:middle}th{font-size:11px;color:#60748b;text-transform:uppercase;letter-spacing:.5px}td small{display:block;color:#718096;margin-top:4px}.pill{display:inline-block;padding:5px 8px;border-radius:20px;background:#fff5dc;color:#885d00;font-size:11px;font-weight:750}.pill.ok{background:#e7f7ed;color:#14743c}.pill.no{background:#fff0ed;color:#b42318}.actions{display:flex;gap:6px;flex-wrap:wrap}.muted{color:#68798d}.empty{text-align:center;padding:25px;color:#718096}@media(max-width:650px){.top{padding:13px 15px}.wrap{padding:15px}.head{align-items:flex-start;flex-direction:column}.head h1{font-size:23px}}
 .company-cell{display:flex;align-items:center;gap:10px;min-width:180px}.company-logo-thumb,.company-logo-fallback{width:42px;height:42px;flex:0 0 42px;border-radius:9px;object-fit:contain;background:#f3f6fa;border:1px solid #e1e8f0}.company-logo-fallback{display:grid;place-items:center;font-weight:800;color:#34516e}.company-cell>div{display:grid;gap:3px}.company-cell small{color:#7b8797;font-size:11px}.proof-modal{position:fixed;inset:0;z-index:1000;background:#071426d9;display:grid;place-items:center;padding:18px}.proof-dialog{width:min(1100px,100%);max-height:94vh;overflow:auto;background:#fff;border-radius:16px}.proof-head{position:sticky;top:0;background:#fff;border-bottom:1px solid #e6edf4;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;z-index:2}.proof-head h2{margin:0;font-size:18px}.proof-content{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:18px;padding:18px}.proof-view{min-height:380px;background:#eef2f6;border-radius:12px;display:grid;place-items:center;overflow:hidden}.proof-view img{max-width:100%;max-height:70vh;object-fit:contain}.proof-view iframe{width:100%;height:70vh;border:0}.proof-details{display:grid;align-content:start;gap:12px}.proof-detail{padding:12px;border:1px solid #e3eaf1;border-radius:10px}.proof-detail small{display:block;color:#6b7b8d;margin-bottom:5px}.proof-detail strong{overflow-wrap:anywhere}.ref-match{padding:12px;border-radius:10px;background:#fff7e6;color:#7b5200;font-weight:700}.ref-match.same{background:#e8f7ed;color:#17683a}.proof-actions{display:flex;gap:8px;flex-wrap:wrap}@media(max-width:760px){.proof-content{grid-template-columns:1fr}.proof-view{min-height:260px}.proof-view iframe{height:55vh}}.admin-layout{display:block;min-height:calc(100vh - 82px)}.admin-sidebar{position:fixed;z-index:1200;left:0;top:0;bottom:0;width:min(300px,86vw);height:100vh;background:#fff;border-right:1px solid #e2e9f0;padding:22px 14px;display:flex;flex-direction:column;gap:7px;overflow-y:auto;transform:translateX(-105%);transition:transform .22s ease;box-shadow:12px 0 35px #10243d1a}.admin-sidebar.open{transform:translateX(0)}.admin-backdrop{position:fixed;inset:0;z-index:1190;background:#07142680}.top-left{display:flex;align-items:center;gap:14px;min-width:0}.top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}.menu-toggle{width:42px;height:42px;padding:0;font-size:22px;background:#203b59;color:white;border:1px solid #49627d}.top .settings-toggle{background:#e9f0f7;color:#24415f}.top .settings-toggle.active{background:#d6e8ff;color:#1459a6}.admin-nav-title{padding:15px 10px 5px;color:#8795a6;font-size:10px;font-weight:850;letter-spacing:1px}.admin-nav{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:transparent;color:#3d526a;border:1px solid transparent;padding:12px 11px;border-radius:10px;font-size:13px}.admin-nav span{line-height:1.35}.admin-nav:hover{background:#f2f6fb}.admin-nav.active{background:#eaf2ff;border-color:#cfe0f8;color:#1459a6}.wrap{width:100%;max-width:none;margin:0;padding:25px;min-width:0}@media(max-width:850px){.admin-nav{font-size:12px;padding:11px 9px}.wrap{padding:15px}}@media(max-width:480px){.top{align-items:center}.admin-top-brand img{width:160px}.admin-top-brand small{font-size:10px}.top-actions{gap:5px}.top-actions button{padding:9px 10px}.menu-toggle{width:38px;height:38px}}.filter-note{margin:0 0 12px;color:#68798d;font-size:12px}.empty-state{padding:22px;text-align:center;color:#748397}
+
+/* Administration centrale — palette et composants harmonisés */
+:root{color-scheme:light;--admin-navy:#142b45;--admin-blue:#3568e8;--admin-bg:#f4f7fc;--admin-line:#e3eaf3;--admin-ink:#1c2f46;--admin-muted:#718198;--admin-success:#0b9874;--admin-danger:#c13f4b;--admin-warning:#a9650b}
+body{background:var(--admin-bg);color:var(--admin-ink)}
+#adminView{background:var(--admin-bg);min-height:100vh}
+#adminView .top{background:linear-gradient(105deg,#122942,#1a4562);box-shadow:0 5px 20px rgba(20,43,69,.12);padding:15px clamp(15px,3vw,34px)}
+#adminView .top small{color:#c4d5e7}
+#adminView .menu-toggle{background:#ffffff18;border-color:#ffffff35;border-radius:11px}
+#adminView .settings-toggle{border:1px solid #ffffff30;border-radius:10px;background:#ffffff16;color:#fff}
+#adminView .settings-toggle.active{background:#fff;color:#174a78}
+#adminView .wrap{padding:clamp(16px,3vw,34px);max-width:1600px;margin:0 auto}
+#adminView .head{align-items:flex-end;margin-bottom:24px}
+#adminView .head h1{color:#172e49;letter-spacing:-.8px}
+#adminView .eyebrow{color:#3568e8}
+#adminView .stat,#adminView .panel{background:#fff;border:1px solid var(--admin-line);border-radius:16px;box-shadow:0 7px 24px rgba(20,43,69,.045)}
+#adminView .stat{position:relative;overflow:hidden}
+#adminView .stat:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(#3568e8,#79a4ff)}
+#adminView .stat:nth-child(2):before{background:linear-gradient(#0b9874,#65c8a8)}
+#adminView .stat:nth-child(3):before{background:linear-gradient(#8761df,#b39af0)}
+#adminView .stat:nth-child(4):before{background:linear-gradient(#e59a32,#f4c36d)}
+#adminView .stat small{color:var(--admin-muted)}
+#adminView .stat strong{color:#1b3451;font-weight:800}
+#adminView .panel h2{color:#203751;font-weight:800}
+#adminView .admin-sidebar{background:#fff;border-right:1px solid var(--admin-line);box-shadow:16px 0 40px rgba(16,36,61,.13)}
+#adminView .admin-nav{border-radius:11px;color:#43566d;min-height:43px}
+#adminView .admin-nav:hover{background:#f1f5fb}
+#adminView .admin-nav.active{background:#eaf2ff;border-color:#d4e2fa;color:#245bc0;font-weight:800}
+#adminView .admin-nav-title{color:#91a0b2}
+#adminView button{border-radius:10px;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+#adminView button:not(:disabled):hover{filter:brightness(.98)}
+#adminView button:focus-visible,#adminView input:focus-visible,#adminView select:focus-visible{outline:3px solid #3568e84a;outline-offset:2px}
+#adminView button:not(.secondary):not(.danger):not(.menu-toggle):not(.settings-toggle){background:linear-gradient(135deg,#3e75ee,#2e5fd5);box-shadow:0 4px 12px #3568e82b}
+#adminView button.secondary{background:#f1f5fa;color:#40536c;border:1px solid #dfe7f1}
+#adminView button.danger{background:#fff0f1;color:#bd3544;border:1px solid #f2d2d6}
+#adminView input,#adminView select{background:#fff;color:#1c2f46;border:1px solid #dce5ef;border-radius:10px;min-height:42px}
+#adminView input:focus,#adminView select:focus{border-color:#7198eb;box-shadow:0 0 0 3px #3568e81f;outline:0}
+#adminView th{background:#f4f7fc;color:#77879c;border-bottom:1px solid #e3eaf3}
+#adminView td{color:#52647a;border-bottom:1px solid #edf1f6}
+#adminView tbody tr:hover td{background:#f8faff}
+#adminView .pill{border-radius:999px;padding:6px 10px;font-weight:800}
+#adminView .pill.ok{background:#e8f7ef;color:#147447}
+#adminView .pill.no{background:#fff0f1;color:#b42335}
+#adminView .proof-dialog{border:1px solid #dfe7f1;box-shadow:0 24px 80px #07142655}
+#adminView .proof-head{background:#fff}
+#adminView .proof-detail{background:#fbfcfe;border-color:#e3eaf3}
+#adminView .proof-view{background:#f1f5fa}
+#loginView .card{border:1px solid #e2eaf3;border-radius:20px;box-shadow:0 20px 65px rgba(20,43,69,.1)}
+#loginView .brand{margin-bottom:22px}
+#loginView .card h1{color:#172e49;letter-spacing:-.8px}
+#loginView .login-btn{border-radius:11px}
+@media(max-width:650px){
+ #adminView .top{gap:8px}
+ #adminView .admin-top-brand img{max-width:150px}
+ #adminView .top-actions button{font-size:11px}
+ #adminView .wrap{padding:14px}
+ #adminView .head{align-items:flex-start}
+ #adminView .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #adminView .stat{padding:14px}
+ #adminView .stat strong{font-size:22px}
+ #adminView .panel{padding:13px}
+}
+
 </style></head><body>
 <div id="loginView" class="login-wrap"><main class="card"><div class="brand"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL — Votre entreprise, votre gestion."></div><div class="eyebrow">ACCÈS PRIVÉ ET SÉCURISÉ</div><h1>Administration centrale</h1><p>Gérez les entreprises, les abonnements et les paiements. Les comptes des boutiques ne peuvent pas accéder à cet espace.</p><form id="adminLogin"><label for="email">Adresse e-mail administrateur</label><input id="email" name="email" type="email" autocomplete="username" required><label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required><button id="submit" class="login-btn">Accéder à l’administration</button><div id="message" class="msg" role="alert"></div></form><p><a href="/">← Retour au site des utilisateurs</a></p></main></div>
 <div id="adminView" class="shell hidden"><header class="top"><div class="top-left"><button id="menuToggle" class="menu-toggle" type="button" aria-label="Ouvrir le menu" aria-expanded="false">☰</button><div class="admin-top-brand"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL — Votre entreprise, votre gestion."><small>Administration centrale · Gestion de la plateforme et des abonnements</small></div></div><div class="top-actions"><button id="settingsToggle" class="settings-toggle" type="button" aria-label="Paramètres">⚙ Paramètres</button><button id="logout" class="secondary">Déconnexion</button></div></header><div id="adminBackdrop" class="admin-backdrop hidden"></div><div class="admin-layout"><aside id="adminSidebar" class="admin-sidebar" aria-label="Navigation administration" aria-hidden="true" aria-label="Navigation administration"><div class="admin-nav-title">MENU PRINCIPAL</div><button class="admin-nav active" data-view="home">⌂ <span>Accueil</span></button><div class="admin-nav-title">ENTREPRISES</div><button class="admin-nav" data-view="active">✓ <span>Entreprise validée et active</span></button><button class="admin-nav" data-view="pending">◷ <span>En attente de validation</span></button><button class="admin-nav" data-view="disabled">⊘ <span>Entreprise désactivée</span></button><button class="admin-nav" data-view="suspended">Ⅱ <span>Entreprise suspendue</span></button><div class="admin-nav-title">SUIVI</div><button class="admin-nav" data-view="history">▤ <span>Historique des paiements</span></button></aside><main class="wrap"><div class="head"><div><div class="eyebrow">ESPACE ADMINISTRATEUR</div><h1 id="adminPageTitle">Accueil</h1><p class="muted">Vérifiez les dépôts Orange Money avant toute validation.</p></div><button id="refresh" class="secondary">Actualiser les données</button></div>
