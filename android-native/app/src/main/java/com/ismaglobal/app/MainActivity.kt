@@ -2710,6 +2710,7 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
     var sales by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
 
     fun refresh() {
         scope.launch {
@@ -2733,12 +2734,15 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
             Text("${sales.size} opération(s) récentes", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
         }
+        OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Rechercher une vente") }, singleLine = true)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!loading && sales.isEmpty() && error == null) {
             Text("Aucune vente enregistrée.", style = MaterialTheme.typography.bodyMedium)
         }
-        sales.forEach { sale ->
+        val filteredSales = sales.filter { sale -> listOf(sale.optString("reference"), sale.optString("sale_type"), sale.optString("customer_name"), sale.optString("items"), sale.optString("payment_method"), sale.optString("created_at")).any { it.contains(search, ignoreCase = true) } }
+        if (!loading && sales.isNotEmpty() && filteredSales.isEmpty()) Text("Aucune vente ne correspond à votre recherche.")
+        filteredSales.forEach { sale ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                 Column(Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2793,6 +2797,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var invoiceSearch by remember { mutableStateOf("") }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
@@ -2904,8 +2909,10 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                 Text("${invoices.size} facture(s)", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
             }
-            if (!loading && invoices.isEmpty() && error == null) Text("Aucune facture disponible.")
-            invoices.forEach { item ->
+            OutlinedTextField(invoiceSearch, { invoiceSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Rechercher une facture") }, singleLine = true)
+            val filteredInvoices = invoices.filter { item -> listOf(item.optString("invoice_no"), item.optString("customer_name"), item.optString("status"), item.optString("created_at")).any { it.contains(invoiceSearch, ignoreCase = true) } }
+            if (!loading && filteredInvoices.isEmpty() && error == null) Text("Aucune facture ne correspond à votre recherche.")
+            filteredInvoices.forEach { item ->
                 ElevatedCard(
                     onClick = {
                         val id = item.optInt("id")
@@ -3172,6 +3179,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var purchaseSearch by remember { mutableStateOf("") }
     var productMenu by remember { mutableStateOf(false) }
     var supplierMenu by remember { mutableStateOf(false) }
 
@@ -3290,7 +3298,10 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             Text("Historique des achats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            purchases.forEach { purchase ->
+            OutlinedTextField(purchaseSearch, { purchaseSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Rechercher un achat") }, singleLine = true)
+            val filteredPurchases = purchases.filter { item -> listOf(item.optString("reference"), item.optString("supplier_name"), item.optString("note"), item.optString("created_at")).any { it.contains(purchaseSearch, ignoreCase = true) } }
+            if (purchases.isNotEmpty() && filteredPurchases.isEmpty()) Text("Aucun achat ne correspond à votre recherche.")
+            filteredPurchases.forEach { purchase ->
                 ElevatedCard(onClick = {
                     scope.launch {
                         loading = true; error = null
