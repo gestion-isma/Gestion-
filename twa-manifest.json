@@ -22,7 +22,7 @@
   "appVersionName": "1.0.0",
   "appVersionCode": 1,
   "shortcuts": [],
-  "generatorApp": " bubblewrap",
+  "generatorApp": "Bubblewrap",
   "webManifestUrl": "https://gestion-p5z4.onrender.com/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {}
