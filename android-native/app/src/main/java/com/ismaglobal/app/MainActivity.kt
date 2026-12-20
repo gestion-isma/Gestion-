@@ -730,7 +730,7 @@ private fun IsmaGlobalApp() {
                                 "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
                                 "permissions" -> RolePermissionsScreen(onBack = { page = "dashboard" })
                                 "data" -> DataManagementScreen(onBack = { page = "dashboard" })
-                                "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" })
+                                "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
@@ -1271,7 +1271,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SubscriptionScreen(onBack: () -> Unit) {
+private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var subscription by remember { mutableStateOf<JSONObject?>(null) }
@@ -1344,6 +1344,7 @@ private fun SubscriptionScreen(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
+        if (canManage) {
         Text("Renouveler avec Orange Money", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Effectuez le dépôt sur le numéro indiqué, puis joignez la preuve. L'abonnement ne sera activé qu'après vérification réelle du paiement par l'administration ISMAGLOBAL.")
         if (cycles.isNotEmpty()) {
@@ -1391,6 +1392,9 @@ private fun SubscriptionScreen(onBack: () -> Unit) {
             }
         }, enabled = !saving && !loading && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Valider le code")
+        }
+        } else {
+            Text("Seul le propriétaire ou un administrateur de l'entreprise peut envoyer une demande de renouvellement ou saisir un code d'activation.", style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(18.dp))
         Text("Historique des paiements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
