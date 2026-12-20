@@ -1,7 +1,7 @@
 # ISMAGLOBAL Android — état du chantier natif
 
 Dernière révision du code : branche `android-native-foundation`  
-Application : `com.ismaglobal.app` — version `1.1.0` (versionCode 2)  
+Application : `com.ismaglobal.app` — version `1.2.0` (versionCode 3)  
 Architecture : Kotlin + Jetpack Compose, sans WebView.
 
 ## Architecture et sécurité
@@ -42,7 +42,9 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Établissements : création et activation/désactivation.
 - Moyens de paiement configurables.
 - Préférences et centre de notifications ; génération des alertes de stock faible.
-- Profil, changement de mot de passe, sessions actives et révocation des autres sessions.
+- Profil, ajout/retrait de photo de profil, changement de mot de passe, sessions actives et révocation des autres sessions.
+- Suppression du compte personnel avec mot de passe et confirmation de l'adresse e-mail (les restrictions de propriété/dernier administrateur restent imposées par le serveur).
+- Suppression de l'entreprise réservée au propriétaire, avec export confirmé, nom exact, mot de passe et confirmation supplémentaire.
 - Apparence : sélecteurs natifs pour le thème automatique/clair/sombre, la couleur principale et l'échelle du texte ; couleur d'accent propagée aux composants Material et à l'élément actif du menu.
 - Navigation : menu latéral défilant sur toute sa hauteur, accès Paramètres dans la barre supérieure et hub natif des réglages.
 - Personnalisation : thème automatique/clair/sombre, couleurs, taille du texte, police serif/sans-serif, densité et compacité du menu appliqués dans le shell natif.
@@ -65,7 +67,7 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 
 - Plusieurs révisions intermédiaires ont été compilées avec succès par GitHub Actions.
 - La révision comprenant la génération de facture A4 a également passé la compilation Android.
-- La version 1.2.0 avec navigation défilante, hub de paramètres, préférences d'apparence et création d'entreprise centrale a passé la compilation GitHub Actions pour la révision `4256a793c0582ff44657e61378d4c3154b46ed7c`. Les commits de complétion ajoutés ensuite doivent encore être compilés et vérifiés avant de livrer un nouvel APK.
+- La version 1.2.0 avec navigation défilante, hub de paramètres, préférences d'apparence et création d'entreprise centrale a passé la compilation GitHub Actions pour la révision `4256a793c0582ff44657e61378d4c3154b46ed7c`. Les ajouts de suppression de compte/entreprise et de photo de profil sont postérieurs et doivent encore passer une compilation propre avant toute livraison.
 - Une compilation réussie ne remplace pas un test sur un appareil réel. Les parcours doivent encore être vérifiés sur Samsung A16 : inscription, connexion, changement de rôle, ventes, factures, impression, achats, caisse, notifications, restauration et reprise après redémarrage.
 
 ## Limites restantes et points à traiter
@@ -77,7 +79,7 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 5. **Partage de facture :** l'impression A4 / enregistrement PDF est intégrée ; le partage direct du PDF depuis l'application reste à finaliser.
 6. **Justificatifs PDF de l'administration :** les images sont prévisualisables ; les justificatifs PDF sont signalés mais leur ouverture native reste à finaliser.
 7. **Préférences :** le thème automatique/clair/sombre, l'accent, l'échelle du texte, la police serif/sans-serif, la densité compacte et la compacité du menu sont appliqués. Les familles de polices Android ne sont pas des copies exactes des polices web.
-8. **Parité restante :** voir `ANDROID_FULL_PARITY_AUDIT.md` pour l'inventaire détaillé. Il reste notamment suppression de compte/entreprise, photo de profil, partage de facture, aperçu PDF, langue native complète, pagination et tests appareil.
+8. **Parité restante :** voir `ANDROID_FULL_PARITY_AUDIT.md` pour l'inventaire détaillé. Il reste notamment partage direct de facture, aperçu PDF des justificatifs, langue native complète, pagination et tests appareil.
 9. **Rapports et fuseaux horaires :** le calcul du rapport « aujourd'hui » doit être harmonisé avec le fuseau horaire de l'entreprise.
 10. **Stock multi-établissements et mode hors ligne :** ces fonctions ne sont pas disponibles dans le modèle backend actuel ; l'application ne doit pas inventer un fonctionnement local différent du site.
 
