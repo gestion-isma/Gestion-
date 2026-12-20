@@ -488,6 +488,7 @@ object IsmaApi {
     suspend fun notificationSettings(): JSONObject = request("/api/settings/notifications")
     suspend fun saveNotificationSettings(payload: JSONObject): JSONObject = request("/api/settings/notifications", "PUT", payload)
     suspend fun markNotificationRead(id: Int): JSONObject = request("/api/settings/notifications/$id/read", "POST")
+    suspend fun refreshNotifications(): JSONObject = request("/api/settings/notifications/refresh", "POST")
 
     suspend fun savePaymentMethods(items: org.json.JSONArray): JSONObject =
         request("/api/settings/payment-methods", "PUT", JSONObject().put("methods", items))
@@ -1354,6 +1355,15 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(securityNotifications, { securityNotifications = it }); Text("Alertes de sécurité") }
         OutlinedTextField(recipients, { recipients = it }, label = { Text("Destinataires des notifications") }, modifier = Modifier.fillMaxWidth())
         Text("Centre de notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedButton(onClick = {
+            scope.launch {
+                try {
+                    val result = IsmaApi.refreshNotifications()
+                    message = "${result.optInt("created")} nouvelle(s) alerte(s) générée(s)."
+                    refresh()
+                } catch (e: Exception) { error = e.message ?: "Actualisation des alertes impossible." }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Détecter les stocks faibles") }
         if (appNotifications.isEmpty()) Text("Aucune notification enregistrée.")
         appNotifications.forEach { notification ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
