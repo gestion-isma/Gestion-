@@ -469,6 +469,13 @@ object IsmaApi {
     suspend fun saveCompanySettings(payload: JSONObject): JSONObject = request("/api/settings", "PUT", payload)
     suspend fun notificationSettings(): JSONObject = request("/api/settings/notifications")
     suspend fun saveNotificationSettings(payload: JSONObject): JSONObject = request("/api/settings/notifications", "PUT", payload)
+
+    suspend fun savePaymentMethods(items: org.json.JSONArray): JSONObject =
+        request("/api/settings/payment-methods", "PUT", JSONObject().put("methods", items))
+    suspend fun createLocation(name: String, type: String, address: String, phone: String): JSONObject =
+        request("/api/settings/locations", "POST", JSONObject().put("name", name.trim()).put("type", type).put("address", address.trim()).put("phone", phone.trim()))
+    suspend fun updateLocation(id: Int, active: Boolean): JSONObject =
+        request("/api/settings/locations/$id", "PATCH", JSONObject().put("active", active))
     suspend fun subscription(): JSONObject = request("/api/subscription")
     suspend fun subscriptionPayments(): List<JSONObject> = jsonArray("/api/subscription/payments")
     suspend fun requestSubscriptionPayment(planCode: String, cycle: String, senderPhone: String, reference: String, note: String, proofData: String): JSONObject =
@@ -1051,6 +1058,15 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
     var currency by remember { mutableStateOf("GNF") }
     var invoicePrefix by remember { mutableStateOf("GES") }
     var footer by remember { mutableStateOf("Merci pour votre confiance.") }
+    var language by remember { mutableStateOf("fr") }
+    var timezone by remember { mutableStateOf("Africa/Conakry") }
+    var defaultPaymentMethod by remember { mutableStateOf("Espèces") }
+    var paymentMethods by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var locationName by remember { mutableStateOf("") }
+    var locationAddress by remember { mutableStateOf("") }
+    var locationPhone by remember { mutableStateOf("") }
+    var locationType by remember { mutableStateOf("Boutique") }
     var minStock by remember { mutableStateOf("5") }
     var taxRate by remember { mutableStateOf("0") }
     var taxEnabled by remember { mutableStateOf(false) }
@@ -1080,6 +1096,13 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                 currency = company.optString("currency", "GNF")
                 invoicePrefix = company.optString("invoice_prefix", "GES")
                 footer = company.optString("document_footer", "Merci pour votre confiance.")
+                language = company.optString("language", "fr")
+                timezone = company.optString("timezone", "Africa/Conakry")
+                defaultPaymentMethod = company.optString("default_invoice_payment_method", "Espèces")
+                val methodArray = data.optJSONArray("methods") ?: org.json.JSONArray()
+                paymentMethods = (0 until methodArray.length()).map { methodArray.getJSONObject(it) }
+                val locationArray = data.optJSONArray("locations") ?: org.json.JSONArray()
+                locations = (0 until locationArray.length()).map { locationArray.getJSONObject(it) }
                 minStock = company.optString("default_min_stock", "5")
                 taxRate = company.optString("tax_rate", "0")
                 taxEnabled = company.optBoolean("tax_enabled")
@@ -1123,7 +1146,37 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireCustomer, { requireCustomer = it }); Text("Client obligatoire sur les factures") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireSupplier, { requireSupplier = it }); Text("Fournisseur obligatoire sur les achats") }
         OutlinedTextField(footer, { footer = it }, label = { Text("Pied de page des documents") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        OutlinedTextField(language, { language = it }, label = { Text("Langue (fr, en, es, pt, ar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(timezone, { timezone = it }, label = { Text("Fuseau horaire") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(defaultPaymentMethod, { defaultPaymentMethod = it }, label = { Text("Moyen de paiement par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text("Valeurs acceptées : Espèces, Orange Money, MTN Mobile Money, Visa, Mastercard, Virement, Autre.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(14.dp))
+        Text("Moyens de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        paymentMethods.forEachIndexed { index, method ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(method.optBoolean("enabled"), { checked ->
+                    paymentMethods = paymentMethods.mapIndexed { i, item -> if (i == index) JSONObject(item.toString()).put("enabled", checked) else item }
+                })
+                Text(method.optString("label", method.optString("method_code")))
+            }
+        }
+        Text("Établissements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        locations.forEach { location ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(location.optString("name"), fontWeight = FontWeight.Medium)
+                    Text("${location.optString("location_type")} · ${location.optString("address")}", style = MaterialTheme.typography.bodySmall)
+                }
+                Checkbox(location.optBoolean("active"), { active ->
+                    scope.launch { try { IsmaApi.updateLocation(location.optInt("id"), active); refresh() } catch (e: Exception) { error = e.message } }
+                })
+            }
+        }
+        OutlinedTextField(locationName, { locationName = it }, label = { Text("Nom du nouvel établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(locationAddress, { locationAddress = it }, label = { Text("Adresse de l'établissement") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(locationPhone, { locationPhone = it }, label = { Text("Téléphone de l'établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(locationType, { locationType = it }, label = { Text("Type : Boutique, Agence, Entrepôt ou Succursale") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedButton(onClick = { scope.launch { try { IsmaApi.createLocation(locationName, locationType, locationAddress, locationPhone); locationName = ""; locationAddress = ""; locationPhone = ""; refresh() } catch (e: Exception) { error = e.message } } }, enabled = locationName.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) { Text("Ajouter l'établissement") }
         Text("Notifications de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(lowStock, { lowStock = it }); Text("Alertes de stock faible") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(salesNotifications, { salesNotifications = it }); Text("Notifications de ventes") }
@@ -1142,12 +1195,18 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                             .put("invoicePrefix", invoicePrefix.trim()).put("documentFooter", footer)
                             .put("defaultMinStock", minStock.toDoubleOrNull() ?: throw IOException("Seuil de stock invalide."))
                             .put("taxRate", taxRate.toDoubleOrNull() ?: throw IOException("Taux de taxe invalide."))
-                            .put("taxEnabled", taxEnabled).put("requireCustomerOnInvoice", requireCustomer)
+                            .put("taxEnabled", taxEnabled).put("language", language.trim()).put("timezone", timezone.trim())
+                            .put("defaultInvoicePaymentMethod", defaultPaymentMethod.trim()).put("requireCustomerOnInvoice", requireCustomer)
                             .put("requireSupplierOnPurchase", requireSupplier)
                             .put("defaultInvoicePaymentMethod", settings?.optJSONObject("company")?.optString("default_invoice_payment_method") ?: "Espèces")
                         IsmaApi.saveCompanySettings(payload)
                         IsmaApi.saveNotificationSettings(JSONObject().put("low_stock", lowStock).put("sales", salesNotifications)
                             .put("payments", paymentNotifications).put("security", securityNotifications).put("recipients", recipients))
+                        val methodsPayload = org.json.JSONArray()
+                        paymentMethods.forEach { method -> methodsPayload.put(JSONObject()
+                            .put("code", method.optString("method_code")).put("label", method.optString("label"))
+                            .put("enabled", method.optBoolean("enabled")).put("instructions", method.optString("instructions"))) }
+                        if (methodsPayload.length() > 0) IsmaApi.savePaymentMethods(methodsPayload)
                         message = "Paramètres enregistrés."
                         refresh()
                     } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
