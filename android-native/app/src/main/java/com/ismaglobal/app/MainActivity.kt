@@ -193,8 +193,8 @@ private fun encodeImageDataUrl(context: Context, uri: android.net.Uri, maxBytes:
         if (quality > 52) {
             quality -= 9
         } else {
-            val nextWidth = (bitmap.width * 0.78f).toInt().coerceAtLeast(320)
-            val nextHeight = (bitmap.height * 0.78f).toInt().coerceAtLeast(320)
+            val nextWidth = (bitmap.width * 0.78f).toInt().coerceAtLeast(1)
+            val nextHeight = (bitmap.height * 0.78f).toInt().coerceAtLeast(1)
             if (nextWidth >= bitmap.width || nextHeight >= bitmap.height) throw IOException("Image trop volumineuse après optimisation.")
             val smaller = Bitmap.createScaledBitmap(bitmap, nextWidth, nextHeight, true)
             if (smaller !== bitmap) bitmap.recycle()
