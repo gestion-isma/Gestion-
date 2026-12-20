@@ -469,6 +469,7 @@ object IsmaApi {
     suspend fun saveCompanySettings(payload: JSONObject): JSONObject = request("/api/settings", "PUT", payload)
     suspend fun notificationSettings(): JSONObject = request("/api/settings/notifications")
     suspend fun saveNotificationSettings(payload: JSONObject): JSONObject = request("/api/settings/notifications", "PUT", payload)
+    suspend fun markNotificationRead(id: Int): JSONObject = request("/api/settings/notifications/$id/read", "POST")
 
     suspend fun savePaymentMethods(items: org.json.JSONArray): JSONObject =
         request("/api/settings/payment-methods", "PUT", JSONObject().put("methods", items))
@@ -1062,6 +1063,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
     var timezone by remember { mutableStateOf("Africa/Conakry") }
     var defaultPaymentMethod by remember { mutableStateOf("Espèces") }
     var paymentMethods by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var appNotifications by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var locationName by remember { mutableStateOf("") }
     var locationAddress by remember { mutableStateOf("") }
@@ -1110,6 +1112,8 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                 requireSupplier = company.optBoolean("require_supplier_on_purchase")
                 val n = IsmaApi.notificationSettings()
                 notifications = n
+                val notificationArray = n.optJSONArray("notifications") ?: org.json.JSONArray()
+                appNotifications = (0 until notificationArray.length()).map { notificationArray.getJSONObject(it) }
                 val p = n.optJSONObject("preferences") ?: JSONObject()
                 lowStock = p.optBoolean("low_stock", true)
                 salesNotifications = p.optBoolean("sales", true)
@@ -1183,6 +1187,22 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paymentNotifications, { paymentNotifications = it }); Text("Notifications de paiements") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(securityNotifications, { securityNotifications = it }); Text("Alertes de sécurité") }
         OutlinedTextField(recipients, { recipients = it }, label = { Text("Destinataires des notifications") }, modifier = Modifier.fillMaxWidth())
+        Text("Centre de notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (appNotifications.isEmpty()) Text("Aucune notification enregistrée.")
+        appNotifications.forEach { notification ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(notification.optString("title"), fontWeight = FontWeight.SemiBold)
+                    Text(notification.optString("message"))
+                    Text(notification.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                    if (notification.isNull("read_at")) {
+                        TextButton(onClick = {
+                            scope.launch { try { IsmaApi.markNotificationRead(notification.optInt("id")); refresh() } catch (e: Exception) { error = e.message } }
+                        }) { Text("Marquer comme lue") }
+                    } else Text("Lue", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = {
