@@ -918,11 +918,19 @@ private fun IsmaGlobalApp() {
         primary = accentColor, secondary = accentColor, tertiary = accentColor,
         background = androidx.compose.ui.graphics.Color(0xFF101827),
         surface = androidx.compose.ui.graphics.Color(0xFF1B2638),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF263449),
+        onSurface = androidx.compose.ui.graphics.Color(0xFFE8EEF6),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB2C0D1),
+        outline = androidx.compose.ui.graphics.Color(0xFF3B4A60),
         onPrimary = androidx.compose.ui.graphics.Color.White
     ) else lightColorScheme(
         primary = accentColor, secondary = accentColor, tertiary = accentColor,
         background = androidx.compose.ui.graphics.Color(0xFFF3F6FB),
         surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFFEAF2FF),
+        onSurface = androidx.compose.ui.graphics.Color(0xFF18283D),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF718096),
+        outline = androidx.compose.ui.graphics.Color(0xFFDCE5EF),
         onPrimary = androidx.compose.ui.graphics.Color.White
     )
     val selectedFontFamily = if (appearance.optString("fontFamily", "system") == "georgia")
