@@ -16,8 +16,8 @@ import android.content.Intent
 import android.content.ClipData
 import androidx.core.content.FileProvider
 import android.graphics.pdf.PdfRenderer
-import java.io.FileFactory
-import android.graphics.Bitmap
+import java.io.File
+import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -192,13 +192,16 @@ private fun renderPdfProofPreview(context: Context, dataUrl: String): Bitmap? {
         if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) return null
         tempFile = File.createTempFile("ismaglobal-proof-", ".pdf", context.cacheDir)
         tempFile.writeBytes(bytes)
-        descriptor = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        renderer = PdfRenderer(descriptor)
-        if (renderer.pageCount < 1) return null
-        page = renderer.openPage(0)
-        val scale = minOf(2f, 1600f / page.width, 1600f / page.height)
-        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        val openedDescriptor = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        descriptor = openedDescriptor
+        val openedRenderer = PdfRenderer(openedDescriptor)
+        renderer = openedRenderer
+        if (openedRenderer.pageCount < 1) return null
+        val openedPage = openedRenderer.openPage(0)
+        page = openedPage
+        val scale = minOf(2f, 1600f / openedPage.width, 1600f / openedPage.height)
+        val bitmap = Bitmap.createBitmap((openedPage.width * scale).toInt().coerceAtLeast(1), (openedPage.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        openedPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
         bitmap
     } catch (_: Exception) { null } finally {
         try { page?.close() } catch (_: Exception) {}
