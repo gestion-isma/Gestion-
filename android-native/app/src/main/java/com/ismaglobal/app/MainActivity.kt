@@ -582,7 +582,7 @@ private fun IsmaGlobalApp() {
                         "guide" to "Guide d'utilisation",
                         "profile" to "Mon profil & sécurité"
                     ))
-                    if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.isPlatformAdmin == true) {
+                    if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true) {
                         add("settings" to "Paramètres de l'entreprise")
                         add("permissions" to "Permissions des rôles")
                     }
