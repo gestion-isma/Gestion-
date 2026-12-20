@@ -156,6 +156,40 @@ object IsmaApi {
         return request("/api/quick-sales", "POST", payload)
     }
 
+    suspend fun cashCurrent(): JSONObject? {
+        val data = request("/api/cash/current")
+        return data.takeIf { it.has("id") }
+    }
+
+    suspend fun cashSummary(): JSONObject? {
+        val data = request("/api/cash/summary")
+        return data.takeIf { it.has("id") }
+    }
+
+    suspend fun openCash(openingAmount: Double): JSONObject =
+        request("/api/cash/open", "POST", JSONObject().put("openingAmount", openingAmount))
+
+    suspend fun addCashMovement(type: String, label: String, amount: Double): JSONObject =
+        request("/api/cash/movements", "POST", JSONObject()
+            .put("type", type).put("label", label.trim()).put("amount", amount))
+
+    suspend fun closeCash(closingAmount: Double, note: String): JSONObject =
+        request("/api/cash/close", "POST", JSONObject()
+            .put("closingAmount", closingAmount).put("note", note.trim()))
+
+    suspend fun cashHistory(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/cash/history").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger l'historique de caisse." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -191,6 +225,7 @@ private fun IsmaGlobalApp() {
     var dashboard by remember { mutableStateOf<DashboardData?>(null) }
     var showingProducts by remember { mutableStateOf(false) }
     var showingSales by remember { mutableStateOf(false) }
+    var showingCash by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -233,10 +268,13 @@ private fun IsmaGlobalApp() {
                 ProductsScreen(onBack = { showingProducts = false })
             } else if (showingSales) {
                 QuickSalesScreen(onBack = { showingSales = false })
+            } else if (showingCash) {
+                CashScreen(onBack = { showingCash = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
                     onSales = { showingSales = true },
+                    onCash = { showingCash = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -298,6 +336,7 @@ private fun DashboardScreen(
     user: AppUser,
     onProducts: () -> Unit,
     onSales: () -> Unit,
+    onCash: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -328,6 +367,12 @@ private fun DashboardScreen(
             Icon(Icons.Default.Inventory2, null)
             Spacer(Modifier.width(8.dp))
             Text("Consulter les produits et les stocks")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onCash, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PointOfSale, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Gérer la caisse")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -445,3 +490,153 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
     }
 }
 
+
+
+@Composable
+private fun CashScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf<JSONObject?>(null) }
+    var summary by remember { mutableStateOf<JSONObject?>(null) }
+    var history by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var openingAmount by remember { mutableStateOf("0") }
+    var movementLabel by remember { mutableStateOf("") }
+    var movementAmount by remember { mutableStateOf("") }
+    var movementType by remember { mutableStateOf("in") }
+    var countedAmount by remember { mutableStateOf("") }
+    var closingNote by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+    fun refresh() {
+        scope.launch {
+            loading = true
+            error = null
+            try {
+                current = IsmaApi.cashCurrent()
+                summary = IsmaApi.cashSummary()
+                history = IsmaApi.cashHistory()
+            } catch (e: Exception) {
+                error = e.message ?: "Impossible de charger la caisse."
+            } finally { loading = false }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Gestion de caisse", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        if (current == null) {
+            Text("Aucune caisse ouverte", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = openingAmount, onValueChange = { openingAmount = it },
+                label = { Text("Solde initial (GNF)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            val amount = openingAmount.toDoubleOrNull()
+                            if (amount == null || !amount.isFinite() || amount < 0) throw IOException("Saisissez un solde initial valide.")
+                            IsmaApi.openCash(amount)
+                            message = "Caisse ouverte avec succès."
+                            refresh()
+                        } catch (e: Exception) { error = e.message ?: "Ouverture impossible." }
+                        finally { saving = false }
+                    }
+                },
+                enabled = !saving && !loading && openingAmount.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Ouverture..." else "Ouvrir la caisse") }
+        } else {
+            Text("Caisse ouverte", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            val opening = current?.optDouble("opening_amount") ?: 0.0
+            val expected = summary?.optDouble("expected_amount") ?: opening
+            MetricCard("Solde initial", "${money(opening)} GNF", "Montant déclaré à l'ouverture", Icons.Default.PointOfSale)
+            MetricCard("Solde théorique", "${money(expected)} GNF", "Selon les ventes et mouvements enregistrés", Icons.Default.PointOfSale)
+
+            Text("Mouvement de caisse", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = movementType == "in", onClick = { movementType = "in" }, label = { Text("Entrée") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = movementType == "out", onClick = { movementType = "out" }, label = { Text("Sortie") })
+            }
+            OutlinedTextField(value = movementLabel, onValueChange = { movementLabel = it }, label = { Text("Libellé du mouvement") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = movementAmount, onValueChange = { movementAmount = it }, label = { Text("Montant (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(
+                onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            val amount = movementAmount.toDoubleOrNull()
+                            if (movementLabel.isBlank() || movementLabel.length > 160) throw IOException("Le libellé est obligatoire (160 caractères maximum).")
+                            if (amount == null || !amount.isFinite() || amount <= 0) throw IOException("Saisissez un montant positif.")
+                            IsmaApi.addCashMovement(movementType, movementLabel, amount)
+                            movementLabel = ""; movementAmount = ""
+                            message = "Mouvement enregistré."
+                            refresh()
+                        } catch (e: Exception) { error = e.message ?: "Mouvement impossible." }
+                        finally { saving = false }
+                    }
+                },
+                enabled = !saving && !loading && movementLabel.isNotBlank() && movementAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Enregistrer le mouvement") }
+
+            Divider(Modifier.padding(vertical = 12.dp))
+            Text("Clôturer la caisse", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = countedAmount, onValueChange = { countedAmount = it }, label = { Text("Montant réellement compté (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = closingNote, onValueChange = { closingNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+            Button(
+                onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            val amount = countedAmount.toDoubleOrNull()
+                            if (amount == null || !amount.isFinite() || amount < 0) throw IOException("Saisissez le montant réellement compté.")
+                            IsmaApi.closeCash(amount, closingNote)
+                            countedAmount = ""; closingNote = ""
+                            message = "Caisse clôturée."
+                            refresh()
+                        } catch (e: Exception) { error = e.message ?: "Clôture impossible." }
+                        finally { saving = false }
+                    }
+                },
+                enabled = !saving && !loading && countedAmount.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Confirmer la clôture") }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Historique des caisses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        if (history.isEmpty() && !loading) Text("Aucun historique disponible.", style = MaterialTheme.typography.bodySmall)
+        history.forEach { item ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    val closed = item.optString("closed_at").isNotBlank() && item.optString("closed_at") != "null"
+                    Text(if (closed) "Caisse clôturée" else "Caisse ouverte", fontWeight = FontWeight.SemiBold)
+                    Text("Ouverture : ${money(item.optDouble("opening_amount"))} GNF", style = MaterialTheme.typography.bodySmall)
+                    if (closed) {
+                        Text("Compté : ${money(item.optDouble("closing_amount"))} GNF", style = MaterialTheme.typography.bodySmall)
+                        Text("Théorique : ${money(item.optDouble("expected_amount"))} GNF", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (item.optString("note").isNotBlank() && item.optString("note") != "null") Text(item.optString("note"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
