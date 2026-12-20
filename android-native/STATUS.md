@@ -76,11 +76,11 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 2. **Signature de distribution :** il reste à créer une clé release dédiée et à générer un AAB signé. La clé debug stable n'est destinée qu'aux APK de test.
 3. **Play Store :** publication non effectuée ; elle nécessite un compte Play Console, les éléments de fiche, les déclarations de confidentialité et les vérifications Google.
 4. **Code-barres :** saisie et conservation du code-barres présentes via les produits ; lecture par caméra à ajouter si souhaitée.
-5. **Partage de facture :** l'impression A4 / enregistrement PDF est intégrée ; le partage direct du PDF depuis l'application reste à finaliser.
-6. **Justificatifs PDF de l'administration :** les images sont prévisualisables ; les justificatifs PDF sont signalés mais leur ouverture native reste à finaliser.
+5. **Partage de facture :** partage direct du PDF via le sélecteur Android ajouté ; le rendu natif doit encore être comparé au modèle web (coordonnées, pied de page, paramètres de marque, multi-pages).
+6. **Justificatifs PDF de l'administration :** aperçu natif de la première page ajouté (limite de 12 Mo) ; tests de vrais fichiers, PDF multi-pages et fichiers corrompus encore nécessaires.
 7. **Préférences :** le thème automatique/clair/sombre, l'accent, l'échelle du texte, la police serif/sans-serif, la densité compacte et la compacité du menu sont appliqués. Les familles de polices Android ne sont pas des copies exactes des polices web.
 8. **Parité restante :** voir `ANDROID_FULL_PARITY_AUDIT.md` pour l'inventaire détaillé. Il reste notamment partage direct de facture, aperçu PDF des justificatifs, langue native complète, pagination et tests appareil.
-9. **Rapports et fuseaux horaires :** le calcul du rapport « aujourd'hui » doit être harmonisé avec le fuseau horaire de l'entreprise.
+9. **Rapports et fuseaux horaires :** les cartes principales sont présentes ; comparer toutes les formules et harmoniser le calcul « aujourd'hui » avec le fuseau horaire de l'entreprise.
 10. **Stock multi-établissements et mode hors ligne :** ces fonctions ne sont pas disponibles dans le modèle backend actuel ; l'application ne doit pas inventer un fonctionnement local différent du site.
 
 ## Règles avant livraison
@@ -89,3 +89,12 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Faire les tests fonctionnels avec une entreprise de test dédiée.
 - Ne pas fusionner la branche Android dans la branche principale du site sans revue distincte.
 - Ne pas livrer une APK uniquement parce qu'elle compile : vérifier les parcours critiques, l'installation, la signature et les mises à jour.
+
+
+## Revue complémentaire du 20 décembre 2026
+- Partage direct de facture PDF et aperçu de la première page des justificatifs PDF ajoutés.
+- Logo de l'entreprise chargé dans l'écran Factures et inséré dans les documents PDF natifs.
+- Dernière compilation CI réussie : run 104, commit `55e88bec5b69c5cb3bd28e51c16072dbc3299aca`; APK debug de 16 955 374 octets. Compilation seulement, pas une certification fonctionnelle.
+- Écarts supplémentaires confirmés : recherche par rubrique absente des listes natives, filtres corbeille texte/type absents, restauration du dernier écran/position absente, traduction native réelle fr/en/es/pt/ar absente (y compris RTL arabe), guide natif trop sommaire, rendu PDF encore incomplet par rapport au document web, validation exhaustive des rapports et fuseaux horaires à faire.
+- Plafonds serveur des historiques à traiter avec pagination ; ne jamais limiter artificiellement le catalogue produits.
+- Tests physiques complets sur Samsung A16 toujours non réalisés.
