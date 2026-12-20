@@ -3027,6 +3027,7 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var message by remember { mutableStateOf<String?>(null) }
     var customersLoadError by remember { mutableStateOf<String?>(null) }
     var suppliersLoadError by remember { mutableStateOf<String?>(null) }
+    var contactSearch by remember { mutableStateOf("") }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
@@ -3103,7 +3104,9 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
             Spacer(Modifier.height(16.dp))
             Text(if (kind == "customers") "Liste des clients" else "Liste des fournisseurs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             val list = if (kind == "customers") customers else suppliers
-            list.forEach { item ->
+            OutlinedTextField(contactSearch, { contactSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (kind == "customers") "Rechercher un client" else "Rechercher un fournisseur") }, singleLine = true)
+            val filteredContacts = list.filter { item -> listOf(item.optString("name"), item.optString("phone"), item.optString("email"), item.optString("address")).any { it.contains(contactSearch, ignoreCase = true) } }
+            filteredContacts.forEach { item ->
                 val id = item.optInt("id")
                 val balance = balances.firstOrNull { it.optInt("id") == id }
                 ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -3127,6 +3130,7 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                 }
             }
             if (list.isEmpty() && !loading) Text("Aucun contact enregistré.")
+            else if (filteredContacts.isEmpty() && !loading) Text("Aucun contact ne correspond à votre recherche.")
             if (paymentId != null) {
                 val supplier = suppliers.firstOrNull { it.optInt("id") == paymentId }
                 Spacer(Modifier.height(12.dp))
