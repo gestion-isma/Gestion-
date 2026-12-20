@@ -62,7 +62,7 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 
 - Plusieurs révisions intermédiaires ont été compilées avec succès par GitHub Actions.
 - La révision comprenant la génération de facture A4 a également passé la compilation Android.
-- La compilation de la dernière révision avec logo d'entreprise, signature debug stable et version 1.1.0 est encore à confirmer par la CI.
+- La dernière révision avec logo d'entreprise, signature debug stable et version 1.1.0 a passé la compilation GitHub Actions ; l'APK debug a été générée et vérifiée comme fichier Android installable.
 - Une compilation réussie ne remplace pas un test sur un appareil réel. Les parcours doivent encore être vérifiés sur Samsung A16 : inscription, connexion, changement de rôle, ventes, factures, impression, achats, caisse, notifications, restauration et reprise après redémarrage.
 
 ## Limites restantes et points à traiter
