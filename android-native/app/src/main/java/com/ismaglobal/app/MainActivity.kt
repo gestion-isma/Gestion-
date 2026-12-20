@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -879,6 +881,8 @@ private fun IsmaGlobalApp() {
     var appearance by remember { mutableStateOf(JSONObject()) }
     var showPublicHome by remember { mutableStateOf(true) }
     var showSettingsPanel by remember { mutableStateOf(false) }
+    var settingsSection by remember { mutableStateOf("company") }
+    var profileSection by remember { mutableStateOf("profile") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -1139,10 +1143,10 @@ private fun IsmaGlobalApp() {
                                     ) {
                                         SettingsHubScreen(
                                             onBack = { showSettingsPanel = false },
-                                            onProfile = { showSettingsPanel = false; page = "profile" },
+                                            onProfile = { section -> profileSection = section; showSettingsPanel = false; page = "profile" },
                                             onSubscription = { showSettingsPanel = false; page = "subscription" },
-                                            onCompanySettings = { showSettingsPanel = false; page = "settings" },
-                                            onPermissions = { showSettingsPanel = false; page = "team" },
+                                            onCompanySettings = { section -> settingsSection = section; showSettingsPanel = false; page = "settings" },
+                                            onPermissions = { showSettingsPanel = false; page = "permissions" },
                                             onData = { showSettingsPanel = false; page = "data" },
                                             onPlatform = { showSettingsPanel = false; page = "platform" },
                                             canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
@@ -1160,7 +1164,7 @@ private fun IsmaGlobalApp() {
                                     onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
                                     onExpenses = { page = "expenses" }, onPurchases = { page = "purchases" },
                                     onReports = { page = "reports" }, onTeam = { page = "team" },
-                                    onProfile = { page = "profile" }, user = user!!, data = dashboard,
+                                    onProfile = { section -> profileSection = section; page = "profile" }, user = user!!, data = dashboard,
                                     loading = loading, error = error,
                                     onRefresh = { scope.launch { loading = true; try { dashboard = IsmaApi.dashboard() } catch (e: Exception) { error = e.message } finally { loading = false } } },
                                     onLogout = { scope.launch { loading = true; try { IsmaApi.logout() } finally { user = null; dashboard = null; loading = false } } }
@@ -1176,7 +1180,8 @@ private fun IsmaGlobalApp() {
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, onPermissions = { page = "team" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
                                 "profile" -> ProfileScreen(
-                                    onBack = { page = "settings-hub" },
+                                    initialSection = profileSection,
+                                    onBack = { page = "dashboard" },
                                     onAppearanceSaved = { appearance = it },
                                     onAccountDeleted = { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard" }
                                 )
@@ -1184,7 +1189,7 @@ private fun IsmaGlobalApp() {
                                     onBack = { page = "dashboard" },
                                     onProfile = { page = "profile" },
                                     onSubscription = { page = "subscription" },
-                                    onCompanySettings = { page = "settings" },
+                                    onCompanySettings = { section -> settingsSection = section; page = "settings" },
                                     onPermissions = { page = "permissions" },
                                     onData = { page = "data" },
                                     onPlatform = { page = "platform" },
@@ -1192,18 +1197,19 @@ private fun IsmaGlobalApp() {
                                     isPlatformAdmin = user?.isPlatformAdmin == true
                                 )
                                 "settings" -> CompanySettingsScreen(
-                                    onBack = { page = "settings-hub" },
+                                    initialSection = settingsSection,
+                                    onBack = { showSettingsPanel = true },
                                     companyName = user?.company.orEmpty(),
                                     isCompanyOwner = user?.isCompanyOwner == true,
                                     onCompanyDeleted = { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard" }
                                 )
-                                "permissions" -> RolePermissionsScreen(onBack = { page = "settings-hub" })
-                                "data" -> DataManagementScreen(onBack = { page = "settings-hub" })
-                                "subscription" -> SubscriptionScreen(onBack = { page = "settings-hub" }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
+                                "permissions" -> RolePermissionsScreen(onBack = { showSettingsPanel = true })
+                                "data" -> DataManagementScreen(onBack = { showSettingsPanel = true })
+                                "subscription" -> SubscriptionScreen(onBack = { showSettingsPanel = true }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
-                                "platform" -> PlatformAdminScreen(onBack = { page = "settings-hub" })
+                                "platform" -> PlatformAdminScreen(onBack = { showSettingsPanel = true })
                                 "platform-admins" -> PlatformAdministratorsScreen(onBack = { page = "settings-hub" })
                                 else -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
@@ -1699,9 +1705,10 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", isCompanyOwner: Boolean = false, onCompanyDeleted: () -> Unit = {}) {
+private fun CompanySettingsScreen(initialSection: String = "company", onBack: () -> Unit, companyName: String = "", isCompanyOwner: Boolean = false, onCompanyDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val sectionRequester = remember { BringIntoViewRequester() }
     var settings by remember { mutableStateOf<JSONObject?>(null) }
     var notifications by remember { mutableStateOf<JSONObject?>(null) }
     var legalName by remember { mutableStateOf("") }
@@ -1797,6 +1804,12 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(initialSection) {
+        if (initialSection.isNotBlank()) {
+            kotlinx.coroutines.delay(350)
+            sectionRequester.bringIntoView()
+        }
+    }
     val logoPreview = remember(logoUrl) {
         try {
             val encoded = logoUrl.substringAfter(",", "")
@@ -1837,7 +1850,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        Text("Identité de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Identité de l'entreprise", modifier = Modifier.then(if (initialSection == "company") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         logoPreview?.let { Image(it, contentDescription = "Logo de l'entreprise", modifier = Modifier.size(100.dp), contentScale = ContentScale.Fit) }
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
@@ -1850,7 +1863,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
-        Text("Facturation et stock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Facturation et stock", modifier = Modifier.then(if (initialSection == "modules" || initialSection == "locale") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(currency, { currency = it }, label = { Text("Devise (ex. GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(invoicePrefix, { invoicePrefix = it }, label = { Text("Préfixe des factures") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(minStock, { minStock = it }, label = { Text("Seuil de stock par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1875,7 +1888,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         )) { defaultPaymentMethod = it }
         Text("Le choix du moyen par défaut ne connecte pas automatiquement un prestataire de paiement.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(14.dp))
-        Text("Moyens de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Moyens de paiement", modifier = Modifier.then(if (initialSection == "payments") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         paymentMethods.forEachIndexed { index, method ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -1898,7 +1911,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
                 }
             }
         }
-        Text("Établissements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Établissements", modifier = Modifier.then(if (initialSection == "locations") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         locations.forEach { location ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1915,7 +1928,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         OutlinedTextField(locationPhone, { locationPhone = it }, label = { Text("Téléphone de l'établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(locationType, { locationType = it }, label = { Text("Type : Boutique, Agence, Entrepôt ou Succursale") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedButton(onClick = { scope.launch { try { IsmaApi.createLocation(locationName, locationType, locationAddress, locationPhone); locationName = ""; locationAddress = ""; locationPhone = ""; refresh() } catch (e: Exception) { error = e.message } } }, enabled = locationName.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) { Text("Ajouter l'établissement") }
-        Text("Notifications de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Notifications de l'entreprise", modifier = Modifier.then(if (initialSection == "notifications") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(lowStock, { lowStock = it }); Text("Alertes de stock faible") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(salesNotifications, { salesNotifications = it }); Text("Notifications de ventes") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paymentNotifications, { paymentNotifications = it }); Text("Notifications de paiements") }
@@ -1984,7 +1997,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         if (isCompanyOwner) {
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
-            Text("Suppression définitive de l'entreprise", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            Text("Suppression définitive de l'entreprise", modifier = Modifier.then(if (initialSection == "deletion") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             Text("Cette opération supprime l'espace entreprise et toutes ses données. Exportez d'abord une sauvegarde et conservez-la hors du téléphone.", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(deleteCompanyName, { deleteCompanyName = it }, label = { Text("Nom exact de l'entreprise") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(deleteCompanyPassword, { deleteCompanyPassword = it }, label = { Text("Mot de passe actuel") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
@@ -3865,9 +3878,9 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
 @Composable
 private fun SettingsHubScreen(
     onBack: () -> Unit,
-    onProfile: () -> Unit,
+    onProfile: (String) -> Unit,
     onSubscription: () -> Unit,
-    onCompanySettings: () -> Unit,
+    onCompanySettings: (String) -> Unit,
     onPermissions: () -> Unit,
     onData: () -> Unit,
     onPlatform: () -> Unit,
@@ -3887,20 +3900,20 @@ private fun SettingsHubScreen(
         Text("RUBRIQUES DES PARAMÈTRES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text("COMPTE PERSONNEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        SettingsHubEntry("Mon profil", "Informations personnelles, photo et coordonnées du compte.", onProfile)
-        SettingsHubEntry("Apparence et personnalisation", "Thème clair, sombre ou automatique, couleurs, taille et police du texte, densité et menu.", onProfile)
-        SettingsHubEntry("Sécurité et confidentialité", "Mot de passe, sessions actives, révocation des autres appareils et suppression du compte personnel.", onProfile)
+        SettingsHubEntry("Mon profil", "Informations personnelles, photo et coordonnées du compte.", { onProfile("profile") })
+        SettingsHubEntry("Apparence et personnalisation", "Thème clair, sombre ou automatique, couleurs, taille et police du texte, densité et menu.", { onProfile("appearance") })
+        SettingsHubEntry("Sécurité et confidentialité", "Mot de passe, sessions actives, révocation des autres appareils et suppression du compte personnel.", { onProfile("security") })
         Spacer(Modifier.height(12.dp))
         if (canManageCompany) {
             Text("CONFIGURATION DE L'ENTREPRISE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            SettingsHubEntry("Entreprise et documents", "Identité, coordonnées, logo, devise, préfixe et pied de page des factures.", onCompanySettings)
-            SettingsHubEntry("Langue et région", "Langue de l'interface et fuseau horaire de l'entreprise.", onCompanySettings)
+            SettingsHubEntry("Entreprise et documents", "Identité, coordonnées, logo, devise, préfixe et pied de page des factures.", { onCompanySettings("company") })
+            SettingsHubEntry("Langue et région", "Langue de l'interface et fuseau horaire de l'entreprise.", { onCompanySettings("locale") })
             SettingsHubEntry("Utilisateurs et permissions", "Comptes de l'équipe, rôles et autorisations d'accès.", onPermissions)
-            SettingsHubEntry("Magasin et établissement", "Boutiques, agences, entrepôts et succursales.", onCompanySettings)
-            SettingsHubEntry("Fonctionnement des modules", "Règles de facturation, achats, taxes et seuils de stock.", onCompanySettings)
-            SettingsHubEntry("Paiement", "Moyen de paiement par défaut, moyens acceptés et instructions.", onCompanySettings)
-            SettingsHubEntry("Notifications", "Alertes de stock, ventes, paiements, sécurité et centre de notifications.", onCompanySettings)
-            SettingsHubEntry("Suppression définitive", "Suppression du compte personnel ou de l'entreprise selon les droits et confirmations exigées.", onCompanySettings)
+            SettingsHubEntry("Magasin et établissement", "Boutiques, agences, entrepôts et succursales.", { onCompanySettings("locations") })
+            SettingsHubEntry("Fonctionnement des modules", "Règles de facturation, achats, taxes et seuils de stock.", { onCompanySettings("modules") })
+            SettingsHubEntry("Paiement", "Moyen de paiement par défaut, moyens acceptés et instructions.", { onCompanySettings("payments") })
+            SettingsHubEntry("Notifications", "Alertes de stock, ventes, paiements, sécurité et centre de notifications.", { onCompanySettings("notifications") })
+            SettingsHubEntry("Suppression définitive", "Suppression du compte personnel ou de l'entreprise selon les droits et confirmations exigées.", { onCompanySettings("deletion") })
             SettingsHubEntry("Sauvegarde et données", "Volumes, exportation, restauration, historique des sauvegardes et journal d'activité.", onData)
         }
         Spacer(Modifier.height(12.dp))
@@ -3964,8 +3977,9 @@ private fun PreferenceDropdown(
 }
 
 @Composable
-private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}, onAccountDeleted: () -> Unit = {}) {
+private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}, onAccountDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
+    val sectionRequester = remember { BringIntoViewRequester() }
     val context = LocalContext.current
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var theme by remember { mutableStateOf("light") }
@@ -4028,6 +4042,12 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(initialSection) {
+        if (initialSection.isNotBlank()) {
+            kotlinx.coroutines.delay(350)
+            sectionRequester.bringIntoView()
+        }
+    }
     val avatarPreview = remember(avatarUrl) {
         try {
             val encoded = avatarUrl.substringAfter(",", "")
@@ -4068,7 +4088,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
-        Text("Informations personnelles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Informations personnelles", modifier = Modifier.then(if (initialSection == "profile") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(fullName, { fullName = it }, label = { Text("Nom complet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         avatarPreview?.let { Image(it, contentDescription = "Photo de profil", modifier = Modifier.size(88.dp), contentScale = ContentScale.Crop) }
         OutlinedButton(onClick = { profilePhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
@@ -4095,7 +4115,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
 
         Spacer(Modifier.height(20.dp))
-        Text("Changer le mot de passe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Changer le mot de passe", modifier = Modifier.then(if (initialSection == "security") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("Mot de passe actuel") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(newPassword, { newPassword = it }, label = { Text("Nouveau mot de passe (10 caractères minimum)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirmer le nouveau mot de passe") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -4115,7 +4135,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
 
         Spacer(Modifier.height(20.dp))
-        Text("Préférences d'affichage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Préférences d'affichage", modifier = Modifier.then(if (initialSection == "appearance") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Choisissez un thème et une couleur : les changements seront appliqués à l'ensemble de l'application après l'enregistrement.", style = MaterialTheme.typography.bodySmall)
         PreferenceDropdown("Thème", theme, listOf("system" to "Automatique (selon le téléphone)", "light" to "Clair", "dark" to "Sombre")) { theme = it }
         PreferenceDropdown("Couleur principale", accent, listOf("blue" to "Bleu", "indigo" to "Indigo", "teal" to "Turquoise", "green" to "Vert", "violet" to "Violet", "orange" to "Orange")) { accent = it }
