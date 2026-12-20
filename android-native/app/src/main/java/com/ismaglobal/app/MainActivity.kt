@@ -78,6 +78,7 @@ object SessionCookies : CookieJar {
 
     @Synchronized fun initialize(context: Context) {
         preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        cookies.clear()
         restoreLocked()
     }
 
