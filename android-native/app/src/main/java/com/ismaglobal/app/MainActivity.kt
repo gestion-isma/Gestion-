@@ -1566,6 +1566,15 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    val logoPreview = remember(logoUrl) {
+        try {
+            val encoded = logoUrl.substringAfter(",", "")
+            if (logoUrl.startsWith("data:image/") && encoded.isNotBlank()) {
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            } else null
+        } catch (_: Exception) { null }
+    }
     if (confirmCompanyDeletion) {
         AlertDialog(
             onDismissRequest = { if (!saving) confirmCompanyDeletion = false },
@@ -1599,6 +1608,7 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Text("Identité de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        logoPreview?.let { Image(it, contentDescription = "Logo de l'entreprise", modifier = Modifier.size(100.dp), contentScale = ContentScale.Fit) }
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
         if (logoUrl.isNotBlank()) TextButton(onClick = { logoUrl = ""; logoName = "" }) { Text("Retirer le logo de l'entreprise") }
         Row(verticalAlignment = Alignment.CenterVertically) {
