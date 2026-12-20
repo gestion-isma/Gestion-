@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -228,9 +231,12 @@ private fun IsmaGlobalApp() {
                 )
             } else if (showingProducts) {
                 ProductsScreen(onBack = { showingProducts = false })
+            } else if (showingSales) {
+                QuickSalesScreen(onBack = { showingSales = false })
             } else {
                 DashboardScreen(
-                    onProducts = { showingProducts = true },\n                    onSales = { showingSales = true },
+                    onProducts = { showingProducts = true },
+                    onSales = { showingSales = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -267,6 +273,8 @@ private fun LoginScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
+        Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(88.dp), contentScale = ContentScale.Fit)
+        Spacer(Modifier.height(12.dp))
         Text("ISMAGLOBAL", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(32.dp))
@@ -289,6 +297,7 @@ private fun LoginScreen(
 private fun DashboardScreen(
     user: AppUser,
     onProducts: () -> Unit,
+    onSales: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -298,14 +307,28 @@ private fun DashboardScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(42.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
                 Text(user.company.ifBlank { user.name }, style = MaterialTheme.typography.bodyMedium)
             }
             IconButton(onClick = onRefresh, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualiser") }
             IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
         }
         Spacer(Modifier.height(24.dp))
-        FilledTonalButton(onClick = onSales, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PointOfSale, null); Spacer(Modifier.width(8.dp)); Text("Effectuer une vente rapide") }\n        Spacer(Modifier.height(8.dp))\n        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Inventory2, null); Spacer(Modifier.width(8.dp)); Text("Consulter les produits et les stocks") }
+        FilledTonalButton(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PointOfSale, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Effectuer une vente rapide")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Inventory2, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Consulter les produits et les stocks")
+        }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall)
