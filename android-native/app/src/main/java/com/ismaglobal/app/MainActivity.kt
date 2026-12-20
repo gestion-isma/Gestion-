@@ -472,6 +472,10 @@ object IsmaApi {
     suspend fun setPlatformCompanyStatus(id: Int, status: String): JSONObject =
         request("/api/platform/companies/$id/status", "PATCH", JSONObject().put("status", status))
 
+    suspend fun teamPermissions(): JSONObject = request("/api/team/permissions")
+    suspend fun saveTeamPermissions(role: String, permissions: JSONObject): JSONObject =
+        request("/api/team/permissions/${java.net.URLEncoder.encode(role, "UTF-8")}", "PUT", JSONObject().put("permissions", permissions))
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -563,6 +567,7 @@ private fun IsmaGlobalApp() {
                     ))
                     if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.isPlatformAdmin == true) {
                         add("settings" to "Paramètres de l'entreprise")
+                        add("permissions" to "Permissions des rôles")
                     }
                     add("subscription" to "Abonnement")
                     if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
@@ -653,6 +658,7 @@ private fun IsmaGlobalApp() {
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
                                 "profile" -> ProfileScreen(onBack = { page = "dashboard" })
                                 "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
+                                "permissions" -> RolePermissionsScreen(onBack = { page = "dashboard" })
                                 "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" })
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
@@ -670,6 +676,117 @@ private fun IsmaGlobalApp() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RolePermissionsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val editableRoles = listOf("Caissier", "Vendeur", "Magasinier", "Comptable")
+    var role by remember { mutableStateOf("Vendeur") }
+    var defaults by remember { mutableStateOf<JSONObject?>(null) }
+    var overrides by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var values by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun loadRole(selectedRole: String, data: JSONObject, overrideRows: List<JSONObject>) {
+        val defaultsArray = data.optJSONArray(selectedRole) ?: org.json.JSONArray()
+        val override = overrideRows.firstOrNull { it.optString("role") == selectedRole }?.optJSONObject("permissions")
+        val keys = linkedSetOf<String>()
+        val all = data.keys()
+        while (all.hasNext()) {
+            val arr = data.optJSONArray(all.next()) ?: continue
+            for (i in 0 until arr.length()) {
+                val permission = arr.optString(i)
+                if (permission != "*") keys.add(permission)
+            }
+        }
+        val map = keys.associateWith { key ->
+            if (override != null && override.has(key)) override.optBoolean(key)
+            else (0 until defaultsArray.length()).any { defaultsArray.optString(it) == key || defaultsArray.optString(it) == "*" }
+        }
+        values = map
+    }
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                val result = IsmaApi.teamPermissions()
+                val d = result.optJSONObject("defaults") ?: JSONObject()
+                val arr = result.optJSONArray("overrides") ?: org.json.JSONArray()
+                val rows = (0 until arr.length()).map { arr.getJSONObject(it) }
+                defaults = d; overrides = rows
+                loadRole(role, d, rows)
+            } catch (e: Exception) { error = e.message ?: "Chargement des permissions impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    val labels = mapOf(
+        "dashboard.view" to "Voir le tableau de bord",
+        "products.view" to "Consulter les produits",
+        "products.manage" to "Gérer les produits",
+        "stock.view" to "Consulter les stocks",
+        "stock.manage" to "Ajuster les stocks",
+        "customers.view" to "Consulter les clients",
+        "customers.manage" to "Gérer les clients",
+        "suppliers.view" to "Consulter les fournisseurs",
+        "purchases.view" to "Consulter les achats",
+        "purchases.manage" to "Gérer les achats",
+        "expenses.view" to "Consulter les dépenses",
+        "expenses.manage" to "Gérer les dépenses",
+        "invoices.view" to "Consulter les factures",
+        "invoices.create" to "Créer des factures",
+        "invoices.pay" to "Enregistrer les paiements",
+        "invoices.price_override" to "Modifier les prix sur facture",
+        "cash.view" to "Consulter la caisse",
+        "cash.manage" to "Gérer la caisse",
+        "reports.view" to "Consulter les rapports",
+        "audit.view" to "Consulter l'historique et la corbeille"
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Permissions des rôles", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Les droits sont contrôlés par le serveur. Les rôles Administrateur et Gérant conservent leurs droits de direction.")
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            editableRoles.forEach { item ->
+                FilterChip(selected = role == item, onClick = {
+                    role = item
+                    val d = defaults
+                    if (d != null) loadRole(item, d, overrides)
+                }, label = { Text(item) })
+            }
+        }
+        Text("Autorisations de $role", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        values.toSortedMap().forEach { (key, enabled) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Checkbox(checked = enabled, onCheckedChange = { checked -> values = values + (key to checked) })
+                Text(labels[key] ?: key, modifier = Modifier.weight(1f))
+            }
+        }
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    val payload = JSONObject()
+                    values.forEach { (key, enabled) -> payload.put(key, enabled) }
+                    IsmaApi.saveTeamPermissions(role, payload)
+                    message = "Permissions du rôle $role enregistrées."
+                    refresh()
+                } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !loading && !saving && values.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Enregistrer les permissions")
         }
     }
 }
