@@ -70,6 +70,14 @@ app.use('/api',(req,res,next)=>{
     next();
   }catch(_){return res.status(403).json({error:"Origine de requête non autorisée."});}
 });
+// Digital Asset Links : Express static ignore les dossiers commençant par un point.
+app.get("/.well-known/assetlinks.json", (req, res) => {
+  const assetLinksPath = path.join(__dirname, "public", ".well-known", "assetlinks.json");
+  if (!fs.existsSync(assetLinksPath)) return res.status(404).type("text/plain").send("Digital Asset Links not configured");
+  res.set("Cache-Control", "public, max-age=3600");
+  res.type("application/json").sendFile(assetLinksPath);
+});
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
