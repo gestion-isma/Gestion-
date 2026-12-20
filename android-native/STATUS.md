@@ -1,60 +1,86 @@
-# ISMAGLOBAL Android — état d'avancement et audit
+# ISMAGLOBAL Android — état du chantier natif
 
-## Architecture actuelle
+Dernière révision du code : branche `android-native-foundation`  
+Application : `com.ismaglobal.app` — version `1.1.0` (versionCode 2)  
+Architecture : Kotlin + Jetpack Compose, sans WebView.
 
-- Application Android native Kotlin + Jetpack Compose (pas de WebView).
-- API partagée avec le site : `https://gestion-p5z4.onrender.com`.
-- Authentification par session serveur et cookies OkHttp.
-- Cookies de session persistés chiffrés avec AES-GCM et une clé Android Keystore.
-- Code isolé sur la branche `android-native-foundation`. La branche `main` et le service Render de production ne sont pas modifiés par ce travail.
-- La CI produit actuellement un APK **debug** ; ce n'est pas encore une version signée de distribution.
+## Architecture et sécurité
 
-## Modules Android présents
+- Le backend HTTPS existant du site reste la source de vérité.
+- L'application réutilise les comptes, entreprises, abonnements, rôles, permissions et données du site.
+- Les sessions HTTP sont conservées par OkHttp ; les cookies persistés sont chiffrés AES-GCM avec une clé Android Keystore.
+- Les autorisations et l'isolation multi-entreprises restent contrôlées par le serveur, jamais uniquement par l'interface.
+- Le code Android est isolé sur `android-native-foundation`. La branche principale du site et la base de production n'ont pas été modifiées.
+- Les APK CI sont des APK debug. Le workflow prépare une clé debug stable en cache pour éviter les signatures différentes entre les prochaines compilations. Cette clé ne doit jamais être utilisée pour une publication Play Store.
 
+## Modules et parcours natifs présents
+
+### Accès et compte
 - Connexion et déconnexion avec les identifiants du site.
-- Tableau de bord.
-- Produits : consultation, création/modification/suppression et ajustement de stock.
-- Vente rapide avec contrôle des quantités et clé d'idempotence réutilisée après un échec réseau tant que l'écran reste ouvert.
-- Caisse : ouverture, mouvements, clôture, résumé et historique.
+- Inscription d'une entreprise et de son propriétaire avec vérification par code e-mail.
+- Mot de passe oublié et réinitialisation par code e-mail.
+- Reprise de session et erreurs de connexion.
+
+### Tableau de bord et commerce
+- Tableau de bord réorganisé autour des indicateurs du site : chiffre d'affaires, ventes, produits, alertes et unités en stock.
+- Catalogue produits : consultation, création, modification, suppression et ajustements de stock.
+- Ventes rapides avec clé d'idempotence.
 - Historique des ventes.
-- Factures : liste, détail et règlements partiels.
-- Répertoire clients et fournisseurs ; historique client, soldes et règlements fournisseurs.
+- Factures : création multi-articles, consultation, détail, paiements partiels et impression A4 / enregistrement PDF via le service d'impression Android.
+- Clients et fournisseurs : répertoires, historique client, soldes et règlements fournisseurs.
+- Achats et livraisons.
 - Dépenses.
-- Achats : plusieurs lignes d'articles, fournisseur facultatif selon le paramétrage, montant payé, mise à jour du stock et historique détaillé.
-- Rapports : jour, mois, année, ventes, encaissements, dépenses, achats, marge brute estimée, valeur du stock et créances.
-- Équipe : liste, création de comptes employés et suspension/réactivation selon le rôle et les protections du serveur.
-- Profil : modification du nom et du téléphone, changement de mot de passe, consultation et révocation des autres sessions.
+- Caisse : ouverture, mouvements, clôture, résumé et historique.
+- Inventaire et journal des mouvements.
+- Rapports jour, mois et année.
 
-## Modules du site encore à porter
-
-- Inscription, vérification de compte et récupération/réinitialisation du mot de passe.
-- Gestion détaillée des permissions par rôle.
-- Établissements / boutiques / entrepôts.
-- Paramètres de l'entreprise, de facturation et de devise.
+### Administration d'entreprise
+- Équipe : consultation, création, suspension et réactivation des comptes employés.
+- Permissions personnalisées des rôles opérationnels.
+- Corbeille : consultation, restauration et suppression définitive protégée par mot de passe.
+- Paramètres d'entreprise : identité, coordonnées, devise, préfixe de facture, logo, langue, fuseau horaire, taxe, règles de facturation et seuil de stock.
+- Établissements : création et activation/désactivation.
 - Moyens de paiement configurables.
-- Notifications et préférences.
-- Apparence et préférences utilisateur.
-- Journal d'audit et activité de sécurité.
-- Export, sauvegardes et restauration des données.
-- Corbeille, archivage et restauration.
-- Abonnement : formule, paiement manuel, preuves, demandes et codes d'activation.
-- Administration centrale de la plateforme.
-- Fonctions documentaires à valider : impression A4, partage de facture, export et éventuel scan de codes-barres.
+- Préférences et centre de notifications ; génération des alertes de stock faible.
+- Profil, changement de mot de passe, sessions actives et révocation des autres sessions.
+- Apparence : thème, accent et échelle de texte appliqués dans l'application.
 
-## Points de vigilance relevés
+### Abonnement et plateforme
+- Consultation de la formule, de l'état, de l'essai et de l'historique des paiements.
+- Demande de renouvellement Orange Money avec numéro expéditeur, référence et justificatif image/PDF.
+- Saisie du code d'activation.
+- Administration centrale : indicateurs, entreprises, statut des entreprises, statut des abonnements, demandes de paiement, validation/refus et aperçu des justificatifs image.
+- Gestion des administrateurs secondaires par le propriétaire principal de la plateforme.
 
-1. **Environnement de test :** l'application utilise actuellement l'API du site en production. Toute création faite avec un compte réel écrit donc dans les données réelles de cette entreprise. Les essais doivent utiliser une entreprise de test dédiée ; aucune donnée de démonstration ne doit être injectée dans les comptes clients.
-2. **Limites de listes côté serveur :** plusieurs routes renvoient un nombre fixe d'éléments (par exemple achats et règlements fournisseurs : 300 ; dépenses : 500 ; notifications : 100 ; audit : 150). Une pagination serveur est nécessaire pour garantir l'accès à tout l'historique.
-3. **Historique client :** la route serveur actuelle relie les factures au client par son nom. Des clients homonymes peuvent donc rendre l'historique ambigu. Il faut basculer sur une relation par identifiant client.
-4. **Rapports :** la période « aujourd'hui » du rapport utilise le fuseau horaire du serveur, alors que le tableau de bord applique explicitement Africa/Conakry. Ces deux calculs doivent être harmonisés.
-5. **Vente et réseau :** la clé d'idempotence évite une double vente lors d'une nouvelle tentative dans le même écran ; sa conservation après fermeture forcée de l'application reste à renforcer.
-6. **Essais réels :** une compilation CI ne prouve pas le fonctionnement sur le Samsung A16. Les parcours, autorisations, erreurs réseau, impression et comportement après redémarrage doivent encore être testés sur appareil.
+### Données
+- Synthèse des volumes par table.
+- Export JSON des données de l'entreprise.
+- Restauration JSON via l'API de fusion du serveur.
+- Historique des sauvegardes et journal d'activité.
 
-## Critères avant diffusion
+## Validation technique
 
-- Compilation propre de la dernière révision.
-- Tests sur appareil Android réel, notamment connexion, reprise de session, vente, caisse, achats, facture et permissions.
-- Vérification des rôles et de l'isolation multi-entreprises.
-- Pagination des historiques et correction des points serveur signalés.
-- Finalisation des modules restants.
-- Signature release, versionnement, sauvegarde et procédure de mise à jour.
+- Plusieurs révisions intermédiaires ont été compilées avec succès par GitHub Actions.
+- La révision comprenant la génération de facture A4 a également passé la compilation Android.
+- La compilation de la dernière révision avec logo d'entreprise, signature debug stable et version 1.1.0 est encore à confirmer par la CI.
+- Une compilation réussie ne remplace pas un test sur un appareil réel. Les parcours doivent encore être vérifiés sur Samsung A16 : inscription, connexion, changement de rôle, ventes, factures, impression, achats, caisse, notifications, restauration et reprise après redémarrage.
+
+## Limites restantes et points à traiter
+
+1. **Tests physiques :** aucune validation complète sur Samsung A16 n'a encore été réalisée depuis ce chantier.
+2. **Signature de distribution :** il reste à créer une clé release dédiée et à générer un AAB signé. La clé debug stable n'est destinée qu'aux APK de test.
+3. **Play Store :** publication non effectuée ; elle nécessite un compte Play Console, les éléments de fiche, les déclarations de confidentialité et les vérifications Google.
+4. **Code-barres :** saisie et conservation du code-barres présentes via les produits ; lecture par caméra à ajouter si souhaitée.
+5. **Partage de facture :** l'impression A4 / enregistrement PDF est intégrée ; le partage direct du PDF depuis l'application reste à finaliser.
+6. **Justificatifs PDF de l'administration :** les images sont prévisualisables ; les justificatifs PDF sont signalés mais leur ouverture native reste à finaliser.
+7. **Préférences :** le thème, l'accent et l'échelle du texte sont appliqués. Police, densité et compacité du menu sont conservées côté serveur mais ne sont pas encore entièrement reproduites dans l'interface native.
+8. **Pagination serveur :** certaines API du site renvoient des listes plafonnées (achats, dépenses, notifications, audit, etc.). Une pagination côté serveur est nécessaire pour garantir l'accès à l'historique complet.
+9. **Rapports et fuseaux horaires :** le calcul du rapport « aujourd'hui » doit être harmonisé avec le fuseau horaire de l'entreprise.
+10. **Stock multi-établissements et mode hors ligne :** ces fonctions ne sont pas disponibles dans le modèle backend actuel ; l'application ne doit pas inventer un fonctionnement local différent du site.
+
+## Règles avant livraison
+
+- Ne pas injecter de fausses données dans les comptes réels.
+- Faire les tests fonctionnels avec une entreprise de test dédiée.
+- Ne pas fusionner la branche Android dans la branche principale du site sans revue distincte.
+- Ne pas livrer une APK uniquement parce qu'elle compile : vérifier les parcours critiques, l'installation, la signature et les mises à jour.
