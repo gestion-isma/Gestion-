@@ -11,7 +11,9 @@ import android.print.PrintDocumentInfo
 import android.print.PrintDocumentAdapter
 import android.print.PrintAttributes
 import android.print.PrintManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import java.io.FileFactory
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import android.content.Context
@@ -171,6 +173,35 @@ object SessionCookies : CookieJar {
     @Synchronized fun clear() {
         cookies.clear()
         preferences?.edit()?.remove(COOKIE_KEY)?.apply()
+    }
+}
+
+private fun renderPdfProofPreview(context: Context, dataUrl: String): Bitmap? {
+    var tempFile: File? = null
+    var descriptor: ParcelFileDescriptor? = null
+    var renderer: PdfRenderer? = null
+    var page: PdfRenderer.Page? = null
+    return try {
+        if (!dataUrl.startsWith("data:application/pdf", ignoreCase = true)) return null
+        val encoded = dataUrl.substringAfter(",", "")
+        if (encoded.isBlank()) return null
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) return null
+        tempFile = File.createTempFile("ismaglobal-proof-", ".pdf", context.cacheDir)
+        tempFile.writeBytes(bytes)
+        descriptor = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
+        renderer = PdfRenderer(descriptor)
+        if (renderer.pageCount < 1) return null
+        page = renderer.openPage(0)
+        val scale = minOf(2f, 1600f / page.width, 1600f / page.height)
+        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        bitmap
+    } catch (_: Exception) { null } finally {
+        try { page?.close() } catch (_: Exception) {}
+        try { renderer?.close() } catch (_: Exception) {}
+        try { descriptor?.close() } catch (_: Exception) {}
+        try { tempFile?.delete() } catch (_: Exception) {}
     }
 }
 
@@ -1285,6 +1316,7 @@ private fun RolePermissionsScreen(onBack: () -> Unit) {
 @Composable
 private fun PlatformAdminScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var summary by remember { mutableStateOf<JSONObject?>(null) }
     var companies by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -1317,21 +1349,29 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { refresh() }
     if (proofDialog != null) {
         val proof = proofDialog.orEmpty()
-        val bitmap = remember(proof) {
+        val bitmap = remember(proof, context) {
             try {
                 val encoded = proof.substringAfter(",", "")
-                if (proof.startsWith("data:image/") && encoded.isNotBlank()) {
-                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                } else null
+                when {
+                    proof.startsWith("data:image/") && encoded.isNotBlank() -> {
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }
+                    proof.startsWith("data:application/pdf", ignoreCase = true) -> renderPdfProofPreview(context, proof)?.asImageBitmap()
+                    else -> null
+                }
             } catch (_: Exception) { null }
         }
         AlertDialog(
             onDismissRequest = { proofDialog = null },
             title = { Text("Justificatif de paiement") },
             text = {
-                if (bitmap != null) Image(bitmap, contentDescription = "Justificatif de paiement", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
-                else Text("Un justificatif PDF a été transmis. Vérifiez le dépôt dans le compte Orange Money avant de prendre une décision.")
+                if (bitmap != null) {
+                    Column {
+                        Image(bitmap, contentDescription = "Aperçu du justificatif de paiement", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+                        if (proof.startsWith("data:application/pdf", ignoreCase = true)) Text("Aperçu de la première page du PDF.", style = MaterialTheme.typography.labelSmall)
+                    }
+                } else Text("Aperçu indisponible ou format non pris en charge. Vérifiez le dépôt dans le compte Orange Money avant toute décision.")
             },
             confirmButton = { TextButton(onClick = { proofDialog = null }) { Text("Fermer") } }
         )
