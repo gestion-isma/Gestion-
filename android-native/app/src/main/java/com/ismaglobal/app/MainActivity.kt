@@ -381,8 +381,12 @@ object IsmaApi {
         }
     }
 
-    suspend fun createTeamMember(name: String, email: String, password: String, role: String): JSONObject =
-        request("/api/team", "POST", JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password).put("role", role))
+    suspend fun locations(): List<JSONObject> = jsonArray("/api/settings/locations")
+    suspend fun createTeamMember(name: String, email: String, password: String, role: String, locationId: String): JSONObject {
+        val payload = JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password).put("role", role)
+        payload.put("locationId", locationId.toIntOrNull() ?: JSONObject.NULL)
+        return request("/api/team", "POST", payload)
+    }
 
     suspend fun setTeamMemberActive(id: Int, active: Boolean): JSONObject =
         request("/api/team/$id", "PATCH", JSONObject().put("active", active))
@@ -3510,6 +3514,8 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("Vendeur") }
+    var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var locationId by remember { mutableStateOf("") }
     var roleMenu by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -3519,8 +3525,10 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
     fun refresh() {
         scope.launch {
             loading = true; error = null
-            try { members = IsmaApi.team() }
-            catch (e: Exception) { error = e.message ?: "Impossible de charger l'équipe." }
+            try {
+                members = IsmaApi.team()
+                locations = try { IsmaApi.locations() } catch (_: Exception) { emptyList() }
+            } catch (e: Exception) { error = e.message ?: "Impossible de charger l'équipe." }
             finally { loading = false }
         }
     }
@@ -3541,6 +3549,11 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
         OutlinedTextField(name, { name = it }, label = { Text("Nom complet *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Mot de passe (8 caractères minimum) *") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        PreferenceDropdown(
+            "Établissement",
+            locationId,
+            listOf("" to "Aucun établissement affecté") + locations.map { it.optInt("id").toString() to it.optString("name") }
+        ) { locationId = it }
         Box {
             OutlinedButton(onClick = { roleMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Rôle : $role") }
             DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
@@ -3554,8 +3567,8 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
                 saving = true; error = null; message = null
                 try {
                     if (name.isBlank() || !email.contains("@") || password.length < 8) throw IOException("Vérifiez le nom, l'adresse e-mail et le mot de passe (8 caractères minimum).")
-                    IsmaApi.createTeamMember(name, email, password, role)
-                    name = ""; email = ""; password = ""; role = "Vendeur"
+                    IsmaApi.createTeamMember(name, email, password, role, locationId)
+                    name = ""; email = ""; password = ""; role = "Vendeur"; locationId = ""
                     message = "Compte employé créé."
                     refresh()
                 } catch (e: Exception) { error = e.message ?: "Création impossible." }
