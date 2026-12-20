@@ -176,8 +176,8 @@ object SessionCookies : CookieJar {
 
 private fun encodeImageDataUrl(context: Context, uri: android.net.Uri, maxBytes: Int): String {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IOException("Lecture de l'image impossible.")
+    val boundsStream = context.contentResolver.openInputStream(uri) ?: throw IOException("Lecture de l'image impossible.")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Image invalide.")
     var sample = 1
     while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 1800) sample *= 2
