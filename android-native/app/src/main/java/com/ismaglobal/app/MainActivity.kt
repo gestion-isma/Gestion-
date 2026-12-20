@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.ismaglobal.app
 
 import android.os.Bundle
@@ -1164,7 +1166,7 @@ private fun IsmaGlobalApp() {
                                     onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
                                     onExpenses = { page = "expenses" }, onPurchases = { page = "purchases" },
                                     onReports = { page = "reports" }, onTeam = { page = "team" },
-                                    onProfile = { section -> profileSection = section; page = "profile" }, user = user!!, data = dashboard,
+                                    onProfile = { profileSection = "profile"; page = "profile" }, user = user!!, data = dashboard,
                                     loading = loading, error = error,
                                     onRefresh = { scope.launch { loading = true; try { dashboard = IsmaApi.dashboard() } catch (e: Exception) { error = e.message } finally { loading = false } } },
                                     onLogout = { scope.launch { loading = true; try { IsmaApi.logout() } finally { user = null; dashboard = null; loading = false } } }
