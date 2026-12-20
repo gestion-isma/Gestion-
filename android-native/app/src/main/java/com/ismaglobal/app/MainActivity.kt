@@ -825,7 +825,7 @@ private fun IsmaGlobalApp() {
                                     onClick = { page = key; scope.launch { drawerState.close() } },
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                                     colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = androidx.compose.ui.graphics.Color(0xFF294765),
+                                        selectedContainerColor = accentColor,
                                         selectedTextColor = androidx.compose.ui.graphics.Color.White,
                                         unselectedTextColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8),
                                         unselectedIconColor = androidx.compose.ui.graphics.Color(0xFFD0DCE8)
@@ -3167,7 +3167,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
                 email = p.optString("email")
                 phone = p.optString("phone")
                 val appearanceData = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
-                theme = appearanceData.optString("theme", "light")
+                theme = appearanceData.optString("theme", "system")
                 fontScale = appearanceData.optString("fontScale", "1")
                 accent = appearanceData.optString("accent", "blue")
                 fontFamily = appearanceData.optString("fontFamily", "system")
