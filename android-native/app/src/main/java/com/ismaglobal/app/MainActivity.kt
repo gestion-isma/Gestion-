@@ -404,6 +404,7 @@ object IsmaApi {
     suspend fun changePassword(current: String, next: String): JSONObject =
         request("/api/security/password", "POST", JSONObject().put("currentPassword", current).put("newPassword", next))
 
+    suspend fun securityActivity(): List<JSONObject> = jsonArray("/api/security/activity")
     suspend fun securitySessions(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/security/sessions").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -1810,11 +1811,25 @@ private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", 
         Spacer(Modifier.height(14.dp))
         Text("Moyens de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         paymentMethods.forEachIndexed { index, method ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(method.optBoolean("enabled"), { checked ->
-                    paymentMethods = paymentMethods.mapIndexed { i, item -> if (i == index) JSONObject(item.toString()).put("enabled", checked) else item }
-                })
-                Text(method.optString("label", method.optString("method_code")))
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(method.optBoolean("enabled"), { checked ->
+                            paymentMethods = paymentMethods.mapIndexed { i, item -> if (i == index) JSONObject(item.toString()).put("enabled", checked) else item }
+                        })
+                        Text(method.optString("method_code"), fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedTextField(
+                        value = method.optString("label"),
+                        onValueChange = { value -> paymentMethods = paymentMethods.mapIndexed { i, item -> if (i == index) JSONObject(item.toString()).put("label", value) else item } },
+                        label = { Text("Libellé affiché") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = method.optString("instructions"),
+                        onValueChange = { value -> paymentMethods = paymentMethods.mapIndexed { i, item -> if (i == index) JSONObject(item.toString()).put("instructions", value) else item } },
+                        label = { Text("Instructions ou référence facultative") }, modifier = Modifier.fillMaxWidth(), minLines = 2
+                    )
+                }
             }
         }
         Text("Établissements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -3625,6 +3640,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
     var density by remember { mutableStateOf("comfortable") }
     var sidebar by remember { mutableStateOf("normal") }
     var sessions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var securityActivities by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -3671,6 +3687,7 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
                 density = appearanceData.optString("density", "comfortable")
                 sidebar = appearanceData.optString("sidebar", "normal")
                 sessions = try { IsmaApi.securitySessions() } catch (_: Exception) { emptyList() }
+                securityActivities = try { IsmaApi.securityActivity() } catch (_: Exception) { emptyList() }
             } catch (e: Exception) { error = e.message ?: "Impossible de charger le profil." }
             finally { loading = false }
         }
@@ -3812,6 +3829,24 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
         if (sessions.isEmpty() && !loading) Text("Aucune session supplémentaire.", style = MaterialTheme.typography.bodySmall)
         Text("La session actuelle ne peut pas être révoquée depuis cet écran. Le changement de mot de passe ne ferme pas automatiquement les autres sessions.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Historique des activités de sécurité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        if (securityActivities.isEmpty() && !loading) {
+            Text("Aucune activité de sécurité enregistrée.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        securityActivities.forEach { activity ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(activity.optString("action", "Activité"), fontWeight = FontWeight.SemiBold)
+                    val details = activity.optJSONObject("details")?.toString().orEmpty()
+                    if (details.isNotBlank() && details != "{}") Text(details, style = MaterialTheme.typography.bodySmall)
+                    Text(activity.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Text("Suppression de mon compte personnel", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
