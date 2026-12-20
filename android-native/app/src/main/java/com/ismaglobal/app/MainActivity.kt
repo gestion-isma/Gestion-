@@ -3344,6 +3344,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("0") }
     var selectedPurchase by remember { mutableStateOf<JSONObject?>(null) }
+    var archivePurchase by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3366,6 +3367,28 @@ private fun PurchasesScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+
+    if (archivePurchase != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) archivePurchase = null },
+            title = { Text("Placer cet achat dans la corbeille ?") },
+            text = { Text("L'achat sera archivé. Les enregistrements liés et historiques comptables restent soumis aux protections du serveur.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    val target = archivePurchase ?: return@TextButton
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.archiveItem("Achat", target.optInt("id"))
+                            archivePurchase = null; selectedPurchase = null; message = "Achat placé dans la corbeille."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "Archivage impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text("Confirmer") }
+            },
+            dismissButton = { TextButton(onClick = { archivePurchase = null }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3392,6 +3415,9 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                 Text("${line.optString("product_name")} × ${line.optDouble("quantity")} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
             }
             Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
+            OutlinedButton(onClick = { archivePurchase = detail }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Placer cet achat dans la corbeille")
+            }
         } else {
             Text("Nouvel approvisionnement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(reference, { reference = it }, label = { Text("Référence / numéro du reçu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
