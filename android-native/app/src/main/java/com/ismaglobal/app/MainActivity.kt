@@ -1178,7 +1178,7 @@ private fun IsmaGlobalApp() {
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
-                                "team" -> TeamScreen(onBack = { page = "dashboard" }, onPermissions = { page = "team" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
+                                "team" -> TeamScreen(onBack = { page = "dashboard" }, onPermissions = { page = "permissions" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
                                 "profile" -> ProfileScreen(
                                     initialSection = profileSection,
                                     onBack = { page = "dashboard" },
