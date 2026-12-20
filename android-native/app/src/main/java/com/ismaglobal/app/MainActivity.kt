@@ -140,6 +140,19 @@ object IsmaApi {
             .put("productId", productId).put("quantity", quantity).put("reason", reason.trim()))
     }
 
+
+    suspend fun quickSale(items: List<Triple<Int, Double, Double>>, paymentMethod: String): JSONObject {
+        val lines = org.json.JSONArray()
+        items.forEach { (productId, quantity, unitPrice) ->
+            lines.put(JSONObject().put("productId", productId).put("quantity", quantity).put("unitPrice", unitPrice))
+        }
+        val payload = JSONObject()
+            .put("items", lines)
+            .put("paymentMethod", paymentMethod)
+            .put("requestKey", java.util.UUID.randomUUID().toString())
+        return request("/api/quick-sales", "POST", payload)
+    }
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -174,6 +187,7 @@ private fun IsmaGlobalApp() {
     var user by remember { mutableStateOf<AppUser?>(null) }
     var dashboard by remember { mutableStateOf<DashboardData?>(null) }
     var showingProducts by remember { mutableStateOf(false) }
+    var showingSales by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -216,7 +230,7 @@ private fun IsmaGlobalApp() {
                 ProductsScreen(onBack = { showingProducts = false })
             } else {
                 DashboardScreen(
-                    onProducts = { showingProducts = true },
+                    onProducts = { showingProducts = true },\n                    onSales = { showingSales = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -291,7 +305,7 @@ private fun DashboardScreen(
             IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
         }
         Spacer(Modifier.height(24.dp))
-        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Inventory2, null); Spacer(Modifier.width(8.dp)); Text("Consulter les produits et les stocks") }
+        FilledTonalButton(onClick = onSales, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PointOfSale, null); Spacer(Modifier.width(8.dp)); Text("Effectuer une vente rapide") }\n        Spacer(Modifier.height(8.dp))\n        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Inventory2, null); Spacer(Modifier.width(8.dp)); Text("Consulter les produits et les stocks") }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall)
@@ -324,3 +338,87 @@ private fun MetricCard(title: String, value: String, detail: String, icon: andro
         }
     }
 }
+
+
+@Composable
+private fun QuickSalesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
+    var quantities by remember { mutableStateOf<Map<Int, Double>>(emptyMap()) }
+    var paymentMethod by remember { mutableStateOf("Orange Money") }
+    var loading by remember { mutableStateOf(false) }
+    var loadingProducts by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var success by remember { mutableStateOf<String?>(null) }
+
+    fun total(): Double = products.filter { (quantities[it.id] ?: 0.0) > 0.0 }
+        .sumOf { it.salePrice * (quantities[it.id] ?: 0.0) }
+
+    LaunchedEffect(Unit) {
+        try { products = IsmaApi.products() }
+        catch (e: Exception) { error = e.message ?: "Chargement impossible." }
+        finally { loadingProducts = false }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Vente rapide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Text("Sélectionnez les articles et leurs quantités.", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(12.dp))
+        if (loadingProducts) LinearProgressIndicator(Modifier.fillMaxWidth())
+        products.forEach { product ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(product.name, fontWeight = FontWeight.SemiBold)
+                        Text("${product.salePrice.toLong()} GNF · Stock : ${product.stock}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = {
+                        val current = quantities[product.id] ?: 0.0
+                        if (current > 0) quantities = quantities + (product.id to (current - 1).coerceAtLeast(0.0))
+                    }) { Text("−") }
+                    Text((quantities[product.id] ?: 0.0).toInt().toString(), modifier = Modifier.padding(horizontal = 4.dp))
+                    IconButton(onClick = {
+                        val current = quantities[product.id] ?: 0.0
+                        if (current < product.stock) quantities = quantities + (product.id to (current + 1))
+                    }) { Text("+") }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Mode de paiement", fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf("Orange Money", "MTN Mobile Money", "Espèces").forEach { method ->
+                FilterChip(selected = paymentMethod == method, onClick = { paymentMethod = method }, label = { Text(method) }, modifier = Modifier.padding(end = 4.dp))
+            }
+        }
+        Text("Total : ${total().toLong()} GNF", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (paymentMethod == "Espèces") Text("Une caisse ouverte est obligatoire pour une vente en espèces.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        success?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                scope.launch {
+                    loading = true; error = null; success = null
+                    try {
+                        val lines = products.filter { (quantities[it.id] ?: 0.0) > 0.0 }
+                            .map { Triple(it.id, quantities[it.id] ?: 0.0, it.salePrice) }
+                        val result = IsmaApi.quickSale(lines, paymentMethod)
+                        val sale = result.optJSONObject("sale")
+                        success = "Vente enregistrée · ${sale?.optString("id", "") ?: ""} · ${total().toLong()} GNF"
+                        quantities = emptyMap()
+                        products = IsmaApi.products()
+                    } catch (e: Exception) { error = e.message ?: "Vente impossible." }
+                    finally { loading = false }
+                }
+            },
+            enabled = !loading && !loadingProducts && quantities.values.any { it > 0.0 } &&
+                products.filter { (quantities[it.id] ?: 0.0) > 0.0 }.all { (quantities[it.id] ?: 0.0) <= it.stock },
+            modifier = Modifier.fillMaxWidth()
+        ) { if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Valider la vente") }
+    }
+}
+
