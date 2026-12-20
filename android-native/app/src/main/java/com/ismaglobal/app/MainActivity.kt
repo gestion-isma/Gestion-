@@ -926,24 +926,48 @@ private fun IsmaGlobalApp() {
         "light" -> false
         else -> isSystemInDarkTheme()
     }
+    // Identité visuelle ISMAGLOBAL : bleu pour les actions principales, orange pour les accents.
+    val brandBlue = if (appearance.optString("accent", "blue") == "blue") accentColor else accentColor
+    val brandOrange = androidx.compose.ui.graphics.Color(0xFFF28C28)
     val scheme = if (darkMode) darkColorScheme(
-        primary = accentColor, secondary = accentColor, tertiary = accentColor,
+        primary = brandBlue,
+        onPrimary = androidx.compose.ui.graphics.Color.White,
+        primaryContainer = androidx.compose.ui.graphics.Color(0xFF173B68),
+        onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFD8E9FF),
+        secondary = brandOrange,
+        onSecondary = androidx.compose.ui.graphics.Color(0xFF251300),
+        secondaryContainer = androidx.compose.ui.graphics.Color(0xFF59330F),
+        onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFFFE2C2),
+        tertiary = brandOrange,
         background = androidx.compose.ui.graphics.Color(0xFF101827),
         surface = androidx.compose.ui.graphics.Color(0xFF1B2638),
         surfaceVariant = androidx.compose.ui.graphics.Color(0xFF263449),
         onSurface = androidx.compose.ui.graphics.Color(0xFFE8EEF6),
         onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB2C0D1),
-        outline = androidx.compose.ui.graphics.Color(0xFF3B4A60),
-        onPrimary = androidx.compose.ui.graphics.Color.White
+        outline = androidx.compose.ui.graphics.Color(0xFF6689B8),
+        outlineVariant = androidx.compose.ui.graphics.Color(0xFF3B5270)
     ) else lightColorScheme(
-        primary = accentColor, secondary = accentColor, tertiary = accentColor,
-        background = androidx.compose.ui.graphics.Color(0xFFF3F6FB),
+        primary = brandBlue,
+        onPrimary = androidx.compose.ui.graphics.Color.White,
+        primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEBFF),
+        onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF123B70),
+        secondary = brandOrange,
+        onSecondary = androidx.compose.ui.graphics.Color(0xFF2B1700),
+        secondaryContainer = androidx.compose.ui.graphics.Color(0xFFFFE8D0),
+        onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF713900),
+        tertiary = brandOrange,
+        background = androidx.compose.ui.graphics.Color(0xFFF2F6FC),
         surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
-        surfaceVariant = androidx.compose.ui.graphics.Color(0xFFEAF2FF),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFFE8F1FF),
         onSurface = androidx.compose.ui.graphics.Color(0xFF18283D),
-        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF718096),
-        outline = androidx.compose.ui.graphics.Color(0xFFDCE5EF),
-        onPrimary = androidx.compose.ui.graphics.Color.White
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF60748D),
+        outline = androidx.compose.ui.graphics.Color(0xFF9AB8DF),
+        outlineVariant = androidx.compose.ui.graphics.Color(0xFFD2E1F3)
+    )
+    val appShapes = androidx.compose.material3.Shapes(
+        small = androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
+        medium = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+        large = androidx.compose.foundation.shape.RoundedCornerShape(21.dp)
     )
     val selectedFontFamily = if (appearance.optString("fontFamily", "system") == "georgia")
         androidx.compose.ui.text.font.FontFamily.Serif
@@ -966,7 +990,7 @@ private fun IsmaGlobalApp() {
         labelMedium = baseTypography.labelMedium.copy(fontFamily = selectedFontFamily),
         labelSmall = baseTypography.labelSmall.copy(fontFamily = selectedFontFamily)
     )
-    MaterialTheme(colorScheme = scheme, typography = appTypography) {
+    MaterialTheme(colorScheme = scheme, typography = appTypography, shapes = appShapes) {
         val density = LocalDensity.current
         val textScale = appearance.optString("fontScale", "1").toFloatOrNull()?.coerceIn(0.85f, 1.3f) ?: 1f
         val densityScale = if (appearance.optString("density", "comfortable") == "compact") 0.94f else 1f
