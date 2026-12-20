@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -120,7 +121,7 @@ object SessionCookies : CookieJar {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, iv))
             val plain = cipher.doFinal(encrypted).toString(Charsets.UTF_8)
-            val baseUrl = HttpUrl.get(API_BASE)
+            val baseUrl = API_BASE.toHttpUrl()
             plain.lineSequence().filter { it.isNotBlank() }.forEach { line ->
                 Cookie.parse(baseUrl, line)?.let { cookie ->
                     if (cookie.expiresAt >= System.currentTimeMillis()) cookies.add(cookie)
