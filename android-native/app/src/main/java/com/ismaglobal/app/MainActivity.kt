@@ -285,6 +285,26 @@ object IsmaApi {
     suspend fun setTeamMemberActive(id: Int, active: Boolean): JSONObject =
         request("/api/team/$id", "PATCH", JSONObject().put("active", active))
 
+    suspend fun profile(): JSONObject = request("/api/profile")
+
+    suspend fun updateProfile(name: String, email: String, phone: String): JSONObject =
+        request("/api/profile", "PATCH", JSONObject().put("fullName", name.trim()).put("email", email.trim()).put("phone", phone.trim()))
+
+    suspend fun changePassword(current: String, next: String): JSONObject =
+        request("/api/security/password", "POST", JSONObject().put("currentPassword", current).put("newPassword", next))
+
+    suspend fun securitySessions(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/security/sessions").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Impossible de charger les sessions.")
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun revokeSession(id: String) { request("/api/security/sessions/$id", "DELETE") }
+
     suspend fun expenses(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/expenses").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -456,6 +476,7 @@ private fun IsmaGlobalApp() {
     var showingPurchases by remember { mutableStateOf(false) }
     var showingReports by remember { mutableStateOf(false) }
     var showingTeam by remember { mutableStateOf(false) }
+    var showingProfile by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -515,6 +536,8 @@ private fun IsmaGlobalApp() {
                 ReportsScreen(onBack = { showingReports = false })
             } else if (showingTeam) {
                 TeamScreen(onBack = { showingTeam = false }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
+            } else if (showingProfile) {
+                ProfileScreen(onBack = { showingProfile = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -527,6 +550,7 @@ private fun IsmaGlobalApp() {
                     onPurchases = { showingPurchases = true },
                     onReports = { showingReports = true },
                     onTeam = { showingTeam = true },
+                    onProfile = { showingProfile = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -596,6 +620,7 @@ private fun DashboardScreen(
     onPurchases: () -> Unit,
     onReports: () -> Unit,
     onTeam: () -> Unit,
+    onProfile: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -676,6 +701,12 @@ private fun DashboardScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("Équipe et employés")
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.People, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Mon profil et sécurité")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -1591,6 +1622,119 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
         }
         if (members.isEmpty() && !loading) Text("Aucun compte employé trouvé.")
         Text("La création et la suspension sont vérifiées par le serveur selon les droits du compte connecté. Le compte propriétaire reste protégé.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+
+@Composable
+private fun ProfileScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var profile by remember { mutableStateOf<JSONObject?>(null) }
+    var sessions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var fullName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                val p = IsmaApi.profile()
+                profile = p
+                fullName = p.optString("full_name")
+                email = p.optString("email")
+                phone = p.optString("phone")
+                sessions = try { IsmaApi.securitySessions() } catch (_: Exception) { emptyList() }
+            } catch (e: Exception) { error = e.message ?: "Impossible de charger le profil." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Mon profil et sécurité", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        Text("Informations personnelles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(fullName, { fullName = it }, label = { Text("Nom complet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(email, {}, label = { Text("E-mail (non modifiable ici)") }, readOnly = true, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("Rôle : ${profile?.optString("role").orEmpty()}", style = MaterialTheme.typography.bodySmall)
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    if (fullName.trim().length < 2) throw IOException("Le nom doit contenir au moins 2 caractères.")
+                    IsmaApi.updateProfile(fullName, email, phone)
+                    message = "Profil mis à jour."
+                } catch (e: Exception) { error = e.message ?: "Mise à jour impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && fullName.trim().length >= 2, modifier = Modifier.fillMaxWidth()) {
+            Text(if (saving) "Enregistrement..." else "Enregistrer le profil")
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text("Changer le mot de passe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("Mot de passe actuel") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(newPassword, { newPassword = it }, label = { Text("Nouveau mot de passe (10 caractères minimum)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirmer le nouveau mot de passe") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    if (newPassword.length < 10 || newPassword != confirmPassword) throw IOException("Le nouveau mot de passe doit contenir au moins 10 caractères et les deux saisies doivent correspondre.")
+                    IsmaApi.changePassword(currentPassword, newPassword)
+                    currentPassword = ""; newPassword = ""; confirmPassword = ""
+                    message = "Mot de passe modifié. Déconnectez les autres appareils si nécessaire."
+                } catch (e: Exception) { error = e.message ?: "Modification du mot de passe impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && currentPassword.isNotBlank() && newPassword.length >= 10 && newPassword == confirmPassword, modifier = Modifier.fillMaxWidth()) {
+            Text("Modifier le mot de passe")
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Sessions actives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        sessions.forEach { session ->
+            val current = session.optBoolean("current")
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (current) "Cet appareil" else "Autre session", fontWeight = FontWeight.SemiBold)
+                        Text("Expiration : ${session.optString("expires_at")}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!current) TextButton(onClick = {
+                        scope.launch {
+                            saving = true; error = null; message = null
+                            try {
+                                IsmaApi.revokeSession(session.optString("id"))
+                                message = "Session révoquée."
+                                refresh()
+                            } catch (e: Exception) { error = e.message ?: "Révocation impossible." }
+                            finally { saving = false }
+                        }
+                    }, enabled = !saving) { Text("Révoquer") }
+                }
+            }
+        }
+        if (sessions.isEmpty() && !loading) Text("Aucune session supplémentaire.", style = MaterialTheme.typography.bodySmall)
+        Text("La session actuelle ne peut pas être révoquée depuis cet écran. Le changement de mot de passe ne ferme pas automatiquement les autres sessions.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
