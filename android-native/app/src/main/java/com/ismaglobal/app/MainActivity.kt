@@ -156,6 +156,19 @@ object IsmaApi {
         return request("/api/quick-sales", "POST", payload)
     }
 
+    suspend fun salesHistory(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/sales-history").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger l'historique des ventes." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
     suspend fun cashCurrent(): JSONObject? {
         val data = request("/api/cash/current")
         return data.takeIf { it.has("id") }
@@ -226,6 +239,7 @@ private fun IsmaGlobalApp() {
     var showingProducts by remember { mutableStateOf(false) }
     var showingSales by remember { mutableStateOf(false) }
     var showingCash by remember { mutableStateOf(false) }
+    var showingHistory by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -270,11 +284,14 @@ private fun IsmaGlobalApp() {
                 QuickSalesScreen(onBack = { showingSales = false })
             } else if (showingCash) {
                 CashScreen(onBack = { showingCash = false })
+            } else if (showingHistory) {
+                SalesHistoryScreen(onBack = { showingHistory = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
                     onSales = { showingSales = true },
                     onCash = { showingCash = true },
+                    onHistory = { showingHistory = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -337,6 +354,7 @@ private fun DashboardScreen(
     onProducts: () -> Unit,
     onSales: () -> Unit,
     onCash: () -> Unit,
+    onHistory: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -373,6 +391,12 @@ private fun DashboardScreen(
             Icon(Icons.Default.PointOfSale, null)
             Spacer(Modifier.width(8.dp))
             Text("Gérer la caisse")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.History, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Historique des ventes")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -635,6 +659,70 @@ private fun CashScreen(onBack: () -> Unit) {
                         Text("Théorique : ${money(item.optDouble("expected_amount"))} GNF", style = MaterialTheme.typography.bodySmall)
                     }
                     if (item.optString("note").isNotBlank() && item.optString("note") != "null") Text(item.optString("note"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun SalesHistoryScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var sales by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            error = null
+            try { sales = IsmaApi.salesHistory() }
+            catch (e: Exception) { error = e.message ?: "Impossible de charger les ventes." }
+            finally { loading = false }
+        }
+    }
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Historique des ventes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("${sales.size} opération(s) récentes", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (!loading && sales.isEmpty() && error == null) {
+            Text("Aucune vente enregistrée.", style = MaterialTheme.typography.bodyMedium)
+        }
+        sales.forEach { sale ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(sale.optString("sale_type", "Vente"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(sale.optString("reference"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(sale.optString("customer_name", "Client comptoir"), style = MaterialTheme.typography.bodyMedium)
+                    val items = sale.optString("items")
+                    if (items.isNotBlank() && items != "null") Text(items, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Total : ${money(sale.optDouble("total"))} GNF", fontWeight = FontWeight.SemiBold)
+                            Text("Payé : ${money(sale.optDouble("paid"))} GNF", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(sale.optString("payment_method"), style = MaterialTheme.typography.labelMedium)
+                    }
+                    val created = sale.optString("created_at")
+                    if (created.isNotBlank() && created != "null") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(created.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
