@@ -28,6 +28,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -3928,9 +3929,8 @@ private fun SettingsHubEntry(title: String, description: String, onClick: () -> 
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        androidx.compose.foundation.clickable(onClick = onClick).let { clickModifier ->
-            Row(
-                Modifier.fillMaxWidth().then(clickModifier).padding(horizontal = 13.dp, vertical = 12.dp),
+        Row(
+                Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -3940,7 +3940,6 @@ private fun SettingsHubEntry(title: String, description: String, onClick: () -> 
                 }
                 Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
             }
-        }
     }
 }
 
