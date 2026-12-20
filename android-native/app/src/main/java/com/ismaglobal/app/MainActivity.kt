@@ -1027,15 +1027,9 @@ private fun IsmaGlobalApp() {
                         "team" to "Équipe & accès",
                         "reports" to "Rapports",
                         "guide" to "Guide d'utilisation",
-                        "profile" to "Mon profil & sécurité",
-                        "settings-hub" to "Paramètres"
                     ))
                     if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true) {
-                        add("settings" to "Paramètres de l'entreprise")
-                        add("permissions" to "Permissions des rôles")
-                        add("data" to "Données & sauvegardes")
                     }
-                    add("subscription" to "Abonnement")
                     if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
                     if (user?.isPlatformAdmin == true && user?.platformAdminType != "secondary") add("platform-admins" to "Administrateurs plateforme")
                 }
