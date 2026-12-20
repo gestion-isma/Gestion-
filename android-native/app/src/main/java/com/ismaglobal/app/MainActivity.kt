@@ -757,13 +757,17 @@ private fun RolePermissionsScreen(onBack: () -> Unit) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            editableRoles.forEach { item ->
-                FilterChip(selected = role == item, onClick = {
-                    role = item
-                    val d = defaults
-                    if (d != null) loadRole(item, d, overrides)
-                }, label = { Text(item) })
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            editableRoles.chunked(2).forEach { rowRoles ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowRoles.forEach { item ->
+                        FilterChip(selected = role == item, onClick = {
+                            role = item
+                            val d = defaults
+                            if (d != null) loadRole(item, d, overrides)
+                        }, label = { Text(item) })
+                    }
+                }
             }
         }
         Text("Autorisations de $role", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
