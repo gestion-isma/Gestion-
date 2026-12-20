@@ -876,6 +876,7 @@ private fun IsmaGlobalApp() {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var appearance by remember { mutableStateOf(JSONObject()) }
+    var showPublicHome by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -974,7 +975,8 @@ private fun IsmaGlobalApp() {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (user == null) {
-                LoginScreen(loading = loading, error = error, onLogin = { email, password ->
+                if (showPublicHome) PublicHomeScreen(onStart = { showPublicHome = false })
+                else LoginScreen(loading = loading, error = error, onBackHome = { showPublicHome = true }, onLogin = { email, password ->
                     scope.launch {
                         loading = true; error = null
                         try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard(); appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject(); page = "dashboard" }
@@ -2371,9 +2373,81 @@ private fun GuideBlock(title: String, description: String) {
 }
 
 @Composable
+private fun PublicHomeScreen(onStart: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(52.dp))
+            Column(Modifier.weight(1f)) {
+                Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onStart) { Text("Connexion") }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("PILOTEZ VOTRE ACTIVITÉ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Gérez vos ventes, vos stocks, vos clients, votre équipe et vos finances depuis un seul espace.")
+                Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Créer mon espace gratuitement") }
+                OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("J'ai déjà un compte") }
+                Text("Essai gratuit de 21 jours")
+            }
+        }
+        Text("Les outils pour piloter votre activité", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        val features = listOf(
+            "Ventes & facturation" to "Créez des ventes multi-articles, suivez les paiements et préparez des factures professionnelles.",
+            "Stocks & produits" to "Suivez les quantités, les mouvements et les alertes de réapprovisionnement.",
+            "Clients & fournisseurs" to "Centralisez les contacts, historiques, achats, créances et dettes.",
+            "Caisse & dépenses" to "Suivez les entrées, les sorties et les dépenses de votre entreprise.",
+            "Équipe & permissions" to "Attribuez des rôles et des accès adaptés à chaque collaborateur.",
+            "Rapports de gestion" to "Consultez vos indicateurs de ventes, marges, stocks et charges."
+        )
+        features.forEach { (title, description) ->
+            Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(description)
+            } }
+        }
+        Text("Une formule complète", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Card { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Pro — toutes les fonctionnalités", fontWeight = FontWeight.Bold)
+            Text("50 000 GNF / 1 mois", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text("280 000 GNF / 6 mois")
+            Text("500 000 GNF / 12 mois")
+            Text("Une seule formule complète, sans fonctionnalités réservées à des niveaux supérieurs.")
+            Text("Essai gratuit de 21 jours.")
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Commencer maintenant") }
+        } }
+        Text("Questions fréquentes", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        val faq = listOf(
+            "Qui peut créer un espace ISMAGLOBAL ?" to "Toute entreprise ou tout commerçant peut créer son propre espace et le configurer.",
+            "Mes données sont-elles séparées des autres entreprises ?" to "Chaque entreprise dispose de son propre espace de gestion et de données isolées.",
+            "La plateforme fonctionne-t-elle sur téléphone ?" to "Oui, l'interface est conçue pour les téléphones, tablettes et ordinateurs.",
+            "Comment commencer ?" to "Créez un compte, renseignez votre entreprise et commencez par votre catalogue."
+        )
+        faq.forEach { (question, answer) ->
+            Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(question, fontWeight = FontWeight.SemiBold)
+                Text(answer)
+            } }
+        }
+        Card { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Parlons de votre activité", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Une question sur ISMAGLOBAL ou besoin d'accompagnement ? Contactez-nous.")
+            Text("Fondateur : Ismaila Ahmad Diallo")
+            Text("Pays : Guinée, Conakry")
+            Text("Téléphone / WhatsApp : +224 612 36 93 54")
+            OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Accéder à ISMAGLOBAL") }
+        } }
+        Text("© 2026 ISMAGLOBAL · Votre gestion, notre vision globale.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun LoginScreen(
     loading: Boolean,
     error: String?,
+    onBackHome: () -> Unit = {},
     onLogin: (String, String) -> Unit
 ) {
     var mode by remember { mutableStateOf("login") }
@@ -2401,6 +2475,7 @@ private fun LoginScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
+        TextButton(onClick = onBackHome, modifier = Modifier.align(Alignment.Start)) { Text("Accueil ISMAGLOBAL") }
         Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(88.dp), contentScale = ContentScale.Fit)
         Spacer(Modifier.height(12.dp))
         Text("ISMAGLOBAL", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
