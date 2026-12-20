@@ -28,7 +28,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Ventes rapides et historique | Présent | Tester idempotence, double clic, stock insuffisant et réseau interrompu |
 | Factures multi-articles, paiements partiels, historique | Présent | Comparer les règles métier, arrondis et statuts |
 | Impression A4 | Présent | Test réel imprimante et rendu PDF sur appareil |
-| Partage direct du PDF de facture | Manquant | Ajouter partage Android sécurisé |
+| Partage direct du PDF de facture | Ajouté : partage Android via FileProvider et Intent ACTION_SEND | Comparer le rendu au document web (coordonnées, pied de page, paramètres de marque, pagination longue) et tester Gmail/WhatsApp/autres applications |
 | Clients, fournisseurs, historique client, soldes et règlements | Présent | Vérifier actions disponibles et permissions |
 | Achats, détails et livraisons | Présent | Vérifier l'intégralité des détails et historiques |
 | Dépenses | Présent en lecture/création | Comparer toutes les actions de ligne du site |
@@ -37,7 +37,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Équipe et activation/suspension | Présent | Tester restrictions et erreurs |
 | Permissions des rôles | Présent | Tester chaque permission avec plusieurs comptes |
 | Paramètres entreprise | Présent | Tester chaque champ et vérifier la persistance côté site |
-| Logo entreprise | Upload, compression, aperçu et retrait ajoutés | Propager le logo dans les en-têtes et les documents natifs comme sur le site |
+| Logo entreprise | Upload, compression, aperçu/retrait et insertion dans le PDF de facture ajoutés | Vérifier le chargement du logo sur tous les comptes et compléter les coordonnées, le pied de page et l'option de marque dans le document natif |
 | Langue entreprise | Enregistrée | Les libellés natifs ne sont pas encore traduits dynamiquement |
 | Notifications et préférences | Présent dans les paramètres entreprise | Tester génération, lecture, destinataires et rafraîchissement |
 | Établissements | Présent | Tester activation/désactivation et limites du backend |
@@ -51,13 +51,13 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Création d'entreprise par l'administration centrale | Ajoutée dans cette révision | Vérifier e-mail déjà utilisé et création atomique |
 | Gestion des administrateurs plateforme | Présent | Tester propriétaire principal et administrateur secondaire |
 | Justificatif image de paiement | Aperçu présent | Tester images lourdes et formats invalides |
-| Justificatif PDF de paiement | Pas de visualisation native réelle | Ajouter ouverture/aperçu PDF |
+| Justificatif PDF de paiement | Aperçu natif de la première page ajouté (limite de 12 Mo) | Tester les PDF réels, corrompus, volumineux et les justificatifs multi-pages ; prévoir une ouverture complète si nécessaire |
 | Corbeille et restauration | Présent | Tester types d'objets, dépendances et suppression définitive |
 | Export/restauration JSON et historique de sauvegarde | Présent | Tester archive invalide, grande archive et restauration non destructive |
 | Journal d'audit | Lecture présente | Vérifier filtres, pagination et exhaustivité |
 | Suppression définitive de l'entreprise | Ajoutée dans cette révision, propriétaire uniquement, avec export confirmé, nom exact, mot de passe et confirmation supplémentaire | Tester avec entreprise de test uniquement |
-| Recherche universelle du site | Pas de recherche globale native équivalente identifiée | Ajouter une recherche globale multi-modules si elle fait partie du parcours attendu |
-| Restauration de la dernière page/position | Pas de parité complète identifiée | Décider et reproduire la restauration de navigation mobile |
+| Recherche par rubrique du site | Recherche ajoutée automatiquement dans les pages web ; Android ne présente pas encore de champ de recherche équivalent dans chaque module | Ajouter la recherche/filtre dans les listes natives, dont corbeille, clients, fournisseurs, achats, dépenses, ventes et factures |
+| Restauration de la dernière page/position | Le site mémorise le dernier module et les positions de défilement ; Android revient au tableau de bord et ne restaure pas ces positions | Mémoriser/restaurer le dernier module et les états de défilement de façon isolée par entreprise/utilisateur |
 
 ## Écarts techniques à traiter
 
@@ -80,3 +80,28 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 
 ## Hors périmètre à ne pas inventer
 Le backend actuel ne fournit pas un vrai mode hors ligne ni une gestion de stock par établissement entièrement cloisonnée. L'application doit rester cohérente avec le site et ne pas créer de données locales concurrentes.
+
+
+## Revue complémentaire du 20 décembre 2026 — état après les derniers commits
+
+### Éléments nouvellement ajoutés
+- Partage direct des factures PDF depuis le détail de facture, avec URI de partage protégée par Android FileProvider.
+- Aperçu natif de la première page des justificatifs PDF dans l'administration centrale ; taille de fichier décodée plafonnée à 12 Mo pour éviter une consommation mémoire excessive.
+- Chargement du logo entreprise dans l'écran Factures et insertion dans les documents PDF natifs (impression et partage).
+- Le texte d'aide de l'administration centrale a été corrigé.
+- Dernière compilation GitHub Actions réussie : run 104, commit `55e88bec5b69c5cb3bd28e51c16072dbc3299aca`. APK debug généré, taille 16 955 374 octets. Cela confirme la compilation, pas la validation fonctionnelle sur appareil.
+
+### Écarts Android confirmés à traiter
+1. **Recherche dans les modules :** le site ajoute un champ de recherche à chaque rubrique et filtre les lignes/cartes affichées. L'application native ne dispose pas encore de mécanisme de recherche équivalent dans les écrans de listes. La corbeille native n'a pas non plus les filtres texte et type du site.
+2. **Reprise de navigation :** le site mémorise le dernier module ouvert et les positions de défilement par entreprise/utilisateur. Android ne restaure pas encore cet état après relancement.
+3. **Langues :** Android enregistre le choix fr/en/es/pt/ar, mais les écrans restent majoritairement écrits en français ; il n'y a pas de dictionnaire natif complet, ni gestion RTL arabe. Le sélecteur ne doit pas être présenté comme une traduction achevée.
+4. **Guide :** le guide Android actuel est un bref résumé de deux paragraphes, tandis que le guide web comporte des instructions plus détaillées. Reprendre les rubriques, procédures et avertissements du guide web.
+5. **PDF de facture :** partage et logo sont ajoutés, mais le générateur natif reste plus sommaire que le document web. Il faut vérifier et reproduire le nom légal, coordonnées, devise, pied de page, option d'affichage de la marque ISMAGLOBAL, remises et rendu multi-pages ; le rendu ne doit pas couper ni superposer les totaux.
+6. **Rapports :** les sept cartes natives reprennent les principaux indicateurs, mais il reste à comparer chaque formule et chaque période au site. La frontière de la journée doit utiliser le fuseau de l'entreprise ; la cohérence des chiffres doit être prouvée avec un jeu de données de test.
+7. **Listes et volumes :** les API serveur ont des limites fixes (factures 100, ventes 200, ventes rapides 150, dépenses 500, audit 200, mouvements 300, achats 300, paiements fournisseurs 300, caisse 100, notifications 100, activité sécurité 150, sauvegardes 100, paiements entreprise 50, paiements plateforme 200). Pas de pagination serveur complète identifiée. Les produits ne doivent pas recevoir de limite artificielle.
+8. **Tests de parcours et robustesse :** pas encore de preuve de tests exhaustifs sur les rôles, les permissions, les erreurs réseau, les doubles soumissions, les reprises de session, les fichiers réels et les opérations destructives.
+9. **Samsung A16 :** aucun test physique complet n'a été réalisé. Les comportements d'installation, reprise après fermeture, clavier, mémoire, partage et impression restent à vérifier sur l'appareil réel.
+
+### Ce qui n'est pas à présenter comme un manque propre à Android
+- La lecture par caméra des codes-barres n'est pas un parcours web repéré : le site permet surtout de saisir/conserver le champ code-barres. Le scan caméra est une amélioration éventuelle, pas une fonction web à parité.
+- Le mode hors ligne et le stock indépendant par établissement ne sont pas fournis par le backend actuel ; ne pas les simuler localement.
