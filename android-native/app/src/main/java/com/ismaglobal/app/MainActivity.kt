@@ -1519,6 +1519,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var summary by remember { mutableStateOf<JSONObject?>(null) }
     var companies by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showPaymentHistory by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -2147,6 +2148,8 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
             Text("Seul le propriétaire ou un administrateur de l'entreprise peut envoyer une demande de renouvellement ou saisir un code d'activation.", style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(18.dp))
+        OutlinedButton(onClick = { showPaymentHistory = !showPaymentHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showPaymentHistory) "Masquer l’historique des paiements" else "Afficher l’historique des paiements (${payments.size})") }
+        if (showPaymentHistory) {
         Text("Historique des paiements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (payments.isEmpty() && !loading) Text("Aucun paiement enregistré.")
         payments.forEach { p ->
@@ -2158,6 +2161,7 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
                     if (p.optString("rejection_reason").isNotBlank()) Text(p.optString("rejection_reason"), color = MaterialTheme.colorScheme.error)
                 }
             }
+        }
         }
         TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
     }
@@ -2871,6 +2875,7 @@ private fun CashScreen(onBack: () -> Unit) {
     var current by remember { mutableStateOf<JSONObject?>(null) }
     var summary by remember { mutableStateOf<JSONObject?>(null) }
     var history by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showCashHistory by remember { mutableStateOf(false) }
     var openingAmount by remember { mutableStateOf("0") }
     var movementLabel by remember { mutableStateOf("") }
     var movementAmount by remember { mutableStateOf("") }
@@ -2996,6 +3001,8 @@ private fun CashScreen(onBack: () -> Unit) {
             Text("Historique des caisses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
         }
+        OutlinedButton(onClick = { showCashHistory = !showCashHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showCashHistory) "Masquer l’historique des caisses" else "Afficher l’historique des caisses (${history.size})") }
+        if (showCashHistory) {
         if (history.isEmpty() && !loading) Text("Aucun historique disponible.", style = MaterialTheme.typography.bodySmall)
         history.forEach { item ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -3010,6 +3017,7 @@ private fun CashScreen(onBack: () -> Unit) {
                     if (item.optString("note").isNotBlank() && item.optString("note") != "null") Text(item.optString("note"), style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
         }
     }
 }
@@ -3523,6 +3531,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var purchaseSearch by remember { mutableStateOf("") }
+    var showPurchaseHistory by remember { mutableStateOf(false) }
     var productMenu by remember { mutableStateOf(false) }
     var supplierMenu by remember { mutableStateOf(false) }
 
@@ -3695,7 +3704,8 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             }, enabled = !saving && !loading && draftLines.isNotEmpty() && paid.toDoubleOrNull()?.let { it.isFinite() && it >= 0 && it <= total } == true, modifier = Modifier.fillMaxWidth()) {
                 Text(if (saving) "Enregistrement..." else "Valider l'approvisionnement")
             }
-            Spacer(Modifier.height(20.dp))
+            OutlinedButton(onClick = { showPurchaseHistory = !showPurchaseHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showPurchaseHistory) "Masquer l’historique des achats" else "Afficher l’historique des achats (${purchases.size})") }
+            if (showPurchaseHistory) {
             Text("Historique des achats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(purchaseSearch, { purchaseSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Rechercher un achat") }, singleLine = true)
             val filteredPurchases = purchases.filter { item -> listOf(item.optString("reference"), item.optString("supplier_name"), item.optString("note"), item.optString("created_at")).any { it.contains(purchaseSearch, ignoreCase = true) } }
@@ -3717,6 +3727,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                 }
             }
             if (purchases.isEmpty() && !loading) Text("Aucun achat enregistré.")
+            }
         }
     }
 }
@@ -4024,7 +4035,9 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
     var density by remember { mutableStateOf("comfortable") }
     var sidebar by remember { mutableStateOf("normal") }
     var sessions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showSessions by remember { mutableStateOf(false) }
     var securityActivities by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showSecurityHistory by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -4195,6 +4208,8 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
             Text("Sessions actives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
         }
+        OutlinedButton(onClick = { showSessions = !showSessions }, modifier = Modifier.fillMaxWidth()) { Text(if (showSessions) "Masquer les sessions actives" else "Afficher les sessions actives (${sessions.size})") }
+        if (showSessions) {
         sessions.forEach { session ->
             val current = session.optBoolean("current")
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -4219,7 +4234,10 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
         }
         if (sessions.isEmpty() && !loading) Text("Aucune session supplémentaire.", style = MaterialTheme.typography.bodySmall)
         Text("La session actuelle ne peut pas être révoquée depuis cet écran. Le changement de mot de passe ne ferme pas automatiquement les autres sessions.", style = MaterialTheme.typography.bodySmall)
+        }
         Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = { showSecurityHistory = !showSecurityHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showSecurityHistory) "Masquer l’historique de sécurité" else "Afficher l’historique de sécurité (${securityActivities.size})") }
+        if (showSecurityHistory) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Historique des activités de sécurité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
@@ -4236,6 +4254,7 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
                     Text(activity.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
         }
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
@@ -4263,6 +4282,7 @@ private fun ExpensesScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var expenseSearch by remember { mutableStateOf("") }
+    var showExpenseHistory by remember { mutableStateOf(false) }
     var archiveExpense by remember { mutableStateOf<JSONObject?>(null) }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
@@ -4340,6 +4360,8 @@ private fun ExpensesScreen(onBack: () -> Unit) {
         ) { Text(if (saving) "Enregistrement..." else "Enregistrer la dépense") }
 
         Spacer(Modifier.height(18.dp))
+        OutlinedButton(onClick = { showExpenseHistory = !showExpenseHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showExpenseHistory) "Masquer l’historique des dépenses" else "Afficher l’historique des dépenses (${expenses.size})") }
+        if (showExpenseHistory) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Historique des dépenses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
@@ -4365,5 +4387,6 @@ private fun ExpensesScreen(onBack: () -> Unit) {
             }
         }
         if (expenses.isEmpty() && !loading) Text("Aucune dépense enregistrée.")
+        }
     }
 }
