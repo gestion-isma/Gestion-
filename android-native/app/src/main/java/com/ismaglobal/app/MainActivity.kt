@@ -1120,7 +1120,7 @@ private fun IsmaGlobalApp() {
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
-                                "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
+                                "team" -> TeamScreen(onBack = { page = "dashboard" }, onPermissions = { page = "permissions" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
                                 "profile" -> ProfileScreen(
                                     onBack = { page = "settings-hub" },
                                     onAppearanceSaved = { appearance = it },
@@ -3507,7 +3507,7 @@ private fun ReportsScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUserRole: String, isCompanyOwner: Boolean) {
+private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUserEmail: String, currentUserRole: String, isCompanyOwner: Boolean) {
     val scope = rememberCoroutineScope()
     var members by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var name by remember { mutableStateOf("") }
@@ -3542,6 +3542,11 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        if (currentUserRole in listOf("Administrateur", "Gérant")) {
+            OutlinedButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) {
+                Text("Configurer les permissions personnalisées par rôle")
+            }
+        }
 
         val canCreateMembers = currentUserRole in listOf("Administrateur", "Gérant")
         if (canCreateMembers) {
