@@ -7,6 +7,10 @@ on:
       - "android-native/**"
       - ".github/workflows/android-native.yml"
 
+concurrency:
+  group: ismaglobal-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
