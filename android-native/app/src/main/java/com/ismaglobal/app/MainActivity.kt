@@ -6,10 +6,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -468,6 +471,10 @@ object IsmaApi {
     suspend fun saveNotificationSettings(payload: JSONObject): JSONObject = request("/api/settings/notifications", "PUT", payload)
     suspend fun subscription(): JSONObject = request("/api/subscription")
     suspend fun subscriptionPayments(): List<JSONObject> = jsonArray("/api/subscription/payments")
+    suspend fun requestSubscriptionPayment(planCode: String, cycle: String, senderPhone: String, reference: String, note: String, proofData: String): JSONObject =
+        request("/api/subscription/payment-requests", "POST", JSONObject()
+            .put("planCode", planCode).put("billingCycle", cycle).put("senderPhone", senderPhone.trim())
+            .put("transactionReference", reference.trim()).put("note", note.trim()).put("proofData", proofData))
     suspend fun redeemActivationCode(code: String): JSONObject =
         request("/api/subscription/redeem-code", "POST", JSONObject().put("code", code.trim().uppercase()))
     suspend fun dataSummary(): JSONObject = request("/api/data/summary")
@@ -1039,13 +1046,38 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
 @Composable
 private fun SubscriptionScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var subscription by remember { mutableStateOf<JSONObject?>(null) }
     var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var code by remember { mutableStateOf("") }
+    var senderPhone by remember { mutableStateOf("") }
+    var transactionReference by remember { mutableStateOf("") }
+    var paymentNote by remember { mutableStateOf("") }
+    var proofData by remember { mutableStateOf("") }
+    var proofName by remember { mutableStateOf("") }
+    var cycle by remember { mutableStateOf("monthly") }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+
+    val proofPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                if (mime !in listOf("image/png", "image/jpeg", "image/webp", "application/pdf")) {
+                    error = "Format non accepté. Choisissez une image PNG, JPEG, WebP ou un PDF."
+                } else {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IOException("Impossible de lire le fichier sélectionné.")
+                    if (bytes.size > 6 * 1024 * 1024) throw IOException("La preuve doit faire 6 Mo maximum.")
+                    proofData = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    proofName = uri.lastPathSegment ?: "Preuve de paiement"
+                    error = null
+                }
+            } catch (e: Exception) { error = e.message ?: "Lecture du fichier impossible." }
+        }
+    }
 
     fun refresh() {
         scope.launch {
@@ -1056,6 +1088,13 @@ private fun SubscriptionScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    val cycles = remember(subscription) {
+        val plans = subscription?.optJSONArray("plans") ?: org.json.JSONArray()
+        val pro = (0 until plans.length()).map { plans.optJSONObject(it) ?: JSONObject() }.firstOrNull { it.optString("code") == "pro" }
+        val options = pro?.optJSONArray("cycles") ?: org.json.JSONArray()
+        (0 until options.length()).map { options.optJSONObject(it) ?: JSONObject() }
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Mon abonnement", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -1073,13 +1112,45 @@ private fun SubscriptionScreen(onBack: () -> Unit) {
                     Text("Cycle : ${sub.optString("billing_cycle", "—")}")
                     if (sub.has("trial_days_remaining")) Text("Jours d'essai restants : ${sub.optInt("trial_days_remaining")}")
                     Text("Fin de période : ${sub.optString("current_period_end", sub.optString("trial_ends_at", "—"))}")
-                    Text("Paiement manuel Orange Money : ${sub.optString("orange_money_number", "—")}")
+                    Text("Numéro Orange Money : ${sub.optString("orange_money_number", "—")}")
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("Activer mon abonnement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Saisissez le code d'activation transmis après vérification de votre paiement. Un code est personnel à votre entreprise et ne peut être utilisé qu'une seule fois.")
+        Text("Renouveler avec Orange Money", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Effectuez le dépôt sur le numéro indiqué, puis joignez la preuve. L'abonnement ne sera activé qu'après vérification réelle du paiement par l'administration ISMAGLOBAL.")
+        if (cycles.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                cycles.forEach { option ->
+                    val selected = cycle == option.optString("code")
+                    FilterChip(selected = selected, onClick = { cycle = option.optString("code") },
+                        label = { Text("${option.optString("label", option.optString("code"))} · ${option.optString("price")} GNF") })
+                }
+            }
+        }
+        OutlinedTextField(senderPhone, { senderPhone = it }, label = { Text("Numéro Orange Money utilisé") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(transactionReference, { transactionReference = it }, label = { Text("Référence de transaction (facultatif)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(paymentNote, { paymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        OutlinedButton(onClick = { proofPicker.launch("*/*") }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+            Text(if (proofName.isBlank()) "Joindre la preuve de paiement (image ou PDF)" else "Preuve : $proofName")
+        }
+        Button(onClick = {
+            scope.launch {
+                saving = true; error = null; message = null
+                try {
+                    val result = IsmaApi.requestSubscriptionPayment("pro", cycle, senderPhone, transactionReference, paymentNote, proofData)
+                    message = result.optString("message", "Demande envoyée pour vérification.")
+                    proofData = ""; proofName = ""; senderPhone = ""; transactionReference = ""; paymentNote = ""
+                    refresh()
+                } catch (e: Exception) { error = e.message ?: "Envoi de la demande impossible." }
+                finally { saving = false }
+            }
+        }, enabled = !saving && !loading && senderPhone.isNotBlank() && proofData.isNotBlank() && cycles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Envoyer la demande de paiement")
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Activer avec un code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Si l'administration vous a transmis un code d'activation, saisissez-le ici.")
         OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Code d'activation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Button(onClick = {
             scope.launch {
