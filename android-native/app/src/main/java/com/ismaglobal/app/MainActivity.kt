@@ -51,7 +51,9 @@ data class AppUser(
     val name: String,
     val email: String,
     val company: String,
-    val role: String
+    val role: String,
+    val isCompanyOwner: Boolean = false,
+    val isPlatformAdmin: Boolean = false
 )
 
 data class ProductItem(val id: Int, val name: String, val sku: String, val category: String, val stock: Double, val minStock: Double, val salePrice: Double, val purchasePrice: Double = 0.0, val barcode: String = "")
@@ -425,7 +427,9 @@ object IsmaApi {
         name = user.optString("name"),
         email = user.optString("email"),
         company = user.optString("companyName"),
-        role = user.optString("role")
+        role = user.optString("role"),
+        isCompanyOwner = user.optBoolean("isCompanyOwner"),
+        isPlatformAdmin = user.optBoolean("isPlatformAdmin")
     )
 }
 
@@ -509,7 +513,7 @@ private fun IsmaGlobalApp() {
             } else if (showingReports) {
                 ReportsScreen(onBack = { showingReports = false })
             } else if (showingTeam) {
-                TeamScreen(onBack = { showingTeam = false }, currentUserEmail = user?.email.orEmpty())
+                TeamScreen(onBack = { showingTeam = false }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -1491,7 +1495,7 @@ private fun ReportsScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String) {
+private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUserRole: String, isCompanyOwner: Boolean) {
     val scope = rememberCoroutineScope()
     var members by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var name by remember { mutableStateOf("") }
@@ -1523,6 +1527,8 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
+        val canCreateMembers = currentUserRole in listOf("Administrateur", "Gérant")
+        if (canCreateMembers) {
         Text("Créer un compte employé", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(name, { name = it }, label = { Text("Nom complet *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1530,7 +1536,7 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String) {
         Box {
             OutlinedButton(onClick = { roleMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Rôle : $role") }
             DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
-                listOf("Vendeur", "Caissier", "Magasinier", "Comptable", "Gérant", "Administrateur").forEach { option ->
+                (listOf("Vendeur", "Caissier", "Magasinier", "Comptable") + if (isCompanyOwner) listOf("Gérant", "Administrateur") else emptyList()).forEach { option ->
                     DropdownMenuItem(text = { Text(option) }, onClick = { role = option; roleMenu = false })
                 }
             }
@@ -1549,6 +1555,7 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String) {
             }
         }, enabled = !saving && !loading && name.isNotBlank() && email.contains("@") && password.length >= 8, modifier = Modifier.fillMaxWidth()) {
             Text(if (saving) "Création..." else "Créer l'employé")
+        }
         }
 
         Spacer(Modifier.height(20.dp))
