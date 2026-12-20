@@ -39,6 +39,8 @@ data class AppUser(
     val role: String
 )
 
+data class ProductItem(val id: Int, val name: String, val sku: String, val category: String, val stock: Double, val minStock: Double, val salePrice: Double)
+
 data class DashboardData(
     val products: Int = 0,
     val stockUnits: Double = 0.0,
@@ -97,6 +99,22 @@ object IsmaApi {
         try { request("/api/logout", "POST") } finally { SessionCookies.clear() }
     }
 
+    suspend fun products(): List<ProductItem> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val request = Request.Builder().url(API_BASE + "/api/products").header("Accept", "application/json").get().build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger les produits." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { i ->
+                val item = array.getJSONObject(i)
+                ProductItem(item.optInt("id"), item.optString("name"), item.optString("sku"), item.optString("category"), item.optDouble("stock"), item.optDouble("min_stock", 5.0), item.optDouble("suggested_price"))
+            }
+        }
+    }
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -130,6 +148,7 @@ class MainActivity : ComponentActivity() {
 private fun IsmaGlobalApp() {
     var user by remember { mutableStateOf<AppUser?>(null) }
     var dashboard by remember { mutableStateOf<DashboardData?>(null) }
+    var showingProducts by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -168,8 +187,11 @@ private fun IsmaGlobalApp() {
                         }
                     }
                 )
+            } else if (showingProducts) {
+                ProductsScreen(onBack = { showingProducts = false })
             } else {
                 DashboardScreen(
+                    onProducts = { showingProducts = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -227,6 +249,7 @@ private fun LoginScreen(
 @Composable
 private fun DashboardScreen(
     user: AppUser,
+    onProducts: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -243,6 +266,8 @@ private fun DashboardScreen(
             IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
         }
         Spacer(Modifier.height(24.dp))
+        FilledTonalButton(onClick = onProducts, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Inventory2, null); Spacer(Modifier.width(8.dp)); Text("Consulter les produits et les stocks") }
+        Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("${user.role} · ${user.email}", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(20.dp))
