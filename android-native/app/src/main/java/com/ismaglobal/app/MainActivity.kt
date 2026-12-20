@@ -877,6 +877,7 @@ private fun IsmaGlobalApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var appearance by remember { mutableStateOf(JSONObject()) }
     var showPublicHome by remember { mutableStateOf(true) }
+    var showSettingsPanel by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -1120,7 +1121,7 @@ private fun IsmaGlobalApp() {
                                 Text("ESPACE DE TRAVAIL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(navigation.firstOrNull { it.first == page }?.second ?: "ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
-                            TextButton(onClick = { page = "settings-hub" }) { Text("⚙ Paramètres") }
+                            TextButton(onClick = { showSettingsPanel = true }) { Text("⚙ Paramètres") }
                             TextButton(onClick = {
                                 scope.launch {
                                     loading = true; error = null
@@ -1131,6 +1132,33 @@ private fun IsmaGlobalApp() {
                             }, enabled = !loading) { Text("Actualiser") }
                         }
                         HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFE7ECF2))
+                        if (showSettingsPanel) {
+                            androidx.compose.ui.window.Dialog(
+                                onDismissRequest = { showSettingsPanel = false },
+                                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxHeight().fillMaxWidth(0.92f).widthIn(max = 420.dp),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = 16.dp
+                                    ) {
+                                        SettingsHubScreen(
+                                            onBack = { showSettingsPanel = false },
+                                            onProfile = { showSettingsPanel = false; page = "profile" },
+                                            onSubscription = { showSettingsPanel = false; page = "subscription" },
+                                            onCompanySettings = { showSettingsPanel = false; page = "settings" },
+                                            onPermissions = { showSettingsPanel = false; page = "permissions" },
+                                            onData = { showSettingsPanel = false; page = "data" },
+                                            onPlatform = { showSettingsPanel = false; page = "platform" },
+                                            canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                            isPlatformAdmin = user?.isPlatformAdmin == true
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Box(Modifier.fillMaxSize()) {
                             when (page) {
                                 "dashboard" -> DashboardScreen(
@@ -3853,16 +3881,18 @@ private fun SettingsHubScreen(
     canManageCompany: Boolean,
     isPlatformAdmin: Boolean
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Paramètres", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("Retour") }
+            Column(Modifier.weight(1f)) {
+                Text("ESPACE PERSONNEL & ENTREPRISE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                Text("Paramètres", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Compte, abonnement et configuration", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onBack) { Text("✕ Fermer") }
         }
-        Text(
-            "Retrouvez les mêmes rubriques de configuration que sur le site ISMAGLOBAL. Chaque rubrique ouvre l'écran Android qui gère réellement ces réglages.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("RUBRIQUES DES PARAMÈTRES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
         Text("COMPTE PERSONNEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         SettingsHubEntry("Mon profil", "Informations personnelles, photo et coordonnées du compte.", onProfile)
         SettingsHubEntry("Apparence et personnalisation", "Thème clair, sombre ou automatique, couleurs, taille et police du texte, densité et menu.", onProfile)
@@ -3892,12 +3922,24 @@ private fun SettingsHubScreen(
 }
 @Composable
 private fun SettingsHubEntry(title: String, description: String, onClick: () -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onClick, modifier = Modifier.align(Alignment.End)) { Text("Ouvrir  ›") }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        androidx.compose.foundation.clickable(onClick = onClick).let { clickModifier ->
+            Row(
+                Modifier.fillMaxWidth().then(clickModifier).padding(horizontal = 13.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
