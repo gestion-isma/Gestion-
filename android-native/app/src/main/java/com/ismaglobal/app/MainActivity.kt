@@ -467,6 +467,9 @@ object IsmaApi {
     suspend fun restoreTrash(type: String, id: String) {
         request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/${java.net.URLEncoder.encode(id, "UTF-8")}/restore", "POST")
     }
+    suspend fun permanentlyDeleteTrash(type: String, id: String, password: String) {
+        request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/${java.net.URLEncoder.encode(id, "UTF-8")}", "DELETE", JSONObject().put("currentPassword", password))
+    }
 
 
     suspend fun companySettings(): JSONObject = request("/api/settings/full")
@@ -1448,7 +1451,10 @@ private fun InventoryScreen(onBack: () -> Unit) {
 private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var target by remember { mutableStateOf<JSONObject?>(null) }
+    var currentPassword by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun refresh() {
         scope.launch {
@@ -1458,6 +1464,33 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) { target = null; currentPassword = "" } },
+            title = { Text("Suppression définitive") },
+            text = {
+                Column {
+                    Text("Cette action est irréversible. Saisissez votre mot de passe actuel pour confirmer.")
+                    OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("Mot de passe actuel") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && currentPassword.isNotBlank(), onClick = {
+                    val item = target ?: return@TextButton
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.permanentlyDeleteTrash(item.optString("type"), item.optString("record_id"), currentPassword)
+                            target = null; currentPassword = ""; refresh()
+                        } catch (e: Exception) { error = e.message ?: "Suppression impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text("Supprimer définitivement") }
+            },
+            dismissButton = { TextButton(onClick = { target = null; currentPassword = "" }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Corbeille", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -1465,7 +1498,7 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
         }
         Text("Les éléments archivés restent récupérables selon les règles du serveur.")
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+        OutlinedButton(onClick = { refresh() }, enabled = !loading && !saving) { Text("Actualiser") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!loading && rows.isEmpty() && error == null) Text("La corbeille est vide.", modifier = Modifier.padding(top = 20.dp))
@@ -1478,14 +1511,18 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = {
                         scope.launch {
-                            try { IsmaApi.restoreTrash(item.optString("type"), item.optString("record_id")); rows = IsmaApi.trashItems() }
+                            saving = true
+                            try { IsmaApi.restoreTrash(item.optString("type"), item.optString("record_id")); refresh() }
                             catch (e: Exception) { error = e.message ?: "Restauration impossible." }
+                            finally { saving = false }
                         }
-                    }) { Text("Restaurer") }
+                    }, enabled = !saving) { Text("Restaurer") }
+                    if (canDelete) {
+                        OutlinedButton(onClick = { target = item }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text("Supprimer définitivement") }
+                    }
                 }
             }
         }
-        if (canDelete) Text("La suppression définitive reste gérée depuis le site avec confirmation renforcée.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
