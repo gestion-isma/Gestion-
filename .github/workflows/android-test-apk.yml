@@ -29,9 +29,6 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Build test APK
         working-directory: android-test
         run: gradle --no-daemon assembleDebug
