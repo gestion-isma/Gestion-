@@ -33,7 +33,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Achats, détails et livraisons | Présent | Vérifier l'intégralité des détails et historiques |
 | Dépenses | Présent en lecture/création | Comparer toutes les actions de ligne du site |
 | Caisse : ouverture, mouvements, clôture, historique | Présent | Tester clôture et calculs avec jeu de test |
-| Rapports jour/mois/année | Indicateurs principaux présents ; comparaison exhaustive des métriques web encore à faire | Comparer les 7 indicateurs du site (CA, nombre de ventes, encaissé, dépenses, achats, créances, valeur du stock, marge brute) et fuseaux horaires |
+| Rapports jour/mois/année | Indicateurs principaux présents ; comparaison exhaustive des métriques web encore à faire | Comparer les 8 indicateurs du site (CA, nombre de ventes, encaissé, dépenses, achats, créances de période, créances globales, valeur du stock et marge brute) et les fuseaux horaires |
 | Équipe et activation/suspension | Présent | Tester restrictions et erreurs |
 | Permissions des rôles | Présent | Tester chaque permission avec plusieurs comptes |
 | Paramètres entreprise | Présent | Tester chaque champ et vérifier la persistance côté site |
@@ -105,3 +105,23 @@ Le backend actuel ne fournit pas un vrai mode hors ligne ni une gestion de stock
 ### Ce qui n'est pas à présenter comme un manque propre à Android
 - La lecture par caméra des codes-barres n'est pas un parcours web repéré : le site permet surtout de saisir/conserver le champ code-barres. Le scan caméra est une amélioration éventuelle, pas une fonction web à parité.
 - Le mode hors ligne et le stock indépendant par établissement ne sont pas fournis par le backend actuel ; ne pas les simuler localement.
+
+
+## Revue de traitement — 20 décembre 2026 (branche Android uniquement)
+
+### Corrections réalisées dans le code natif
+- Corbeille : ajout d'une recherche sur libellé, type, date, auteur et identifiant, d'un filtre dynamique par type et d'un compteur de résultats. Les actions de restauration et de suppression protégée par mot de passe sont conservées.
+- Recherche native ajoutée dans les historiques de ventes, factures, répertoires clients/fournisseurs, achats et dépenses. Ces recherches filtrent localement les enregistrements déjà reçus ; elles ne lèvent pas les plafonds des API serveur.
+- Guide natif remplacé par un guide structuré : configuration de l'entreprise, produits, équipe, stocks, inventaire, ventes, factures, clients, fournisseurs, achats, dépenses, caisse, rapports, sécurité et sauvegardes. Guide de l'administration centrale enrichi avec les contrôles de paiement.
+- Dernier module visité mémorisé localement par adresse e-mail et entreprise, puis restauré à la reconnexion/session suivante, sous réserve des contrôles de rôle. Les positions de défilement ne sont pas encore restaurées.
+- Aucune donnée métier n'est mise en cache pour simuler un mode hors ligne.
+
+### Écarts toujours ouverts
+1. Recherche/filtres : compléter les rubriques natives restantes et vérifier les filtres avancés du site ; la recherche locale ne remplace pas la pagination serveur.
+2. Navigation : enregistrer/restaurer les positions de défilement pour chaque écran.
+3. Langues : traductions natives complètes fr/en/es/pt/ar et RTL arabe toujours absentes.
+4. Pagination : plafonds des routes serveur à supprimer ou rendre paginables de manière rétrocompatible, sans plafond artificiel sur les produits.
+5. Rapports : comparer toutes les formules et aligner les bornes de période sur le fuseau de l'entreprise.
+6. PDF : compléter la parité visuelle et fonctionnelle (coordonnées, paramètres de marque, devise, remise, pied de page et multipage).
+7. Tests : parcours automatisés, comptes de test multi-rôles, réseau instable, double soumission, pièces jointes, impression et installation réelle Samsung A16.
+8. Le dernier code modifié doit passer une compilation CI avant de considérer ces corrections comme validées.
