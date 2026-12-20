@@ -44,7 +44,9 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Préférences et centre de notifications ; génération des alertes de stock faible.
 - Profil, changement de mot de passe, sessions actives et révocation des autres sessions.
 - Apparence : sélecteurs natifs pour le thème automatique/clair/sombre, la couleur principale et l'échelle du texte ; couleur d'accent propagée aux composants Material et à l'élément actif du menu.
-- Navigation : menu latéral défilant sur toute sa hauteur afin de rendre accessibles les rubriques du bas, dont les paramètres, les sauvegardes et l'abonnement.
+- Navigation : menu latéral défilant sur toute sa hauteur, accès Paramètres dans la barre supérieure et hub natif des réglages.
+- Personnalisation : thème automatique/clair/sombre, couleurs, taille du texte, police serif/sans-serif, densité et compacité du menu appliqués dans le shell natif.
+- Administration centrale : formulaire de création d'entreprise ajouté.
 
 ### Abonnement et plateforme
 - Consultation de la formule, de l'état, de l'essai et de l'historique des paiements.
@@ -63,7 +65,7 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 
 - Plusieurs révisions intermédiaires ont été compilées avec succès par GitHub Actions.
 - La révision comprenant la génération de facture A4 a également passé la compilation Android.
-- La version 1.1.0 avec logo d'entreprise et signature debug stable a passé la compilation GitHub Actions. La version 1.2.0 corrige le défilement du menu et améliore les sélecteurs d'apparence ; sa compilation et son APK doivent encore être validées.
+- La version 1.2.0 avec navigation défilante, hub de paramètres, préférences d'apparence et création d'entreprise centrale a passé la compilation GitHub Actions pour la révision `4256a793c0582ff44657e61378d4c3154b46ed7c`. Les commits de complétion ajoutés ensuite doivent encore être compilés et vérifiés avant de livrer un nouvel APK.
 - Une compilation réussie ne remplace pas un test sur un appareil réel. Les parcours doivent encore être vérifiés sur Samsung A16 : inscription, connexion, changement de rôle, ventes, factures, impression, achats, caisse, notifications, restauration et reprise après redémarrage.
 
 ## Limites restantes et points à traiter
@@ -74,8 +76,8 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 4. **Code-barres :** saisie et conservation du code-barres présentes via les produits ; lecture par caméra à ajouter si souhaitée.
 5. **Partage de facture :** l'impression A4 / enregistrement PDF est intégrée ; le partage direct du PDF depuis l'application reste à finaliser.
 6. **Justificatifs PDF de l'administration :** les images sont prévisualisables ; les justificatifs PDF sont signalés mais leur ouverture native reste à finaliser.
-7. **Préférences :** le thème automatique/clair/sombre, l'accent et l'échelle du texte sont appliqués. Police, densité et compacité du menu sont encore à reproduire complètement dans l'interface native.
-8. **Pagination serveur :** certaines API du site renvoient des listes plafonnées (achats, dépenses, notifications, audit, etc.). Une pagination côté serveur est nécessaire pour garantir l'accès à l'historique complet.
+7. **Préférences :** le thème automatique/clair/sombre, l'accent, l'échelle du texte, la police serif/sans-serif, la densité compacte et la compacité du menu sont appliqués. Les familles de polices Android ne sont pas des copies exactes des polices web.
+8. **Parité restante :** voir `ANDROID_FULL_PARITY_AUDIT.md` pour l'inventaire détaillé. Il reste notamment suppression de compte/entreprise, photo de profil, partage de facture, aperçu PDF, langue native complète, pagination et tests appareil.
 9. **Rapports et fuseaux horaires :** le calcul du rapport « aujourd'hui » doit être harmonisé avec le fuseau horaire de l'entreprise.
 10. **Stock multi-établissements et mode hors ligne :** ces fonctions ne sont pas disponibles dans le modèle backend actuel ; l'application ne doit pas inventer un fonctionnement local différent du site.
 
