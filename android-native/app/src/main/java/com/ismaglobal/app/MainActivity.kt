@@ -534,25 +534,30 @@ private fun IsmaGlobalApp() {
                     }
                 })
             } else {
-                val navigation = listOf(
-                    "dashboard" to "Tableau de bord",
-                    "products" to "Produits & stocks",
-                    "inventory" to "Inventaire & mouvements",
-                    "sales" to "Ventes rapides",
-                    "invoices" to "Facturier",
-                    "trash" to "Corbeille",
-                    "customers" to "Clients",
-                    "suppliers" to "Fournisseurs",
-                    "purchases" to "Achats & livraisons",
-                    "expenses" to "Dépenses",
-                    "cash" to "Gestion de caisse",
-                    "team" to "Équipe & accès",
-                    "reports" to "Rapports",
-                    "guide" to "Guide d'utilisation",
-                    "profile" to "Mon profil & sécurité"
-                ) + if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.isPlatformAdmin == true) listOf("settings" to "Paramètres de l'entreprise") else emptyList() +
-                    listOf("subscription" to "Abonnement") +
-                    if (user?.isPlatformAdmin == true) listOf("platform" to "Administration centrale") else emptyList()
+                val navigation = buildList {
+                    addAll(listOf(
+                        "dashboard" to "Tableau de bord",
+                        "products" to "Produits & stocks",
+                        "inventory" to "Inventaire & mouvements",
+                        "sales" to "Ventes rapides",
+                        "invoices" to "Facturier",
+                        "trash" to "Corbeille",
+                        "customers" to "Clients",
+                        "suppliers" to "Fournisseurs",
+                        "purchases" to "Achats & livraisons",
+                        "expenses" to "Dépenses",
+                        "cash" to "Gestion de caisse",
+                        "team" to "Équipe & accès",
+                        "reports" to "Rapports",
+                        "guide" to "Guide d'utilisation",
+                        "profile" to "Mon profil & sécurité"
+                    ))
+                    if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.isPlatformAdmin == true) {
+                        add("settings" to "Paramètres de l'entreprise")
+                    }
+                    add("subscription" to "Abonnement")
+                    if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
+                }
 
                 ModalNavigationDrawer(
                     drawerState = drawerState,
