@@ -792,7 +792,8 @@ private fun IsmaGlobalApp() {
                         "team" to "Équipe & accès",
                         "reports" to "Rapports",
                         "guide" to "Guide d'utilisation",
-                        "profile" to "Mon profil & sécurité"
+                        "profile" to "Mon profil & sécurité",
+                        "settings-hub" to "Paramètres"
                     ))
                     if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true) {
                         add("settings" to "Paramètres de l'entreprise")
@@ -854,6 +855,7 @@ private fun IsmaGlobalApp() {
                                 Text("ESPACE DE TRAVAIL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(navigation.firstOrNull { it.first == page }?.second ?: "ISMAGLOBAL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
+                            TextButton(onClick = { page = "settings-hub" }) { Text("⚙ Paramètres") }
                             TextButton(onClick = {
                                 scope.launch {
                                     loading = true; error = null
@@ -887,16 +889,27 @@ private fun IsmaGlobalApp() {
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
-                                "profile" -> ProfileScreen(onBack = { page = "dashboard" }, onAppearanceSaved = { appearance = it })
-                                "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
-                                "permissions" -> RolePermissionsScreen(onBack = { page = "dashboard" })
-                                "data" -> DataManagementScreen(onBack = { page = "dashboard" })
-                                "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
+                                "profile" -> ProfileScreen(onBack = { page = "settings-hub" }, onAppearanceSaved = { appearance = it })
+                                "settings-hub" -> SettingsHubScreen(
+                                    onBack = { page = "dashboard" },
+                                    onProfile = { page = "profile" },
+                                    onSubscription = { page = "subscription" },
+                                    onCompanySettings = { page = "settings" },
+                                    onPermissions = { page = "permissions" },
+                                    onData = { page = "data" },
+                                    onPlatform = { page = "platform" },
+                                    canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                    isPlatformAdmin = user?.isPlatformAdmin == true
+                                )
+                                "settings" -> CompanySettingsScreen(onBack = { page = "settings-hub" })
+                                "permissions" -> RolePermissionsScreen(onBack = { page = "settings-hub" })
+                                "data" -> DataManagementScreen(onBack = { page = "settings-hub" })
+                                "subscription" -> SubscriptionScreen(onBack = { page = "settings-hub" }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
-                                "platform" -> PlatformAdminScreen(onBack = { page = "dashboard" })
-                                "platform-admins" -> PlatformAdministratorsScreen(onBack = { page = "dashboard" })
+                                "platform" -> PlatformAdminScreen(onBack = { page = "settings-hub" })
+                                "platform-admins" -> PlatformAdministratorsScreen(onBack = { page = "settings-hub" })
                                 else -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
                                     onHistory = { page = "sales-history" }, onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
@@ -1559,7 +1572,6 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                             .put("logoUrl", logoUrl)
                             .put("showPlatformBranding", showPlatformBranding)
                             .put("requireCustomerOnInvoice", requireCustomer).put("requireSupplierOnPurchase", requireSupplier)
-                            .put("defaultInvoicePaymentMethod", settings?.optJSONObject("company")?.optString("default_invoice_payment_method") ?: "Espèces")
                         IsmaApi.saveCompanySettings(payload)
                         IsmaApi.saveNotificationSettings(JSONObject().put("low_stock", lowStock).put("sales", salesNotifications)
                             .put("payments", paymentNotifications).put("security", securityNotifications).put("recipients", recipients))
@@ -3106,6 +3118,48 @@ private fun TeamScreen(onBack: () -> Unit, currentUserEmail: String, currentUser
     }
 }
 
+
+@Composable
+private fun SettingsHubScreen(
+    onBack: () -> Unit,
+    onProfile: () -> Unit,
+    onSubscription: () -> Unit,
+    onCompanySettings: () -> Unit,
+    onPermissions: () -> Unit,
+    onData: () -> Unit,
+    onPlatform: () -> Unit,
+    canManageCompany: Boolean,
+    isPlatformAdmin: Boolean
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Paramètres", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Votre espace personnel, votre abonnement et la configuration de votre entreprise.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        SettingsHubEntry("Mon profil, sécurité et apparence", "Informations personnelles, mot de passe, sessions, thème et couleurs.", onProfile)
+        SettingsHubEntry("Mon abonnement", "Formule, durée d'essai, échéances, paiements et code d'activation.", onSubscription)
+        if (canManageCompany) {
+            SettingsHubEntry("Paramètres de l'entreprise", "Identité, logo, devise, facturation, taxes, établissements, moyens de paiement et notifications.", onCompanySettings)
+            SettingsHubEntry("Permissions des rôles", "Configurer les autorisations des membres de l'équipe.", onPermissions)
+            SettingsHubEntry("Données et sauvegardes", "Résumé, export, restauration, sauvegardes et journal d'activité.", onData)
+        }
+        if (isPlatformAdmin) SettingsHubEntry("Administration centrale", "Entreprises, abonnements, paiements et validation des justificatifs.", onPlatform)
+    }
+}
+
+@Composable
+private fun SettingsHubEntry(title: String, description: String, onClick: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onClick, modifier = Modifier.align(Alignment.End)) { Text("Ouvrir  ›") }
+        }
+    }
+}
 
 @Composable
 private fun PreferenceDropdown(
