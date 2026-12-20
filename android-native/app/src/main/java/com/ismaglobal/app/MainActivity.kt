@@ -2196,6 +2196,8 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<JSONObject?>(null) }
     var currentPassword by remember { mutableStateOf("") }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
+    var emptyTrashPassword by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("Tous") }
     val scope = rememberCoroutineScope()
@@ -2214,6 +2216,32 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
         (selectedType == "Tous" || type == selectedType) &&
             (query.isBlank() || listOf(item.optString("label"), type, item.optString("deleted_at"), item.optString("deleted_by_name"), item.optString("record_id"))
                 .any { it.lowercase().contains(query) })
+    }
+    if (confirmEmptyTrash) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) { confirmEmptyTrash = false; emptyTrashPassword = "" } },
+            title = { Text("Vider la corbeille ?") },
+            text = {
+                Column {
+                    Text("Les éléments supprimables seront effacés définitivement. Les factures, achats et éléments liés à un historique restent protégés par le serveur. Saisissez votre mot de passe pour confirmer.")
+                    OutlinedTextField(emptyTrashPassword, { emptyTrashPassword = it }, label = { Text("Mot de passe actuel") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && emptyTrashPassword.isNotBlank(), onClick = {
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            val result = IsmaApi.emptyTrash(emptyTrashPassword)
+                            message = result.optString("message", "Corbeille vidée.")
+                            confirmEmptyTrash = false; emptyTrashPassword = ""; refresh()
+                        } catch (e: Exception) { error = e.message ?: "Vidage de la corbeille impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text("Vider définitivement") }
+            },
+            dismissButton = { TextButton(onClick = { confirmEmptyTrash = false; emptyTrashPassword = "" }, enabled = !saving) { Text("Annuler") } }
+        )
     }
     if (target != null) {
         AlertDialog(
@@ -2245,6 +2273,7 @@ private fun TrashScreen(onBack: () -> Unit, canDelete: Boolean) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Corbeille", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (canDelete && rows.isNotEmpty()) TextButton(onClick = { confirmEmptyTrash = true }, enabled = !saving) { Text("Vider la corbeille") }
             TextButton(onClick = onBack) { Text("Retour") }
         }
         Text("Les éléments archivés restent récupérables selon les règles du serveur.")
