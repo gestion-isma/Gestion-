@@ -323,6 +323,11 @@ object IsmaApi {
 
     suspend fun updateProfile(name: String, email: String, phone: String): JSONObject =
         request("/api/profile", "PATCH", JSONObject().put("fullName", name.trim()).put("email", email.trim()).put("phone", phone.trim()))
+    suspend fun deleteProfile(currentPassword: String, confirmEmail: String): JSONObject =
+        request("/api/profile", "DELETE", JSONObject().put("currentPassword", currentPassword).put("confirmEmail", confirmEmail.trim()))
+    suspend fun deleteCompany(currentPassword: String, confirmCompanyName: String): JSONObject =
+        request("/api/company", "DELETE", JSONObject().put("currentPassword", currentPassword)
+            .put("confirmCompanyName", confirmCompanyName.trim()).put("exportConfirmed", true))
 
     suspend fun changePassword(current: String, next: String): JSONObject =
         request("/api/security/password", "POST", JSONObject().put("currentPassword", current).put("newPassword", next))
@@ -914,7 +919,11 @@ private fun IsmaGlobalApp() {
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
                                 "reports" -> ReportsScreen(onBack = { page = "dashboard" })
                                 "team" -> TeamScreen(onBack = { page = "dashboard" }, currentUserEmail = user?.email.orEmpty(), currentUserRole = user?.role.orEmpty(), isCompanyOwner = user?.isCompanyOwner == true)
-                                "profile" -> ProfileScreen(onBack = { page = "settings-hub" }, onAppearanceSaved = { appearance = it })
+                                "profile" -> ProfileScreen(
+                                    onBack = { page = "settings-hub" },
+                                    onAppearanceSaved = { appearance = it },
+                                    onAccountDeleted = { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard" }
+                                )
                                 "settings-hub" -> SettingsHubScreen(
                                     onBack = { page = "dashboard" },
                                     onProfile = { page = "profile" },
@@ -926,7 +935,12 @@ private fun IsmaGlobalApp() {
                                     canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
                                     isPlatformAdmin = user?.isPlatformAdmin == true
                                 )
-                                "settings" -> CompanySettingsScreen(onBack = { page = "settings-hub" })
+                                "settings" -> CompanySettingsScreen(
+                                    onBack = { page = "settings-hub" },
+                                    companyName = user?.company.orEmpty(),
+                                    isCompanyOwner = user?.isCompanyOwner == true,
+                                    onCompanyDeleted = { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard" }
+                                )
                                 "permissions" -> RolePermissionsScreen(onBack = { page = "settings-hub" })
                                 "data" -> DataManagementScreen(onBack = { page = "settings-hub" })
                                 "subscription" -> SubscriptionScreen(onBack = { page = "settings-hub" }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
@@ -1420,7 +1434,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun CompanySettingsScreen(onBack: () -> Unit) {
+private fun CompanySettingsScreen(onBack: () -> Unit, companyName: String = "", isCompanyOwner: Boolean = false, onCompanyDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var settings by remember { mutableStateOf<JSONObject?>(null) }
@@ -1459,6 +1473,10 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var deleteCompanyPassword by remember { mutableStateOf("") }
+    var deleteCompanyName by remember { mutableStateOf(companyName) }
+    var exportConfirmed by remember { mutableStateOf(false) }
+    var confirmCompanyDeletion by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -1517,6 +1535,27 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    if (confirmCompanyDeletion) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmCompanyDeletion = false },
+            title = { Text("Supprimer définitivement l'entreprise ?") },
+            text = { Text("Cette action supprimera l'espace et ses données. Elle est irréversible. Vérifiez que l'export est conservé et que le nom exact est saisi.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.deleteCompany(deleteCompanyPassword, deleteCompanyName)
+                            SessionCookies.clear()
+                            onCompanyDeleted()
+                        } catch (e: Exception) { error = e.message ?: "Suppression de l'entreprise impossible." }
+                        finally { saving = false; confirmCompanyDeletion = false }
+                    }
+                }) { Text("Confirmer la suppression") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCompanyDeletion = false }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1644,6 +1683,21 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) { if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Enregistrer les paramètres") }
         TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
+        if (isCompanyOwner) {
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Text("Suppression définitive de l'entreprise", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            Text("Cette opération supprime l'espace entreprise et toutes ses données. Exportez d'abord une sauvegarde et conservez-la hors du téléphone.", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(deleteCompanyName, { deleteCompanyName = it }, label = { Text("Nom exact de l'entreprise") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(deleteCompanyPassword, { deleteCompanyPassword = it }, label = { Text("Mot de passe actuel") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(exportConfirmed, { exportConfirmed = it })
+                Text("J'ai exporté et conservé une copie de mes données.")
+            }
+            Button(onClick = { confirmCompanyDeletion = true }, enabled = !saving && !loading && exportConfirmed && deleteCompanyName == companyName && deleteCompanyPassword.isNotBlank(), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                Text("Supprimer définitivement l'entreprise")
+            }
+        }
     }
 }
 
@@ -3244,7 +3298,7 @@ private fun PreferenceDropdown(
 }
 
 @Composable
-private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}) {
+private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}, onAccountDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var theme by remember { mutableStateOf("light") }
@@ -3264,6 +3318,9 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteConfirmEmail by remember { mutableStateOf("") }
+    var confirmAccountDeletion by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -3287,6 +3344,27 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    if (confirmAccountDeletion) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmAccountDeletion = false },
+            title = { Text("Supprimer le compte personnel ?") },
+            text = { Text("Seul votre utilisateur sera supprimé. L'entreprise et ses données seront conservées. Le propriétaire principal et le dernier administrateur actif ne peuvent pas utiliser cette opération.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.deleteProfile(deletePassword, deleteConfirmEmail)
+                            SessionCookies.clear()
+                            onAccountDeleted()
+                        } catch (e: Exception) { error = e.message ?: "Suppression du compte impossible." }
+                        finally { saving = false; confirmAccountDeletion = false }
+                    }
+                }) { Text("Confirmer la suppression") }
+            },
+            dismissButton = { TextButton(onClick = { confirmAccountDeletion = false }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3386,6 +3464,15 @@ private fun ProfileScreen(onBack: () -> Unit, onAppearanceSaved: (JSONObject) ->
         }
         if (sessions.isEmpty() && !loading) Text("Aucune session supplémentaire.", style = MaterialTheme.typography.bodySmall)
         Text("La session actuelle ne peut pas être révoquée depuis cet écran. Le changement de mot de passe ne ferme pas automatiquement les autres sessions.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Text("Suppression de mon compte personnel", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+        Text("Cette action supprime uniquement votre compte utilisateur, pas l'entreprise. Le propriétaire principal doit transférer la propriété avant de pouvoir supprimer son compte.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(deletePassword, { deletePassword = it }, label = { Text("Mot de passe actuel") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(deleteConfirmEmail, { deleteConfirmEmail = it }, label = { Text("Confirmer votre adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { confirmAccountDeletion = true }, enabled = !saving && deletePassword.isNotBlank() && deleteConfirmEmail.equals(email, ignoreCase = true), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+            Text("Supprimer mon compte personnel")
+        }
     }
 }
 
