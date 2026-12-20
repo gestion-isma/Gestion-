@@ -1347,6 +1347,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
 @Composable
 private fun CompanySettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var settings by remember { mutableStateOf<JSONObject?>(null) }
     var notifications by remember { mutableStateOf<JSONObject?>(null) }
     var legalName by remember { mutableStateOf("") }
@@ -1356,6 +1357,9 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
     var currency by remember { mutableStateOf("GNF") }
     var invoicePrefix by remember { mutableStateOf("GES") }
     var footer by remember { mutableStateOf("Merci pour votre confiance.") }
+    var logoUrl by remember { mutableStateOf("") }
+    var logoName by remember { mutableStateOf("") }
+    var showPlatformBranding by remember { mutableStateOf(true) }
     var language by remember { mutableStateOf("fr") }
     var timezone by remember { mutableStateOf("Africa/Conakry") }
     var defaultPaymentMethod by remember { mutableStateOf("Espèces") }
@@ -1395,6 +1399,8 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                 currency = company.optString("currency", "GNF")
                 invoicePrefix = company.optString("invoice_prefix", "GES")
                 footer = company.optString("document_footer", "Merci pour votre confiance.")
+                logoUrl = company.optString("logo_url")
+                showPlatformBranding = company.optBoolean("show_platform_branding", true)
                 language = company.optString("language", "fr")
                 timezone = company.optString("timezone", "Africa/Conakry")
                 defaultPaymentMethod = company.optString("default_invoice_payment_method", "Espèces")
@@ -1421,6 +1427,20 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
             finally { loading = false }
         }
     }
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Lecture du logo impossible.")
+                val data = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (data.length > 1024 * 1024) throw IOException("Le logo doit faire moins de 1 Mo.")
+                logoUrl = data
+                logoName = uri.lastPathSegment ?: "Logo"
+                error = null
+            } catch (e: Exception) { error = e.message ?: "Chargement du logo impossible." }
+        }
+    }
     LaunchedEffect(Unit) { refresh() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -1434,6 +1454,11 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Text("Identité de l'entreprise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(showPlatformBranding, { showPlatformBranding = it })
+            Text("Afficher la marque ISMAGLOBAL sur les documents")
+        }
         OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
@@ -1523,8 +1548,8 @@ private fun CompanySettingsScreen(onBack: () -> Unit) {
                             .put("taxRate", taxRate.toDoubleOrNull() ?: throw IOException("Taux de taxe invalide."))
                             .put("taxEnabled", taxEnabled).put("language", language.trim()).put("timezone", timezone.trim())
                             .put("defaultInvoicePaymentMethod", defaultPaymentMethod.trim())
-                            .put("logoUrl", settings?.optJSONObject("company")?.optString("logo_url").orEmpty())
-                            .put("showPlatformBranding", settings?.optJSONObject("company")?.optBoolean("show_platform_branding", true) ?: true)
+                            .put("logoUrl", logoUrl)
+                            .put("showPlatformBranding", showPlatformBranding)
                             .put("requireCustomerOnInvoice", requireCustomer).put("requireSupplierOnPurchase", requireSupplier)
                             .put("defaultInvoicePaymentMethod", settings?.optJSONObject("company")?.optString("default_invoice_payment_method") ?: "Espèces")
                         IsmaApi.saveCompanySettings(payload)
