@@ -182,6 +182,16 @@ object IsmaApi {
             }
         }
 
+    suspend fun register(company: String, name: String, email: String, phone: String, address: String, password: String): JSONObject =
+        request("/api/register", "POST", JSONObject().put("company", company.trim()).put("name", name.trim())
+            .put("email", email.trim()).put("phone", phone.trim()).put("address", address.trim()).put("password", password))
+    suspend fun verifyRegistration(email: String, code: String): JSONObject =
+        request("/api/register/verify", "POST", JSONObject().put("email", email.trim()).put("code", code.trim()))
+    suspend fun requestPasswordReset(email: String): JSONObject =
+        request("/api/password/forgot", "POST", JSONObject().put("email", email.trim()))
+    suspend fun resetPassword(email: String, code: String, password: String): JSONObject =
+        request("/api/password/reset", "POST", JSONObject().put("email", email.trim()).put("code", code.trim()).put("password", password))
+
     suspend fun login(email: String, password: String): AppUser {
         val data = request("/api/login", "POST", JSONObject().put("email", email).put("password", password))
         return parseUser(data.getJSONObject("user"))
@@ -1208,8 +1218,27 @@ private fun LoginScreen(
     error: String?,
     onLogin: (String, String) -> Unit
 ) {
+    var mode by remember { mutableStateOf("login") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var company by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val title = when (mode) {
+        "register" -> "Créer mon espace professionnel"
+        "verify" -> "Vérifier mon adresse e-mail"
+        "forgot" -> "Mot de passe oublié"
+        "reset" -> "Réinitialiser le mot de passe"
+        else -> "Connexion"
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center
@@ -1218,19 +1247,108 @@ private fun LoginScreen(
         Spacer(Modifier.height(12.dp))
         Text("ISMAGLOBAL", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(32.dp))
-        Text("Connexion", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(password, { password = it }, label = { Text("Mot de passe") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        if (error != null) { Spacer(Modifier.height(12.dp)); Text(error, color = MaterialTheme.colorScheme.error) }
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = { onLogin(email, password) }, enabled = !loading && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Se connecter")
+        Spacer(Modifier.height(28.dp))
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(14.dp))
+
+        if (mode == "register") {
+            OutlinedTextField(company, { company = it }, label = { Text("Nom de l'entreprise *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, label = { Text("Votre nom complet *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(phone, { phone = it }, label = { Text("Téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
         }
+        if (mode in listOf("login", "register", "verify", "forgot", "reset")) {
+            OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = mode != "verify" && mode != "reset")
+        }
+        if (mode == "login" || mode == "register") {
+            OutlinedTextField(password, { password = it }, label = { Text("Mot de passe") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        }
+        if (mode == "verify" || mode == "reset") {
+            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Code reçu par e-mail (6 chiffres)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        if (mode == "reset") {
+            OutlinedTextField(newPassword, { newPassword = it }, label = { Text("Nouveau mot de passe") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        }
+
+        localError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp)) }
+        if (mode == "login") error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp)) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp)) }
         Spacer(Modifier.height(16.dp))
-        Text("Connectez-vous avec les mêmes identifiants que sur votre site ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
+
+        val enabled = !saving && !loading
+        Button(
+            onClick = {
+                localError = null; message = null
+                when (mode) {
+                    "login" -> onLogin(email.trim(), password)
+                    "register" -> scope.launch {
+                        saving = true
+                        try {
+                            val result = IsmaApi.register(company, name, email, phone, address, password)
+                            mode = "verify"
+                            message = result.optString("message", "Un code de vérification a été envoyé par e-mail.")
+                        } catch (e: Exception) { localError = e.message ?: "Inscription impossible." }
+                        finally { saving = false }
+                    }
+                    "verify" -> scope.launch {
+                        saving = true
+                        try {
+                            IsmaApi.verifyRegistration(email, code)
+                            message = "Compte créé. Connexion en cours…"
+                            onLogin(email.trim(), password)
+                        } catch (e: Exception) { localError = e.message ?: "Vérification impossible." }
+                        finally { saving = false }
+                    }
+                    "forgot" -> scope.launch {
+                        saving = true
+                        try {
+                            val result = IsmaApi.requestPasswordReset(email)
+                            mode = "reset"
+                            message = result.optString("message", "Si le compte existe, un code a été envoyé.")
+                        } catch (e: Exception) { localError = e.message ?: "Demande impossible." }
+                        finally { saving = false }
+                    }
+                    "reset" -> scope.launch {
+                        saving = true
+                        try {
+                            val result = IsmaApi.resetPassword(email, code, newPassword)
+                            message = result.optString("message", "Mot de passe modifié.")
+                            mode = "login"; password = ""; newPassword = ""; code = ""
+                        } catch (e: Exception) { localError = e.message ?: "Réinitialisation impossible." }
+                        finally { saving = false }
+                    }
+                }
+            },
+            enabled = enabled && when (mode) {
+                "login" -> email.isNotBlank() && password.isNotBlank()
+                "register" -> company.isNotBlank() && name.isNotBlank() && email.isNotBlank() && password.length >= 8
+                "verify" -> email.isNotBlank() && code.length == 6
+                "forgot" -> email.isNotBlank()
+                else -> email.isNotBlank() && code.length == 6 && newPassword.length >= 8
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp)
+        ) {
+            if (saving || loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Text(when (mode) {
+                "register" -> "Envoyer le code de vérification"
+                "verify" -> "Vérifier et créer mon compte"
+                "forgot" -> "Recevoir un code"
+                "reset" -> "Changer le mot de passe"
+                else -> "Se connecter"
+            })
+        }
+
+        Spacer(Modifier.height(8.dp))
+        when (mode) {
+            "login" -> {
+                TextButton(onClick = { mode = "forgot"; localError = null; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Mot de passe oublié ?") }
+                OutlinedButton(onClick = { mode = "register"; localError = null; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Créer un compte ISMAGLOBAL") }
+                Text("Connectez-vous avec les mêmes identifiants que sur le site ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
+            }
+            "register" -> TextButton(onClick = { mode = "login"; localError = null; message = null }, modifier = Modifier.fillMaxWidth()) { Text("J'ai déjà un compte · Connexion") }
+            "verify" -> TextButton(onClick = { mode = "register"; localError = null; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Modifier les informations d'inscription") }
+            "forgot", "reset" -> TextButton(onClick = { mode = "login"; localError = null; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Retour à la connexion") }
+        }
     }
 }
 
