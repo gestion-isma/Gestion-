@@ -891,7 +891,6 @@ private fun InvoicesScreen(onBack: () -> Unit) {
             if (!loading && invoices.isEmpty() && error == null) Text("Aucune facture disponible.")
             invoices.forEach { item ->
                 ElevatedCard(
-                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
                     onClick = {
                         val id = item.optInt("id")
                         if (id > 0) scope.launch {
@@ -900,7 +899,8 @@ private fun InvoicesScreen(onBack: () -> Unit) {
                             catch (e: Exception) { error = e.message ?: "Impossible d'ouvrir la facture." }
                             finally { loading = false }
                         }
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
