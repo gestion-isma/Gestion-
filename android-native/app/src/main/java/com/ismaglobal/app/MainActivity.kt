@@ -130,9 +130,20 @@ class MainActivity : ComponentActivity() {
 private fun IsmaGlobalApp() {
     var user by remember { mutableStateOf<AppUser?>(null) }
     var dashboard by remember { mutableStateOf<DashboardData?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        try {
+            user = IsmaApi.currentUser()
+            if (user != null) dashboard = IsmaApi.dashboard()
+        } catch (_: Exception) {
+            user = null
+        } finally {
+            loading = false
+        }
+    }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -142,7 +153,9 @@ private fun IsmaGlobalApp() {
         )
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (user == null) {
+            if (loading && user == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else if (user == null) {
                 LoginScreen(
                     loading = loading,
                     error = error,
