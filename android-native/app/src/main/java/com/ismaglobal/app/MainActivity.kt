@@ -56,6 +56,8 @@ data class DashboardData(
     val lowStock: Int = 0
 )
 
+data class PurchaseDraftLine(val productId: Int, val productName: String, val quantity: Double, val unitCost: Double)
+
 object SessionCookies : CookieJar {
     private val cookies = mutableListOf<Cookie>()
     @Synchronized override fun saveFromResponse(url: HttpUrl, received: List<Cookie>) {
@@ -158,6 +160,31 @@ object IsmaApi {
             .put("requestKey", java.util.UUID.randomUUID().toString())
         return request("/api/quick-sales", "POST", payload)
     }
+
+    suspend fun purchases(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/purchases").header("Accept", "application/json").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Erreur serveur (${response.code})." }
+                throw IOException(message.ifBlank { "Impossible de charger les achats." })
+            }
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { array.getJSONObject(it) }
+        }
+    }
+
+    suspend fun purchaseDetails(id: Int): JSONObject = request("/api/purchases/$id")
+
+    suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, items: List<PurchaseDraftLine>): JSONObject {
+        val lines = org.json.JSONArray()
+        items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitCost", line.unitCost)) }
+        val payload = JSONObject().put("reference", reference.trim()).put("note", note.trim()).put("paid", paid).put("items", lines)
+        if (supplierId != null) payload.put("supplierId", supplierId)
+        return request("/api/purchases", "POST", payload)
+    }
+
+    suspend fun reports(range: String): JSONObject = request("/api/reports?range=$range")
 
     suspend fun expenses(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/expenses").header("Accept", "application/json").get().build()
@@ -324,6 +351,8 @@ private fun IsmaGlobalApp() {
     var showingInvoices by remember { mutableStateOf(false) }
     var showingContacts by remember { mutableStateOf(false) }
     var showingExpenses by remember { mutableStateOf(false) }
+    var showingPurchases by remember { mutableStateOf(false) }
+    var showingReports by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -376,6 +405,10 @@ private fun IsmaGlobalApp() {
                 ContactsScreen(onBack = { showingContacts = false })
             } else if (showingExpenses) {
                 ExpensesScreen(onBack = { showingExpenses = false })
+            } else if (showingPurchases) {
+                PurchasesScreen(onBack = { showingPurchases = false })
+            } else if (showingReports) {
+                ReportsScreen(onBack = { showingReports = false })
             } else {
                 DashboardScreen(
                     onProducts = { showingProducts = true },
@@ -385,6 +418,8 @@ private fun IsmaGlobalApp() {
                     onInvoices = { showingInvoices = true },
                     onContacts = { showingContacts = true },
                     onExpenses = { showingExpenses = true },
+                    onPurchases = { showingPurchases = true },
+                    onReports = { showingReports = true },
                     user = user!!,
                     data = dashboard,
                     loading = loading,
@@ -451,6 +486,8 @@ private fun DashboardScreen(
     onInvoices: () -> Unit,
     onContacts: () -> Unit,
     onExpenses: () -> Unit,
+    onPurchases: () -> Unit,
+    onReports: () -> Unit,
     data: DashboardData?,
     loading: Boolean,
     error: String?,
@@ -511,6 +548,18 @@ private fun DashboardScreen(
             Icon(Icons.Default.Payments, null)
             Spacer(Modifier.width(8.dp))
             Text("Dépenses")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Inventory2, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Achats et approvisionnements")
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.ReceiptLong, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Rapports et analyses")
         }
         Spacer(Modifier.height(20.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -991,17 +1040,23 @@ private fun ContactsScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var customersLoadError by remember { mutableStateOf<String?>(null) }
+    var suppliersLoadError by remember { mutableStateOf<String?>(null) }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
         scope.launch {
-            loading = true; error = null
+            loading = true
+            customersLoadError = null; suppliersLoadError = null; error = null
+            try { customers = IsmaApi.contacts("customers") }
+            catch (e: Exception) { customersLoadError = e.message ?: "Accès aux clients indisponible." }
             try {
-                customers = IsmaApi.contacts("customers")
                 suppliers = IsmaApi.contacts("suppliers")
                 balances = IsmaApi.supplierBalances()
-            } catch (e: Exception) { error = e.message ?: "Impossible de charger les contacts." }
-            finally { loading = false }
+            } catch (e: Exception) { suppliersLoadError = e.message ?: "Accès aux fournisseurs indisponible." }
+            error = if (kind == "customers") customersLoadError else suppliersLoadError
+            if (customersLoadError != null && suppliersLoadError != null) error = "Votre rôle ne permet pas de consulter ces répertoires."
+            loading = false
         }
     }
     LaunchedEffect(Unit) { refresh() }
@@ -1031,9 +1086,9 @@ private fun ContactsScreen(onBack: () -> Unit) {
             if (customerHistory.isEmpty() && !loading) Text("Aucune facture trouvée.", style = MaterialTheme.typography.bodySmall)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null }, label = { Text("Clients (${customers.size})") })
+                FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null; error = customersLoadError }, label = { Text("Clients (${customers.size})") })
                 Spacer(Modifier.width(8.dp))
-                FilterChip(selected = kind == "suppliers", onClick = { kind = "suppliers"; message = null }, label = { Text("Fournisseurs (${suppliers.size})") })
+                FilterChip(selected = kind == "suppliers", onClick = { kind = "suppliers"; message = null; error = suppliersLoadError }, label = { Text("Fournisseurs (${suppliers.size})") })
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
             }
@@ -1116,6 +1171,210 @@ private fun ContactsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun PurchasesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
+    var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var purchases by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    val draftLines = remember { mutableStateListOf<PurchaseDraftLine>() }
+    var selectedProductId by remember { mutableStateOf<Int?>(null) }
+    var selectedSupplierId by remember { mutableStateOf<Int?>(null) }
+    var quantity by remember { mutableStateOf("1") }
+    var unitCost by remember { mutableStateOf("") }
+    var reference by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var paid by remember { mutableStateOf("0") }
+    var selectedPurchase by remember { mutableStateOf<JSONObject?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var productMenu by remember { mutableStateOf(false) }
+    var supplierMenu by remember { mutableStateOf(false) }
+
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                products = IsmaApi.products()
+                purchases = IsmaApi.purchases()
+                try { suppliers = IsmaApi.contacts("suppliers") } catch (_: Exception) { suppliers = emptyList() }
+                if (selectedProductId == null) selectedProductId = products.firstOrNull()?.id
+            } catch (e: Exception) { error = e.message ?: "Impossible de charger les achats." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { if (selectedPurchase != null) selectedPurchase = null else onBack() }) {
+                Text(if (selectedPurchase != null) "← Achats" else "← Retour")
+            }
+            Text("Achats et approvisionnements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+        val detail = selectedPurchase
+        if (detail != null) {
+            Text("Référence : ${detail.optString("reference").ifBlank { "Achat #${detail.optInt("id")}" }}", fontWeight = FontWeight.Bold)
+            Text("Fournisseur : ${detail.optString("supplier_name").ifBlank { "Non renseigné" }}")
+            Text("Total : ${money(detail.optDouble("total"))} GNF")
+            Text("Payé : ${money(detail.optDouble("paid"))} GNF")
+            Text("Reste : ${money((detail.optDouble("total")-detail.optDouble("paid")).coerceAtLeast(0.0))} GNF")
+            Text("Articles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val lines = detail.optJSONArray("items")
+            if (lines != null) for (i in 0 until lines.length()) {
+                val line = lines.optJSONObject(i) ?: continue
+                Text("${line.optString("product_name")} × ${line.optDouble("quantity")} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
+            }
+            Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
+        } else {
+            Text("Nouvel approvisionnement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(reference, { reference = it }, label = { Text("Référence / numéro du reçu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Box {
+                OutlinedButton(onClick = { supplierMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Fournisseur : ${suppliers.firstOrNull { it.optInt("id") == selectedSupplierId }?.optString("name") ?: "Aucun (facultatif)"}")
+                }
+                DropdownMenu(expanded = supplierMenu, onDismissRequest = { supplierMenu = false }) {
+                    DropdownMenuItem(text = { Text("Aucun fournisseur") }, onClick = { selectedSupplierId = null; supplierMenu = false })
+                    suppliers.forEach { supplier ->
+                        DropdownMenuItem(text = { Text(supplier.optString("name")) }, onClick = { selectedSupplierId = supplier.optInt("id"); supplierMenu = false })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Produit : ${products.firstOrNull { it.id == selectedProductId }?.name ?: "Choisir"}")
+                }
+                DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
+                    products.forEach { product ->
+                        DropdownMenuItem(text = { Text("${product.name} · stock ${product.stock}") }, onClick = {
+                            selectedProductId = product.id
+                            unitCost = product.purchasePrice.toString()
+                            productMenu = false
+                        })
+                    }
+                }
+            }
+            OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantité") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(unitCost, { unitCost = it }, label = { Text("Coût unitaire (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                val product = products.firstOrNull { it.id == selectedProductId }
+                val q = quantity.toDoubleOrNull(); val cost = unitCost.toDoubleOrNull()
+                if (product == null || q == null || !q.isFinite() || q <= 0 || cost == null || !cost.isFinite() || cost < 0) {
+                    error = "Choisissez un produit et saisissez une quantité et un coût valides."
+                } else {
+                    draftLines.add(PurchaseDraftLine(product.id, product.name, q, cost))
+                    quantity = "1"; unitCost = product.purchasePrice.toString(); error = null
+                }
+            }, enabled = !loading && products.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Ajouter cet article à l'achat") }
+
+            draftLines.forEachIndexed { index, line ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(line.productName, fontWeight = FontWeight.SemiBold)
+                            Text("${line.quantity} × ${money(line.unitCost)} GNF = ${money(line.quantity*line.unitCost)} GNF", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { draftLines.removeAt(index) }) { Text("Retirer") }
+                    }
+                }
+            }
+            val total = draftLines.sumOf { it.quantity * it.unitCost }
+            Text("Total achat : ${money(total)} GNF", fontWeight = FontWeight.Bold)
+            OutlinedTextField(paid, { paid = it }, label = { Text("Montant déjà payé (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                scope.launch {
+                    saving = true; error = null; message = null
+                    try {
+                        val paidValue = paid.toDoubleOrNull()
+                        if (draftLines.isEmpty()) throw IOException("Ajoutez au moins un article.")
+                        if (paidValue == null || !paidValue.isFinite() || paidValue < 0 || paidValue > total) throw IOException("Le montant payé doit être compris entre 0 et le total.")
+                        IsmaApi.createPurchase(selectedSupplierId, reference, note, paidValue, draftLines.toList())
+                        draftLines.clear(); reference = ""; note = ""; paid = "0"
+                        message = "Achat enregistré et stock mis à jour."
+                        refresh()
+                    } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
+                    finally { saving = false }
+                }
+            }, enabled = !saving && !loading && draftLines.isNotEmpty() && paid.toDoubleOrNull()?.let { it.isFinite() && it >= 0 && it <= total } == true, modifier = Modifier.fillMaxWidth()) {
+                Text(if (saving) "Enregistrement..." else "Valider l'approvisionnement")
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Historique des achats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            purchases.forEach { purchase ->
+                ElevatedCard(onClick = {
+                    scope.launch {
+                        loading = true; error = null
+                        try { selectedPurchase = IsmaApi.purchaseDetails(purchase.optInt("id")) }
+                        catch (e: Exception) { error = e.message ?: "Détail indisponible." }
+                        finally { loading = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(purchase.optString("reference").ifBlank { "Achat #${purchase.optInt("id")}" }, fontWeight = FontWeight.SemiBold)
+                        Text(purchase.optString("supplier_name").ifBlank { "Sans fournisseur" })
+                        Text("Total : ${money(purchase.optDouble("total"))} GNF · payé : ${money(purchase.optDouble("paid"))} GNF")
+                    }
+                }
+            }
+            if (purchases.isEmpty() && !loading) Text("Aucun achat enregistré.")
+        }
+    }
+}
+
+@Composable
+private fun ReportsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var range by remember { mutableStateOf("day") }
+    var report by remember { mutableStateOf<JSONObject?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
+    fun refresh(selectedRange: String = range) {
+        scope.launch {
+            loading = true; error = null
+            try { report = IsmaApi.reports(selectedRange) }
+            catch (e: Exception) { error = e.message ?: "Impossible de charger les rapports." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Retour") }
+            Text("Rapports et analyses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = range == "day", onClick = { range = "day"; refresh("day") }, label = { Text("Aujourd'hui") })
+            FilterChip(selected = range == "month", onClick = { range = "month"; refresh("month") }, label = { Text("Ce mois") })
+            FilterChip(selected = range == "year", onClick = { range = "year"; refresh("year") }, label = { Text("Cette année") })
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        report?.let { data ->
+            val sales = data.optJSONObject("sales") ?: JSONObject()
+            MetricCard("Ventes", "${sales.optInt("count")}", "Chiffre d'affaires : ${money(sales.optDouble("revenue"))} GNF", Icons.Default.PointOfSale)
+            MetricCard("Encaissements", "${money(sales.optDouble("collected"))} GNF", "Créances période : ${money(sales.optDouble("receivables"))} GNF", Icons.Default.Payments)
+            MetricCard("Dépenses", "${money(data.optDouble("expenses"))} GNF", "Période sélectionnée", Icons.Default.Payments)
+            MetricCard("Achats", "${money(data.optDouble("purchases"))} GNF", "Approvisionnements de la période", Icons.Default.Inventory2)
+            MetricCard("Marge brute estimée", "${money(data.optDouble("grossMargin"))} GNF", "Selon les coûts enregistrés sur les ventes", Icons.Default.ReceiptLong)
+            val stock = data.optJSONObject("stock") ?: JSONObject()
+            MetricCard("Valeur du stock", "${money(stock.optDouble("valuation"))} GNF", "${stock.optInt("count")} produits", Icons.Default.Inventory2)
+            MetricCard("Créances clients globales", "${money(data.optDouble("allReceivables"))} GNF", "Toutes les factures encore à régler", Icons.Default.ReceiptLong)
+        }
+        TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser les rapports") }
+        Text("Les chiffres suivent les calculs fournis par le serveur ISMAGLOBAL et les droits du compte connecté.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
