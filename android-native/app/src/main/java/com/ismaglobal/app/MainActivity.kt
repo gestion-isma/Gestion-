@@ -1,6 +1,10 @@
 package com.ismaglobal.app
 
 import android.os.Bundle
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -34,6 +38,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
 import java.io.IOException
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.TimeUnit
 
 private const val API_BASE = "https://gestion-p5z4.onrender.com"
@@ -59,16 +68,84 @@ data class DashboardData(
 data class PurchaseDraftLine(val productId: Int, val productName: String, val quantity: Double, val unitCost: Double)
 
 object SessionCookies : CookieJar {
+    private const val PREFS = "ismaglobal_secure_session"
+    private const val COOKIE_KEY = "encrypted_cookies"
+    private const val KEY_ALIAS = "ismaglobal_session_aes"
     private val cookies = mutableListOf<Cookie>()
+    private var preferences: android.content.SharedPreferences? = null
+
+    @Synchronized fun initialize(context: Context) {
+        preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        restoreLocked()
+    }
+
+    private fun encryptionKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(KEY_ALIAS, null)
+        if (existing is SecretKey) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
+        return generator.generateKey()
+    }
+
+    private fun persistLocked() {
+        try {
+            val plain = cookies.joinToString("\\n") { it.toString() }.toByteArray(Charsets.UTF_8)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
+            val encrypted = cipher.doFinal(plain)
+            val payload = cipher.iv + encrypted
+            preferences?.edit()?.putString(COOKIE_KEY, Base64.encodeToString(payload, Base64.NO_WRAP))?.apply()
+        } catch (_: Exception) {
+            // Keep the live in-memory session working if secure persistence is unavailable.
+        }
+    }
+
+    private fun restoreLocked() {
+        try {
+            val encoded = preferences?.getString(COOKIE_KEY, null) ?: return
+            val payload = Base64.decode(encoded, Base64.NO_WRAP)
+            if (payload.size <= 12) throw IllegalStateException("Session chiffrée invalide")
+            val iv = payload.copyOfRange(0, 12)
+            val encrypted = payload.copyOfRange(12, payload.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, iv))
+            val plain = cipher.doFinal(encrypted).toString(Charsets.UTF_8)
+            val baseUrl = HttpUrl.get(API_BASE)
+            plain.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                Cookie.parse(baseUrl, line)?.let { cookie ->
+                    if (cookie.expiresAt >= System.currentTimeMillis()) cookies.add(cookie)
+                }
+            }
+        } catch (_: Exception) {
+            cookies.clear()
+            preferences?.edit()?.remove(COOKIE_KEY)?.apply()
+        }
+    }
+
     @Synchronized override fun saveFromResponse(url: HttpUrl, received: List<Cookie>) {
         cookies.removeAll { old -> received.any { it.name == old.name && it.domain == old.domain && it.path == old.path } }
         cookies.addAll(received.filterNot { it.expiresAt < System.currentTimeMillis() })
+        persistLocked()
     }
+
     @Synchronized override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val before = cookies.size
         cookies.removeAll { it.expiresAt < System.currentTimeMillis() }
+        if (cookies.size != before) persistLocked()
         return cookies.filter { it.matches(url) }
     }
-    @Synchronized fun clear() = cookies.clear()
+
+    @Synchronized fun clear() {
+        cookies.clear()
+        preferences?.edit()?.remove(COOKIE_KEY)?.apply()
+    }
 }
 
 object IsmaApi {
@@ -336,6 +413,7 @@ object IsmaApi {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SessionCookies.initialize(applicationContext)
         setContent { IsmaGlobalApp() }
     }
 }
