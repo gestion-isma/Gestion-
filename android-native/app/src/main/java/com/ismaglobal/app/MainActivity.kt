@@ -39,7 +39,7 @@ data class AppUser(
     val role: String
 )
 
-data class ProductItem(val id: Int, val name: String, val sku: String, val category: String, val stock: Double, val minStock: Double, val salePrice: Double)
+data class ProductItem(val id: Int, val name: String, val sku: String, val category: String, val stock: Double, val minStock: Double, val salePrice: Double, val purchasePrice: Double = 0.0, val barcode: String = "")
 
 data class DashboardData(
     val products: Int = 0,
@@ -122,6 +122,22 @@ object IsmaApi {
                 ProductItem(item.optInt("id"), item.optString("name"), item.optString("sku"), item.optString("category"), item.optDouble("stock"), item.optDouble("min_stock", 5.0), item.optDouble("suggested_price"))
             }
         }
+    }
+
+    suspend fun saveProduct(id: Int?, name: String, sku: String, category: String, barcode: String, minStock: Double, purchasePrice: Double, salePrice: Double, initialStock: Double = 0.0) {
+        val payload = JSONObject()
+            .put("name", name.trim()).put("sku", sku.trim()).put("category", category.trim())
+            .put("barcode", barcode.trim().ifBlank { JSONObject.NULL })
+            .put("minStock", minStock).put("purchasePrice", purchasePrice).put("suggestedPrice", salePrice)
+        if (id == null) payload.put("stock", initialStock)
+        request(if (id == null) "/api/products" else "/api/products/$id", if (id == null) "POST" else "PUT", payload)
+    }
+
+    suspend fun deleteProduct(id: Int) { request("/api/products/$id", "DELETE") }
+
+    suspend fun adjustStock(productId: Int, quantity: Double, reason: String) {
+        request("/api/stock/adjustments", "POST", JSONObject()
+            .put("productId", productId).put("quantity", quantity).put("reason", reason.trim()))
     }
 
     suspend fun dashboard(): DashboardData {
