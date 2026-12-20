@@ -73,9 +73,18 @@ object IsmaApi {
 
     private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val normalizedMethod = method.uppercase()
             val builder = Request.Builder().url(API_BASE + path).header("Accept", "application/json")
-            if (method == "POST") builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType))
-            else builder.get()
+            val requestBody = body?.toString()?.toRequestBody(jsonType)
+            when (normalizedMethod) {
+                "GET", "HEAD" -> builder.method(normalizedMethod, null)
+                "POST", "PUT", "PATCH" -> builder.method(
+                    normalizedMethod,
+                    requestBody ?: JSONObject().toString().toRequestBody(jsonType)
+                )
+                "DELETE" -> builder.method(normalizedMethod, requestBody)
+                else -> throw IOException("Méthode HTTP non prise en charge : $normalizedMethod")
+            }
             client.newCall(builder.build()).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 val data = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
