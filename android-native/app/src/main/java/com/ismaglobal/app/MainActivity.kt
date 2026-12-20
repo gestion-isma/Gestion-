@@ -676,7 +676,9 @@ private class InvoicePrintAdapter(
     private val context: Context,
     private val invoice: JSONObject,
     private val companyName: String,
-    private val companyLogo: Bitmap? = null
+    private val companyLogo: Bitmap? = null,
+    private val documentLabel: String = "FACTURE",
+    private val counterpartyLabel: String = "Client"
 ) : PrintDocumentAdapter() {
     private var document: PrintedPdfDocument? = null
     private var pageCount = 1
@@ -737,9 +739,9 @@ private class InvoicePrintAdapter(
                     y += 28f
                     canvas.drawText(companyName.take(60), margin, y, bold)
                     y += 28f
-                    canvas.drawText("FACTURE : ${invoice.optString("invoice_no")}", margin, y, bold)
+                    canvas.drawText("$documentLabel : ${invoice.optString("invoice_no")}", margin, y, bold)
                     y += 18f
-                    canvas.drawText("Client : ${invoice.optString("customer_name").ifBlank { "Client comptoir" }}", margin, y, paint)
+                    canvas.drawText("$counterpartyLabel : ${invoice.optString("customer_name").ifBlank { "—" }}", margin, y, paint)
                     y += 16f
                     canvas.drawText("Date : ${invoice.optString("created_at")}", margin, y, paint)
                     y += 26f
@@ -3361,6 +3363,7 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
 @Composable
 private fun PurchasesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var purchases by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -3444,6 +3447,37 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                 Text("${line.optString("product_name")} × ${line.optDouble("quantity")} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
             }
             Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
+            OutlinedButton(onClick = {
+                try {
+                    val sourceItems = detail.optJSONArray("items") ?: org.json.JSONArray()
+                    val printableItems = org.json.JSONArray()
+                    for (index in 0 until sourceItems.length()) {
+                        val line = sourceItems.optJSONObject(index) ?: continue
+                        printableItems.put(JSONObject()
+                            .put("product_name", line.optString("product_name"))
+                            .put("quantity", line.optDouble("quantity"))
+                            .put("unit_price", line.optDouble("unit_cost"))
+                            .put("line_total", line.optDouble("line_total")))
+                    }
+                    val printable = JSONObject()
+                        .put("invoice_no", detail.optString("reference").ifBlank { "ACHAT-${detail.optInt("id")}" })
+                        .put("customer_name", detail.optString("supplier_name").ifBlank { "Fournisseur non renseigné" })
+                        .put("created_at", detail.optString("created_at"))
+                        .put("items", printableItems)
+                        .put("subtotal", detail.optDouble("total"))
+                        .put("discount", 0)
+                        .put("total", detail.optDouble("total"))
+                        .put("paid", detail.optDouble("paid"))
+                    val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                    val adapter = InvoicePrintAdapter(context, printable, "ISMAGLOBAL", null, "BON D'ACHAT", "Fournisseur")
+                    val attributes = PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .setResolution(PrintAttributes.Resolution("ismaglobal-purchase", "ISMAGLOBAL", 300, 300))
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build()
+                    manager.print("Bon d'achat ${detail.optString("reference")}", adapter, attributes)
+                } catch (e: Exception) { error = e.message ?: "Préparation du bon d'achat impossible." }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer / enregistrer le bon d'achat (A4)") }
             OutlinedButton(onClick = { archivePurchase = detail }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                 Text("Placer cet achat dans la corbeille")
             }
