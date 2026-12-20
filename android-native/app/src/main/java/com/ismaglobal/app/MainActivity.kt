@@ -759,10 +759,32 @@ private fun IsmaGlobalApp() {
         surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
         onPrimary = androidx.compose.ui.graphics.Color.White
     )
-    MaterialTheme(colorScheme = scheme) {
+    val selectedFontFamily = if (appearance.optString("fontFamily", "system") == "georgia")
+        androidx.compose.ui.text.font.FontFamily.Serif
+    else androidx.compose.ui.text.font.FontFamily.SansSerif
+    val baseTypography = androidx.compose.material3.Typography()
+    val appTypography = baseTypography.copy(
+        displayLarge = baseTypography.displayLarge.copy(fontFamily = selectedFontFamily),
+        displayMedium = baseTypography.displayMedium.copy(fontFamily = selectedFontFamily),
+        displaySmall = baseTypography.displaySmall.copy(fontFamily = selectedFontFamily),
+        headlineLarge = baseTypography.headlineLarge.copy(fontFamily = selectedFontFamily),
+        headlineMedium = baseTypography.headlineMedium.copy(fontFamily = selectedFontFamily),
+        headlineSmall = baseTypography.headlineSmall.copy(fontFamily = selectedFontFamily),
+        titleLarge = baseTypography.titleLarge.copy(fontFamily = selectedFontFamily),
+        titleMedium = baseTypography.titleMedium.copy(fontFamily = selectedFontFamily),
+        titleSmall = baseTypography.titleSmall.copy(fontFamily = selectedFontFamily),
+        bodyLarge = baseTypography.bodyLarge.copy(fontFamily = selectedFontFamily),
+        bodyMedium = baseTypography.bodyMedium.copy(fontFamily = selectedFontFamily),
+        bodySmall = baseTypography.bodySmall.copy(fontFamily = selectedFontFamily),
+        labelLarge = baseTypography.labelLarge.copy(fontFamily = selectedFontFamily),
+        labelMedium = baseTypography.labelMedium.copy(fontFamily = selectedFontFamily),
+        labelSmall = baseTypography.labelSmall.copy(fontFamily = selectedFontFamily)
+    )
+    MaterialTheme(colorScheme = scheme, typography = appTypography) {
         val density = LocalDensity.current
-        val textScale = appearance.optString("fontScale", "1").toFloatOrNull() ?: 1f
-        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale)) {
+        val textScale = appearance.optString("fontScale", "1").toFloatOrNull()?.coerceIn(0.85f, 1.3f) ?: 1f
+        val densityScale = if (appearance.optString("density", "comfortable") == "compact") 0.94f else 1f
+        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * densityScale, density.fontScale * textScale)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -824,7 +846,7 @@ private fun IsmaGlobalApp() {
                                     label = { Text(label, maxLines = 1) },
                                     selected = page == key,
                                     onClick = { page = key; scope.launch { drawerState.close() } },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = if (appearance.optString("sidebar", "normal") == "compact") 0.dp else 2.dp),
                                     colors = NavigationDrawerItemDefaults.colors(
                                         selectedContainerColor = accentColor,
                                         selectedTextColor = androidx.compose.ui.graphics.Color.White,
