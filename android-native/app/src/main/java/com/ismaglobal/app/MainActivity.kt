@@ -480,6 +480,22 @@ object IsmaApi {
     suspend fun dataSummary(): JSONObject = request("/api/data/summary")
     suspend fun backupHistory(): List<JSONObject> = jsonArray("/api/data/backups")
 
+    suspend fun auditLog(): List<JSONObject> = jsonArray("/api/audit")
+    suspend fun restoreData(payload: JSONObject): JSONObject = request("/api/data/restore", "POST", payload)
+    suspend fun exportData(context: Context, destination: android.net.Uri) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/data/export").post(JSONObject().toString().toRequestBody(jsonType)).header("Accept", "application/json").build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val message = try { JSONObject(raw).optString("error") } catch (_: Exception) { "Exportation impossible." }
+                throw IOException(message.ifBlank { "Exportation impossible (${response.code})." })
+            }
+            val bytes = response.body?.bytes() ?: throw IOException("Archive vide.")
+            context.contentResolver.openOutputStream(destination)?.use { it.write(bytes) }
+                ?: throw IOException("Impossible d'enregistrer le fichier.")
+        }
+    }
+
     suspend fun platformSummary(): JSONObject = request("/api/platform/summary")
     suspend fun platformCompanies(): List<JSONObject> = jsonArray("/api/platform/companies")
     suspend fun platformPayments(): List<JSONObject> = jsonArray("/api/platform/payments")
@@ -585,6 +601,7 @@ private fun IsmaGlobalApp() {
                     if (user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true) {
                         add("settings" to "Paramètres de l'entreprise")
                         add("permissions" to "Permissions des rôles")
+                        add("data" to "Données & sauvegardes")
                     }
                     add("subscription" to "Abonnement")
                     if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
@@ -676,6 +693,7 @@ private fun IsmaGlobalApp() {
                                 "profile" -> ProfileScreen(onBack = { page = "dashboard" })
                                 "settings" -> CompanySettingsScreen(onBack = { page = "dashboard" })
                                 "permissions" -> RolePermissionsScreen(onBack = { page = "dashboard" })
+                                "data" -> DataManagementScreen(onBack = { page = "dashboard" })
                                 "subscription" -> SubscriptionScreen(onBack = { page = "dashboard" })
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
@@ -694,6 +712,106 @@ private fun IsmaGlobalApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DataManagementScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var summary by remember { mutableStateOf<JSONObject?>(null) }
+    var backups by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var audit by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refreshData() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                summary = IsmaApi.dataSummary()
+                backups = IsmaApi.backupHistory()
+                audit = try { IsmaApi.auditLog() } catch (_: Exception) { emptyList() }
+            } catch (e: Exception) { error = e.message ?: "Chargement des données impossible." }
+            finally { loading = false }
+        }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            working = true; error = null; message = null
+            try {
+                IsmaApi.exportData(context, uri)
+                message = "Export terminé. Le fichier de sauvegarde a été enregistré."
+                refreshData()
+            } catch (e: Exception) { error = e.message ?: "Exportation impossible." }
+            finally { working = false }
+        }
+    }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            working = true; error = null; message = null
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IOException("Impossible de lire l'archive.")
+                if (bytes.size > 20 * 1024 * 1024) throw IOException("L'archive dépasse la limite de 20 Mo.")
+                val payload = JSONObject(bytes.toString(Charsets.UTF_8))
+                val result = IsmaApi.restoreData(payload)
+                message = result.optString("message", "Restauration terminée.")
+                refreshData()
+            } catch (e: Exception) { error = e.message ?: "Restauration impossible." }
+            finally { working = false }
+        }
+    }
+    LaunchedEffect(Unit) { refreshData() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Données & sauvegardes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Les exports et restaurations concernent uniquement les données de votre entreprise. Une archive d'une autre entreprise sera refusée par le serveur.")
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        summary?.let { data ->
+            Text("Volume des données", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            data.keys().asSequence().toList().sorted().forEach { key ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(key.replace('_', ' '), modifier = Modifier.weight(1f))
+                    Text(data.optInt(key).toString(), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { exportPicker.launch("ismaglobal-sauvegarde.json") }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
+            Text("Exporter toutes les données (JSON)")
+        }
+        OutlinedButton(onClick = { restorePicker.launch(arrayOf("application/json", "text/json", "application/octet-stream")) }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
+            Text("Restaurer depuis une archive JSON")
+        }
+        if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text("Historique des sauvegardes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        if (backups.isEmpty() && !loading) Text("Aucune sauvegarde enregistrée.")
+        backups.forEach { item ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(item.optString("file_name"), fontWeight = FontWeight.SemiBold)
+                    Text("${item.optString("backup_type")} · ${item.optString("record_count")} enregistrement(s)")
+                    Text(item.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text("Journal d'activité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        audit.take(100).forEach { item ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Text(item.optString("action"), fontWeight = FontWeight.Medium)
+                Text("${item.optString("created_at")} · ${item.optString("details")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HorizontalDivider()
+        }
+        TextButton(onClick = { refreshData() }, enabled = !loading && !working, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
     }
 }
 
