@@ -920,7 +920,7 @@ private fun IsmaGlobalApp() {
         onPrimary = androidx.compose.ui.graphics.Color.White
     ) else lightColorScheme(
         primary = accentColor, secondary = accentColor, tertiary = accentColor,
-        background = androidx.compose.ui.graphics.Color(0xFFF5F7FB),
+        background = androidx.compose.ui.graphics.Color(0xFFF3F6FB),
         surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
         onPrimary = androidx.compose.ui.graphics.Color.White
     )
@@ -996,7 +996,7 @@ private fun IsmaGlobalApp() {
                     drawerState = drawerState,
                     drawerContent = {
                         ModalDrawerSheet(
-                            drawerContainerColor = if (darkMode) androidx.compose.ui.graphics.Color(0xFF101827) else androidx.compose.ui.graphics.Color(0xFF10243D),
+                            drawerContainerColor = if (darkMode) androidx.compose.ui.graphics.Color(0xFF101827) else androidx.compose.ui.graphics.Color(0xFF102A43),
                             drawerContentColor = androidx.compose.ui.graphics.Color.White
                         ) {
                             Column(
@@ -1016,6 +1016,28 @@ private fun IsmaGlobalApp() {
                                 Text("ESPACE DE GESTION", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF9FB4CA), fontWeight = FontWeight.Bold)
                                 navigation.forEach { (key, label) ->
                                     NavigationDrawerItem(
+                                        icon = {
+                                            val glyph = when (key) {
+                                                "dashboard" -> "▦"
+                                                "products" -> "▤"
+                                                "inventory" -> "⇄"
+                                                "sales" -> "＋"
+                                                "invoices" -> "▧"
+                                                "trash" -> "♲"
+                                                "customers" -> "♙"
+                                                "suppliers" -> "♧"
+                                                "purchases" -> "⇧"
+                                                "expenses" -> "−"
+                                                "cash" -> "▣"
+                                                "team" -> "♙"
+                                                "reports" -> "▥"
+                                                "guide" -> "ⓘ"
+                                                "profile" -> "♙"
+                                                "subscription" -> "◇"
+                                                else -> "⚙"
+                                            }
+                                            Text(glyph, style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White)
+                                        },
                                         label = { Text(label, maxLines = 1) },
                                         selected = page == key,
                                         onClick = { page = key; scope.launch { drawerState.close() } },
