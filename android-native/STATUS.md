@@ -98,3 +98,11 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Écarts supplémentaires confirmés : recherche par rubrique absente des listes natives, filtres corbeille texte/type absents, restauration du dernier écran/position absente, traduction native réelle fr/en/es/pt/ar absente (y compris RTL arabe), guide natif trop sommaire, rendu PDF encore incomplet par rapport au document web, validation exhaustive des rapports et fuseaux horaires à faire.
 - Plafonds serveur des historiques à traiter avec pagination ; ne jamais limiter artificiellement le catalogue produits.
 - Tests physiques complets sur Samsung A16 toujours non réalisés.
+
+
+## Revue du 20 décembre 2026 — corrections natives supplémentaires
+- Recherche textuelle et filtre par type dans la corbeille.
+- Recherche locale dans les historiques de ventes, factures, achats, dépenses et répertoires clients/fournisseurs.
+- Guide d'utilisation détaillé et guide d'administration centrale enrichi.
+- Mémorisation du dernier module visité par compte et entreprise, avec contrôle des pages selon le rôle.
+- Ces modifications sont enregistrées sur `android-native-foundation` uniquement. La compilation CI de la dernière révision doit encore être confirmée ; aucune validation Samsung A16 n'est revendiquée.
