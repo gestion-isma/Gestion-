@@ -229,7 +229,7 @@ object IsmaApi {
     }
 
 
-    suspend fun quickSale(items: List<Triple<Int, Double, Double>>, paymentMethod: String): JSONObject {
+    suspend fun quickSale(items: List<Triple<Int, Double, Double>>, paymentMethod: String, requestKey: String): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { (productId, quantity, unitPrice) ->
             lines.put(JSONObject().put("productId", productId).put("quantity", quantity).put("unitPrice", unitPrice))
@@ -237,7 +237,7 @@ object IsmaApi {
         val payload = JSONObject()
             .put("items", lines)
             .put("paymentMethod", paymentMethod)
-            .put("requestKey", java.util.UUID.randomUUID().toString())
+            .put("requestKey", requestKey)
         return request("/api/quick-sales", "POST", payload)
     }
 
@@ -748,6 +748,7 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var quantities by remember { mutableStateOf<Map<Int, Double>>(emptyMap()) }
     var paymentMethod by remember { mutableStateOf("Orange Money") }
+    var saleRequestKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var loading by remember { mutableStateOf(false) }
     var loadingProducts by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -779,12 +780,12 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
                     }
                     IconButton(onClick = {
                         val current = quantities[product.id] ?: 0.0
-                        if (current > 0) quantities = quantities + (product.id to (current - 1).coerceAtLeast(0.0))
+                        if (current > 0) { quantities = quantities + (product.id to (current - 1).coerceAtLeast(0.0)); saleRequestKey = java.util.UUID.randomUUID().toString() }
                     }) { Text("−") }
                     Text((quantities[product.id] ?: 0.0).toInt().toString(), modifier = Modifier.padding(horizontal = 4.dp))
                     IconButton(onClick = {
                         val current = quantities[product.id] ?: 0.0
-                        if (current < product.stock) quantities = quantities + (product.id to (current + 1))
+                        if (current < product.stock) { quantities = quantities + (product.id to (current + 1)); saleRequestKey = java.util.UUID.randomUUID().toString() }
                     }) { Text("+") }
                 }
             }
@@ -793,7 +794,7 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
         Text("Mode de paiement", fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
             listOf("Orange Money", "MTN Mobile Money", "Espèces").forEach { method ->
-                FilterChip(selected = paymentMethod == method, onClick = { paymentMethod = method }, label = { Text(method) }, modifier = Modifier.padding(end = 4.dp))
+                FilterChip(selected = paymentMethod == method, onClick = { if (paymentMethod != method) { paymentMethod = method; saleRequestKey = java.util.UUID.randomUUID().toString() } }, label = { Text(method) }, modifier = Modifier.padding(end = 4.dp))
             }
         }
         Text("Total : ${total().toLong()} GNF", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -808,10 +809,11 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
                     try {
                         val lines = products.filter { (quantities[it.id] ?: 0.0) > 0.0 }
                             .map { Triple(it.id, quantities[it.id] ?: 0.0, it.salePrice) }
-                        val result = IsmaApi.quickSale(lines, paymentMethod)
+                        val result = IsmaApi.quickSale(lines, paymentMethod, saleRequestKey)
                         val sale = result.optJSONObject("sale")
                         success = "Vente enregistrée · ${sale?.optString("id", "") ?: ""} · ${total().toLong()} GNF"
                         quantities = emptyMap()
+                        saleRequestKey = java.util.UUID.randomUUID().toString()
                         products = IsmaApi.products()
                     } catch (e: Exception) { error = e.message ?: "Vente impossible." }
                     finally { loading = false }
