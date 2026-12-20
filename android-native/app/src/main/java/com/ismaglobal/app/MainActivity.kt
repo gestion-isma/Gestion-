@@ -49,6 +49,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 private const val API_BASE = "https://gestion-p5z4.onrender.com"
 
@@ -73,6 +74,7 @@ data class DashboardData(
 )
 
 data class PurchaseDraftLine(val productId: Int, val productName: String, val quantity: Double, val unitCost: Double)
+data class InvoiceDraftLine(val productId: Int, val productName: String, val quantity: Double, val unitPrice: Double)
 
 object SessionCookies : CookieJar {
     private const val PREFS = "ismaglobal_secure_session"
@@ -396,6 +398,12 @@ object IsmaApi {
     }
 
     suspend fun invoiceDetails(id: Int): JSONObject = request("/api/invoices/$id")
+    suspend fun createInvoice(customerName: String, discount: Double, paid: Double, paymentMethod: String, requestKey: String, items: List<InvoiceDraftLine>): JSONObject {
+        val lines = org.json.JSONArray()
+        items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitPrice", line.unitPrice)) }
+        return request("/api/invoices", "POST", JSONObject().put("customerName", customerName.trim()).put("discount", discount)
+            .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines))
+    }
 
     suspend fun payInvoice(id: Int, amount: Double, method: String, note: String): JSONObject =
         request("/api/invoices/$id/payments", "POST", JSONObject()
@@ -2122,6 +2130,17 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
 private fun InvoicesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var invoices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
+    var draftLines by remember { mutableStateOf<List<InvoiceDraftLine>>(emptyList()) }
+    var customerName by remember { mutableStateOf("") }
+    var discount by remember { mutableStateOf("0") }
+    var initialPaid by remember { mutableStateOf("0") }
+    var selectedProduct by remember { mutableStateOf<ProductItem?>(null) }
+    var lineQuantity by remember { mutableStateOf("1") }
+    var linePrice by remember { mutableStateOf("") }
+    var productMenu by remember { mutableStateOf(false) }
+    var createPaymentMethod by remember { mutableStateOf("Espèces") }
+    var requestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var paymentAmount by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("Espèces") }
@@ -2137,6 +2156,7 @@ private fun InvoicesScreen(onBack: () -> Unit) {
             loading = true; error = null
             try {
                 invoices = IsmaApi.invoices()
+                products = IsmaApi.products()
                 val id = selected?.optInt("id") ?: 0
                 if (id > 0) selected = IsmaApi.invoiceDetails(id)
             } catch (e: Exception) { error = e.message ?: "Impossible de charger les factures." }
@@ -2158,6 +2178,73 @@ private fun InvoicesScreen(onBack: () -> Unit) {
 
         val invoice = selected
         if (invoice == null) {
+            Text("Créer une facture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(customerName, { customerName = it }, label = { Text("Nom du client (facultatif)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Box {
+                OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedProduct?.name ?: "Choisir un produit")
+                }
+                DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
+                    products.forEach { product ->
+                        DropdownMenuItem(text = { Text("${product.name} · Stock ${product.stock}") }, onClick = {
+                            selectedProduct = product; linePrice = product.salePrice.toString(); productMenu = false
+                        })
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(lineQuantity, { lineQuantity = it }, label = { Text("Quantité") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(linePrice, { linePrice = it }, label = { Text("Prix unitaire") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            OutlinedButton(onClick = {
+                val product = selectedProduct
+                val qty = lineQuantity.toDoubleOrNull()
+                val price = linePrice.toDoubleOrNull()
+                if (product == null || qty == null || !qty.isFinite() || qty <= 0 || price == null || !price.isFinite() || price < 0) {
+                    error = "Choisissez un produit et vérifiez la quantité et le prix."
+                } else {
+                    draftLines = draftLines + InvoiceDraftLine(product.id, product.name, qty, price)
+                    selectedProduct = null; lineQuantity = "1"; linePrice = ""; error = null
+                }
+            }, enabled = selectedProduct != null, modifier = Modifier.fillMaxWidth()) { Text("Ajouter à la facture") }
+            draftLines.forEachIndexed { index, line ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${line.productName} × ${line.quantity} · ${money(line.quantity * line.unitPrice)} GNF", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { draftLines = draftLines.filterIndexed { i, _ -> i != index } }) { Text("Retirer") }
+                }
+            }
+            val subtotal = draftLines.sumOf { it.quantity * it.unitPrice }
+            Text("Sous-total : ${money(subtotal)} GNF", fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(discount, { discount = it }, label = { Text("Remise (GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(initialPaid, { initialPaid = it }, label = { Text("Versement initial (GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            var createMethodMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { createMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $createPaymentMethod") }
+                DropdownMenu(expanded = createMethodMenu, onDismissRequest = { createMethodMenu = false }) {
+                    listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                        DropdownMenuItem(text = { Text(method) }, onClick = { createPaymentMethod = method; createMethodMenu = false })
+                    }
+                }
+            }
+            Button(onClick = {
+                scope.launch {
+                    saving = true; error = null; message = null
+                    try {
+                        if (draftLines.isEmpty()) throw IOException("Ajoutez au moins un produit à la facture.")
+                        val reduction = discount.toDoubleOrNull() ?: throw IOException("Remise invalide.")
+                        val paid = initialPaid.toDoubleOrNull() ?: throw IOException("Versement initial invalide.")
+                        if (reduction < 0 || reduction > subtotal || paid < 0 || paid > subtotal - reduction) throw IOException("Vérifiez la remise et le versement initial.")
+                        val result = IsmaApi.createInvoice(customerName, reduction, paid, createPaymentMethod, requestKey, draftLines)
+                        message = "Facture ${result.optString("invoiceNo")} créée."
+                        draftLines = emptyList(); customerName = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
+                        invoices = IsmaApi.invoices()
+                    } catch (e: Exception) { error = e.message ?: "Création de facture impossible." }
+                    finally { saving = false }
+                }
+            }, enabled = !saving && !loading && draftLines.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Créer la facture")
+            }
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("${invoices.size} facture(s)", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
