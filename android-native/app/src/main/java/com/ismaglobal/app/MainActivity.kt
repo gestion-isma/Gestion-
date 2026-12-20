@@ -568,6 +568,11 @@ object IsmaApi {
 
     suspend fun stockMovements(): List<JSONObject> = jsonArray("/api/stock/movements")
     suspend fun trashItems(): List<JSONObject> = jsonArray("/api/trash")
+    suspend fun archiveItem(type: String, id: Int) {
+        request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/$id/archive", "POST")
+    }
+    suspend fun emptyTrash(password: String): JSONObject =
+        request("/api/trash", "DELETE", JSONObject().put("currentPassword", password))
     suspend fun restoreTrash(type: String, id: String) {
         request("/api/trash/${java.net.URLEncoder.encode(type, "UTF-8")}/${java.net.URLEncoder.encode(id, "UTF-8")}/restore", "POST")
     }
@@ -3954,6 +3959,7 @@ private fun ExpensesScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var expenseSearch by remember { mutableStateOf("") }
+    var archiveExpense by remember { mutableStateOf<JSONObject?>(null) }
 
     fun money(value: Double): String = "%,.0f".format(value).replace(',', ' ')
     fun refresh() {
@@ -3965,6 +3971,28 @@ private fun ExpensesScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+
+    if (archiveExpense != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) archiveExpense = null },
+            title = { Text("Placer la dépense dans la corbeille ?") },
+            text = { Text("La dépense pourra être restaurée depuis la corbeille selon les droits de votre compte.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    val target = archiveExpense ?: return@TextButton
+                    scope.launch {
+                        saving = true; error = null
+                        try {
+                            IsmaApi.archiveItem("Dépense", target.optInt("id"))
+                            archiveExpense = null; message = "Dépense placée dans la corbeille."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "Archivage impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text("Confirmer") }
+            },
+            dismissButton = { TextButton(onClick = { archiveExpense = null }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4028,6 +4056,7 @@ private fun ExpensesScreen(onBack: () -> Unit) {
                     if (item.optString("note").isNotBlank()) Text(item.optString("note"), style = MaterialTheme.typography.bodySmall)
                     val created = item.optString("created_at")
                     if (created.isNotBlank()) Text(created.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { archiveExpense = item }, enabled = !saving) { Text("Placer dans la corbeille") }
                 }
             }
         }
