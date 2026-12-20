@@ -1,6 +1,16 @@
 package com.ismaglobal.app
 
 import android.os.Bundle
+import java.io.FileOutputStream
+import android.os.ParcelFileDescriptor
+import android.os.CancellationSignal
+import android.graphics.Paint
+import android.print.pdf.PrintedPdfDocument
+import android.print.PageRange
+import android.print.PrintDocumentInfo
+import android.print.PrintDocumentAdapter
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.graphics.BitmapFactory
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -571,6 +581,126 @@ object IsmaApi {
     )
 }
 
+private class InvoicePrintAdapter(
+    private val context: Context,
+    private val invoice: JSONObject,
+    private val companyName: String
+) : PrintDocumentAdapter() {
+    private var document: PrintedPdfDocument? = null
+    private var pageCount = 1
+
+    override fun onLayout(
+        oldAttributes: PrintAttributes?,
+        newAttributes: PrintAttributes,
+        cancellationSignal: CancellationSignal,
+        callback: LayoutResultCallback,
+        extras: android.os.Bundle?
+    ) {
+        if (cancellationSignal.isCanceled) {
+            callback.onLayoutCancelled()
+            return
+        }
+        document?.close()
+        document = PrintedPdfDocument(context, newAttributes)
+        val items = invoice.optJSONArray("items") ?: org.json.JSONArray()
+        pageCount = maxOf(1, (items.length() + 23) / 24)
+        val info = PrintDocumentInfo.Builder("Facture-${invoice.optString("invoice_no", "ISMAGLOBAL")}.pdf")
+            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+            .setPageCount(pageCount)
+            .build()
+        callback.onLayoutFinished(info, true)
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal,
+        callback: WriteResultCallback
+    ) {
+        val pdf = document
+        if (pdf == null) {
+            callback.onWriteFailed("Document PDF non initialisé.")
+            return
+        }
+        try {
+            val items = invoice.optJSONArray("items") ?: org.json.JSONArray()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+            val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+            val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+            val money = { value: Double -> "%,.0f".format(value).replace(',', ' ') + " GNF" }
+            val written = mutableListOf<PageRange>()
+            for (range in pages) {
+                for (pageIndex in range.start..minOf(range.end, pageCount - 1)) {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    val page = pdf.startPage(pageIndex)
+                    val canvas = page.canvas
+                    val width = canvas.width.toFloat()
+                    val margin = 38f
+                    var y = 48f
+                    canvas.drawText("ISMAGLOBAL", margin, y, title)
+                    y += 28f
+                    canvas.drawText(companyName.take(60), margin, y, bold)
+                    y += 28f
+                    canvas.drawText("FACTURE : ${invoice.optString("invoice_no")}", margin, y, bold)
+                    y += 18f
+                    canvas.drawText("Client : ${invoice.optString("customer_name").ifBlank { "Client comptoir" }}", margin, y, paint)
+                    y += 16f
+                    canvas.drawText("Date : ${invoice.optString("created_at")}", margin, y, paint)
+                    y += 26f
+                    canvas.drawLine(margin, y, width - margin, y, paint)
+                    y += 18f
+                    canvas.drawText("Désignation", margin, y, bold)
+                    canvas.drawText("Qté", width - 205f, y, bold)
+                    canvas.drawText("Prix unitaire", width - 155f, y, bold)
+                    canvas.drawText("Total", width - 75f, y, bold)
+                    y += 12f
+                    canvas.drawLine(margin, y, width - margin, y, paint)
+                    y += 18f
+                    val first = pageIndex * 24
+                    val last = minOf(items.length(), first + 24)
+                    for (index in first until last) {
+                        val line = items.optJSONObject(index) ?: continue
+                        val productName = line.optString("product_name").take(34)
+                        canvas.drawText(productName, margin, y, paint)
+                        canvas.drawText(line.optDouble("quantity").toString(), width - 205f, y, paint)
+                        canvas.drawText(money(line.optDouble("unit_price")), width - 155f, y, paint)
+                        canvas.drawText(money(line.optDouble("line_total")), width - 75f, y, paint)
+                        y += 20f
+                    }
+                    if (pageIndex == pageCount - 1) {
+                        y += 12f
+                        canvas.drawLine(width - 230f, y, width - margin, y, paint)
+                        y += 20f
+                        canvas.drawText("Sous-total : ${money(invoice.optDouble("subtotal"))}", width - 220f, y, paint)
+                        y += 18f
+                        canvas.drawText("Remise : ${money(invoice.optDouble("discount"))}", width - 220f, y, paint)
+                        y += 20f
+                        canvas.drawText("TOTAL : ${money(invoice.optDouble("total"))}", width - 220f, y, bold)
+                        y += 18f
+                        canvas.drawText("Payé : ${money(invoice.optDouble("paid"))}", width - 220f, y, paint)
+                        y += 18f
+                        canvas.drawText("Reste : ${money((invoice.optDouble("total") - invoice.optDouble("paid")).coerceAtLeast(0.0))}", width - 220f, y, bold)
+                        y += 30f
+                        canvas.drawText("Merci pour votre confiance.", margin, y, paint)
+                    }
+                    pdf.finishPage(page)
+                    written.add(PageRange(pageIndex, pageIndex))
+                }
+            }
+            FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(it) }
+            callback.onWriteFinished(written.toTypedArray())
+        } catch (e: Exception) {
+            callback.onWriteFailed(e.message ?: "Échec de génération du PDF.")
+        } finally {
+            pdf.close()
+            document = null
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -742,7 +872,7 @@ private fun IsmaGlobalApp() {
                                 "products" -> ProductsScreen(onBack = { page = "dashboard" })
                                 "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
                                 "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
-                                "invoices" -> InvoicesScreen(onBack = { page = "dashboard" })
+                                "invoices" -> InvoicesScreen(onBack = { page = "dashboard" }, companyName = user?.company.orEmpty())
                                 "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers")
                                 "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
@@ -2269,8 +2399,9 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun InvoicesScreen(onBack: () -> Unit) {
+private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var invoices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var draftLines by remember { mutableStateOf<List<InvoiceDraftLine>>(emptyList()) }
@@ -2422,6 +2553,16 @@ private fun InvoicesScreen(onBack: () -> Unit) {
             val paid = invoice.optDouble("paid")
             val remaining = (total-paid).coerceAtLeast(0.0)
             Text(invoice.optString("invoice_no"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = {
+                val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                val adapter = InvoicePrintAdapter(context, invoice, companyName)
+                val attributes = PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setResolution(PrintAttributes.Resolution("ismaglobal", "ISMAGLOBAL", 300, 300))
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build()
+                manager.print("Facture ${invoice.optString("invoice_no")}", adapter, attributes)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer / enregistrer en PDF (A4)") }
             Text("Client : ${invoice.optString("customer_name")}")
             Text("Total : ${money(total)} GNF")
             Text("Déjà payé : ${money(paid)} GNF")
