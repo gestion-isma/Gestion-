@@ -1,0 +1,29 @@
+{
+  "packageId": "com.ismaglobal.app",
+  "host": "gestion-p5z4.onrender.com",
+  "name": "ISMAGLOBAL",
+  "launcherName": "ISMAGLOBAL",
+  "display": "standalone",
+  "orientation": "any",
+  "themeColor": "#142b45",
+  "navigationColor": "#142b45",
+  "navigationColorDark": "#142b45",
+  "navigationDividerColor": "#142b45",
+  "backgroundColor": "#f5f7fb",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://gestion-p5z4.onrender.com/images/ismaglobal-icon-512.png",
+  "maskableIconUrl": "https://gestion-p5z4.onrender.com/images/ismaglobal-icon-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android/keystore/ismaglobal-upload.keystore",
+    "alias": "ismaglobal"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": " bubblewrap",
+  "webManifestUrl": "https://gestion-p5z4.onrender.com/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {}
+}
