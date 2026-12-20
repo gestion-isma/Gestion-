@@ -106,3 +106,9 @@ Architecture : Kotlin + Jetpack Compose, sans WebView.
 - Guide d'utilisation détaillé et guide d'administration centrale enrichi.
 - Mémorisation du dernier module visité par compte et entreprise, avec contrôle des pages selon le rôle.
 - Ces modifications sont enregistrées sur `android-native-foundation` uniquement. La compilation CI de la dernière révision doit encore être confirmée ; aucune validation Samsung A16 n'est revendiquée.
+
+## Correction du 20 décembre 2026 — navigation et identité visuelle
+- Correction du tiroir de navigation Compose : le conteneur d'en-tête occupait auparavant toute la hauteur disponible avant le rendu des rubriques. L'en-tête, les rubriques et la déconnexion sont maintenant réunis dans une seule colonne défilante ; les entrées ne sont plus repoussées hors écran.
+- Ajout d'icônes de rubrique dans le menu Android, en reprenant les symboles du menu du site.
+- Palette native rapprochée des valeurs CSS du site : bleu principal #2563EB, fond de l'espace #F3F6FB, bleu nuit du menu #102A43.
+- Ces corrections sont sur android-native-foundation uniquement. Elles ne modifient ni main, ni le site de production. Compilation CI et vérification sur appareil à confirmer pour cette révision.
