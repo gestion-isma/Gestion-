@@ -463,6 +463,15 @@ object IsmaApi {
     suspend fun dataSummary(): JSONObject = request("/api/data/summary")
     suspend fun backupHistory(): List<JSONObject> = jsonArray("/api/data/backups")
 
+    suspend fun platformSummary(): JSONObject = request("/api/platform/summary")
+    suspend fun platformCompanies(): List<JSONObject> = jsonArray("/api/platform/companies")
+    suspend fun platformPayments(): List<JSONObject> = jsonArray("/api/platform/payments")
+    suspend fun approvePlatformPayment(id: Int): JSONObject = request("/api/platform/payments/$id/approve", "POST")
+    suspend fun rejectPlatformPayment(id: Int, reason: String): JSONObject =
+        request("/api/platform/payments/$id/reject", "POST", JSONObject().put("reason", reason))
+    suspend fun setPlatformCompanyStatus(id: Int, status: String): JSONObject =
+        request("/api/platform/companies/$id/status", "PATCH", JSONObject().put("status", status))
+
     suspend fun dashboard(): DashboardData {
         val data = request("/api/dashboard")
         val products = data.optJSONObject("products") ?: JSONObject()
@@ -648,7 +657,7 @@ private fun IsmaGlobalApp() {
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
-                                "platform" -> GuideScreen(onBack = { page = "dashboard" }, platform = true)
+                                "platform" -> PlatformAdminScreen(onBack = { page = "dashboard" })
                                 else -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
                                     onHistory = { page = "sales-history" }, onInvoices = { page = "invoices" }, onContacts = { page = "customers" },
@@ -662,6 +671,115 @@ private fun IsmaGlobalApp() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlatformAdminScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var summary by remember { mutableStateOf<JSONObject?>(null) }
+    var companies by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingPayment by remember { mutableStateOf<JSONObject?>(null) }
+    var action by remember { mutableStateOf("") }
+
+    fun refresh() {
+        scope.launch {
+            loading = true; error = null
+            try {
+                summary = IsmaApi.platformSummary()
+                companies = IsmaApi.platformCompanies()
+                payments = IsmaApi.platformPayments()
+            } catch (e: Exception) { error = e.message ?: "Chargement de l'administration centrale impossible." }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    if (pendingPayment != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) pendingPayment = null },
+            title = { Text(if (action == "approve") "Confirmer le paiement" else "Refuser le paiement") },
+            text = { Text(if (action == "approve") "Confirmez-vous avoir vérifié la réception réelle de ce dépôt Orange Money ? Cette action active l'abonnement de l'entreprise." else "Confirmez-vous le refus de cette demande ? L'abonnement ne sera pas activé.") },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    val item = pendingPayment ?: return@TextButton
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            if (action == "approve") {
+                                val result = IsmaApi.approvePlatformPayment(item.optInt("id"))
+                                message = result.optString("message", "Paiement validé.")
+                            } else {
+                                val result = IsmaApi.rejectPlatformPayment(item.optInt("id"), "Paiement non confirmé après vérification.")
+                                message = result.optString("message", "Demande refusée.")
+                            }
+                            pendingPayment = null
+                            refresh()
+                        } catch (e: Exception) { error = e.message ?: "Action impossible." }
+                        finally { saving = false }
+                    }
+                }) { Text(if (action == "approve") "Valider" else "Refuser") }
+            },
+            dismissButton = { TextButton(onClick = { pendingPayment = null }, enabled = !saving) { Text("Annuler") } }
+        )
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Administration centrale", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Retour") }
+        }
+        Text("Vue réservée aux administrateurs de la plateforme ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        summary?.let { data ->
+            Text("Vue d'ensemble", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            MetricCard("Entreprises", data.optString("total", "0"), "Actives : ${data.optString("active", "0")} · Suspendues : ${data.optString("suspended", "0")}", Icons.Default.People)
+            MetricCard("Abonnements actifs", data.optString("subscribers", "0"), "Essais en cours : ${data.optString("trials", "0")}", Icons.Default.ReceiptLong)
+            MetricCard("Revenus récurrents", "${data.optString("recurring_amount", "0")} GNF", "Paiements collectés ce mois : ${data.optString("collected_month", "0")} GNF", Icons.Default.Payments)
+        }
+        Text("Demandes de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val pending = payments.filter { it.optString("status") == "pending" }
+        if (pending.isEmpty()) Text("Aucune demande en attente.")
+        pending.forEach { p ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(p.optString("company_name", "Entreprise"), fontWeight = FontWeight.Bold)
+                    Text("${p.optString("amount_gnf")} GNF · ${p.optString("billing_cycle")} · ${p.optString("sender_phone")}")
+                    Text("Référence : ${p.optString("provider_reference").ifBlank { "Non fournie" }}")
+                    Text("Preuve jointe : ${if (p.optBoolean("proof_available")) "Oui" else "Non"}")
+                    Text(p.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { action = "approve"; pendingPayment = p }) { Text("Valider") }
+                        OutlinedButton(onClick = { action = "reject"; pendingPayment = p }) { Text("Refuser") }
+                    }
+                }
+            }
+        }
+        Text("Entreprises clientes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+        companies.forEach { c ->
+            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(c.optString("name"), fontWeight = FontWeight.Bold)
+                    Text("ID ${c.optInt("id")} · ${c.optString("owner_name")} · ${c.optString("email")}")
+                    Text("État : ${c.optString("status")} · Abonnement : ${c.optString("subscription_status")}")
+                    Text("Utilisateurs : ${c.optInt("users_count")} · Formule : ${c.optString("plan")}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (c.optString("status") != "active") OutlinedButton(enabled = !saving, onClick = {
+                            scope.launch { saving = true; try { IsmaApi.setPlatformCompanyStatus(c.optInt("id"), "active"); message = "Entreprise réactivée."; refresh() } catch (e: Exception) { error = e.message } finally { saving = false } }
+                        }) { Text("Activer") }
+                        if (c.optString("status") == "active") OutlinedButton(enabled = !saving, onClick = {
+                            scope.launch { saving = true; try { IsmaApi.setPlatformCompanyStatus(c.optInt("id"), "suspended"); message = "Entreprise suspendue."; refresh() } catch (e: Exception) { error = e.message } finally { saving = false } }
+                        }) { Text("Suspendre") }
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser les données") }
     }
 }
 
