@@ -41,7 +41,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Langue entreprise | Enregistrée | Les libellés natifs ne sont pas encore traduits dynamiquement |
 | Notifications et préférences | Présent dans les paramètres entreprise | Tester génération, lecture, destinataires et rafraîchissement |
 | Établissements | Présent | Tester activation/désactivation et limites du backend |
-| Profil personnel | Lecture/modification présentes | Photo de profil et suppression du compte personnel manquantes |
+| Profil personnel | Lecture/modification présentes | Photo de profil et suppression du compte personnel ajoutées dans cette révision ; suppression protégée par le serveur |
 | Sessions et changement de mot de passe | Présent | Tester révocation, expiration et changement de mot de passe |
 | Apparence | Améliorée | Les polices Arial/Verdana utilisent le sans-serif Android ; Georgia utilise le serif Android, pas les fichiers de polices exacts du navigateur |
 | Abonnement : formule, échéance, historique | Présent | Vérifier tarifs et états avec les données renvoyées par le serveur |
@@ -55,7 +55,7 @@ La compilation APK ne suffit pas à démontrer la parité fonctionnelle. La comp
 | Corbeille et restauration | Présent | Tester types d'objets, dépendances et suppression définitive |
 | Export/restauration JSON et historique de sauvegarde | Présent | Tester archive invalide, grande archive et restauration non destructive |
 | Journal d'audit | Lecture présente | Vérifier filtres, pagination et exhaustivité |
-| Suppression définitive de l'entreprise | Route disponible sur le site, interface native absente | Ajouter uniquement avec confirmation, export confirmé, nom exact et mot de passe |
+| Suppression définitive de l'entreprise | Ajoutée dans cette révision, propriétaire uniquement, avec export confirmé, nom exact, mot de passe et confirmation supplémentaire | Tester avec entreprise de test uniquement |
 | Recherche universelle du site | Pas de recherche globale native équivalente identifiée | Ajouter une recherche globale multi-modules si elle fait partie du parcours attendu |
 | Restauration de la dernière page/position | Pas de parité complète identifiée | Décider et reproduire la restauration de navigation mobile |
 
