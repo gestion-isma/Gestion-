@@ -2089,13 +2089,25 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
 @Composable
 private fun InventoryScreen(onBack: () -> Unit) {
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
+    var selectedProductId by remember { mutableStateOf("") }
+    var quantityDelta by remember { mutableStateOf("") }
+    var adjustmentReason by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun refresh() {
         scope.launch {
             loading = true; error = null
-            try { rows = IsmaApi.stockMovements() } catch (e: Exception) { error = e.message ?: "Chargement impossible." }
+            try {
+                val result = kotlinx.coroutines.async { IsmaApi.stockMovements() }
+                val catalog = kotlinx.coroutines.async { IsmaApi.products() }
+                rows = result.await()
+                products = catalog.await()
+                if (selectedProductId.isBlank() && products.isNotEmpty()) selectedProductId = products.first().id.toString()
+            } catch (e: Exception) { error = e.message ?: "Chargement impossible." }
             finally { loading = false }
         }
     }
@@ -2105,8 +2117,53 @@ private fun InventoryScreen(onBack: () -> Unit) {
             Text("Inventaire & mouvements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
-        Text("Journal réel des mouvements de stock de votre entreprise.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Ajustez les écarts après inventaire physique et consultez le journal des mouvements.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(14.dp))
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text("Nouvel ajustement d'inventaire", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (products.isEmpty() && !loading) Text("Ajoutez d'abord un produit dans Produits & stocks.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (products.isNotEmpty()) {
+                    PreferenceDropdown(
+                        "Produit",
+                        selectedProductId,
+                        products.map { it.id.toString() to "${it.name} — stock : ${it.stock}" }
+                    ) { selectedProductId = it }
+                    OutlinedTextField(
+                        quantityDelta, { quantityDelta = it },
+                        label = { Text("Écart de quantité (+ entrée / - sortie)") },
+                        placeholder = { Text("Ex. 5 ou -2") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        adjustmentReason, { adjustmentReason = it },
+                        label = { Text("Motif de l'ajustement") },
+                        placeholder = { Text("Inventaire physique, casse, correction…") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val delta = quantityDelta.replace(',', '.').toDoubleOrNull()
+                            val productId = selectedProductId.toIntOrNull()
+                            if (delta == null || delta == 0.0 || productId == null || adjustmentReason.isBlank()) {
+                                error = "Saisissez un écart non nul et un motif."
+                            } else scope.launch {
+                                saving = true; error = null; message = null
+                                try {
+                                    IsmaApi.adjustStock(productId, delta, adjustmentReason)
+                                    quantityDelta = ""; adjustmentReason = ""
+                                    message = "Ajustement enregistré et tracé dans le journal."
+                                    refresh()
+                                } catch (e: Exception) { error = e.message ?: "Ajustement impossible." }
+                                finally { saving = false }
+                            }
+                        },
+                        enabled = !saving && !loading && products.isNotEmpty() && quantityDelta.isNotBlank() && adjustmentReason.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (saving) "Enregistrement…" else "Valider l'ajustement") }
+                }
+            }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp)) }
         OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser le journal") }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
