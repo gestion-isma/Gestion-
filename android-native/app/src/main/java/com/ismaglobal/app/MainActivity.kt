@@ -1,6 +1,7 @@
 package com.ismaglobal.app
 
 import android.os.Bundle
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -15,6 +16,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -532,6 +534,7 @@ object IsmaApi {
         request("/api/platform/companies/$id/subscription", "PATCH", JSONObject().put("plan", "pro").put("status", status))
     suspend fun platformCompanies(): List<JSONObject> = jsonArray("/api/platform/companies")
     suspend fun platformPayments(): List<JSONObject> = jsonArray("/api/platform/payments")
+    suspend fun platformPaymentProof(id: Int): JSONObject = request("/api/platform/payments/$id/proof")
     suspend fun approvePlatformPayment(id: Int): JSONObject = request("/api/platform/payments/$id/approve", "POST")
     suspend fun rejectPlatformPayment(id: Int, reason: String): JSONObject =
         request("/api/platform/payments/$id/reject", "POST", JSONObject().put("reason", reason))
@@ -1067,6 +1070,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var pendingPayment by remember { mutableStateOf<JSONObject?>(null) }
     var action by remember { mutableStateOf("") }
     var subscriptionMenuFor by remember { mutableStateOf<Int?>(null) }
+    var proofDialog by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -1080,6 +1084,27 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    if (proofDialog != null) {
+        val proof = proofDialog.orEmpty()
+        val bitmap = remember(proof) {
+            try {
+                val encoded = proof.substringAfter(",", "")
+                if (proof.startsWith("data:image/") && encoded.isNotBlank()) {
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                } else null
+            } catch (_: Exception) { null }
+        }
+        AlertDialog(
+            onDismissRequest = { proofDialog = null },
+            title = { Text("Justificatif de paiement") },
+            text = {
+                if (bitmap != null) Image(bitmap, contentDescription = "Justificatif de paiement", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
+                else Text("Un justificatif PDF a été transmis. Vérifiez le dépôt dans le compte Orange Money avant de prendre une décision.")
+            },
+            confirmButton = { TextButton(onClick = { proofDialog = null }) { Text("Fermer") } }
+        )
+    }
     if (pendingPayment != null) {
         AlertDialog(
             onDismissRequest = { if (!saving) pendingPayment = null },
@@ -1133,6 +1158,14 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                     Text("${p.optString("amount_gnf")} GNF · ${p.optString("billing_cycle")} · ${p.optString("sender_phone")}")
                     Text("Référence : ${p.optString("provider_reference").ifBlank { "Non fournie" }}")
                     Text("Preuve jointe : ${if (p.optBoolean("proof_available")) "Oui" else "Non"}")
+                    if (p.optBoolean("proof_available")) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                try { proofDialog = IsmaApi.platformPaymentProof(p.optInt("id")).optString("proofData") }
+                                catch (e: Exception) { error = e.message ?: "Chargement du justificatif impossible." }
+                            }
+                        }) { Text("Afficher le justificatif") }
+                    }
                     Text(p.optString("created_at"), style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { action = "approve"; pendingPayment = p }) { Text("Valider") }
