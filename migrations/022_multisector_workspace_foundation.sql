@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS school_fee_payments (
   reference TEXT,
   received_by INTEGER,
   paid_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY(received_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL,
+  FOREIGN KEY(received_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL (received_by),
   FOREIGN KEY(enrollment_id, company_id)
     REFERENCES school_enrollments(id, company_id) ON DELETE CASCADE
 );
@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS pharmacy_batch_movements (
   note TEXT,
   created_by INTEGER,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY(created_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL,
+  FOREIGN KEY(created_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL (created_by),
   FOREIGN KEY(batch_id, company_id)
     REFERENCES pharmacy_batches(id, company_id) ON DELETE CASCADE
 );
