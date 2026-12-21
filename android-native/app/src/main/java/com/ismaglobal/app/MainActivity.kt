@@ -1779,7 +1779,6 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
 private fun CompanySettingsScreen(initialSection: String = "company", onBack: () -> Unit, companyName: String = "", isCompanyOwner: Boolean = false, onCompanyDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val sectionRequester = remember { BringIntoViewRequester() }
     var settings by remember { mutableStateOf<JSONObject?>(null) }
     var notifications by remember { mutableStateOf<JSONObject?>(null) }
     var legalName by remember { mutableStateOf("") }
@@ -1876,12 +1875,6 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         }
     }
     LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(initialSection) {
-        if (initialSection.isNotBlank()) {
-            kotlinx.coroutines.delay(350)
-            sectionRequester.bringIntoView()
-        }
-    }
     val logoPreview = remember(logoUrl) {
         try {
             val encoded = logoUrl.substringAfter(",", "")
@@ -1915,14 +1908,15 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Paramètres de l'entreprise", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(when (initialSection) { "modules" -> "Fonctionnement des modules"; "locale" -> "Langue et région"; "payments" -> "Paiement"; "locations" -> "Magasin et établissement"; "notifications" -> "Notifications"; "deletion" -> "Suppression définitive"; else -> "Entreprise et documents" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
         Text("Ces réglages sont enregistrés sur le compte de votre entreprise.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-        Text("Identité de l'entreprise", modifier = Modifier.then(if (initialSection == "company") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (initialSection == "company") {
+        Text("Identité de l'entreprise", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(legalName, { legalName = it }, label = { Text("Nom légal / commercial") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         logoPreview?.let { Image(it, contentDescription = "Logo de l'entreprise", modifier = Modifier.size(100.dp), contentScale = ContentScale.Fit) }
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
@@ -1935,7 +1929,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
-        Text("Facturation et stock", modifier = Modifier.then(if (initialSection == "modules") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (initialSection == "modules") {
+        Text("Facturation et stock", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(currency, { currency = it }, label = { Text("Devise (ex. GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(invoicePrefix, { invoicePrefix = it }, label = { Text("Préfixe des factures") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(minStock, { minStock = it }, label = { Text("Seuil de stock par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1945,7 +1941,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireSupplier, { requireSupplier = it }); Text("Fournisseur obligatoire sur les achats") }
         OutlinedTextField(footer, { footer = it }, label = { Text("Pied de page des documents") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         Spacer(Modifier.height(14.dp))
-        Text("Langue et région", modifier = Modifier.then(if (initialSection == "locale") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (initialSection == "locale") {
+        Text("Langue et région", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Ces préférences sont enregistrées pour l'entreprise. La traduction complète des écrans Android reste à finaliser.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PreferenceDropdown("Langue de l'interface", language, listOf("fr" to "Français", "en" to "English", "es" to "Español", "pt" to "Português", "ar" to "العربية")) { language = it }
         PreferenceDropdown("Fuseau horaire", timezone, listOf(
@@ -1958,7 +1956,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
             "America/New_York" to "Amérique — New York"
         )) { timezone = it }
         Spacer(Modifier.height(14.dp))
-        Text("Moyens de paiement", modifier = Modifier.then(if (initialSection == "payments") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (initialSection == "payments") {
+        Text("Moyens de paiement", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         PreferenceDropdown("Moyen de paiement par défaut", defaultPaymentMethod, listOf(
             "Espèces" to "Espèces", "Orange Money" to "Orange Money", "MTN Mobile Money" to "MTN Mobile Money",
             "Visa" to "Visa", "Mastercard" to "Mastercard", "Virement" to "Virement", "Autre" to "Autre"
@@ -1986,7 +1986,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 }
             }
         }
-        Text("Établissements", modifier = Modifier.then(if (initialSection == "locations") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (initialSection == "locations") {
+        Text("Établissements", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         locations.forEach { location ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -2003,7 +2005,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         OutlinedTextField(locationPhone, { locationPhone = it }, label = { Text("Téléphone de l'établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(locationType, { locationType = it }, label = { Text("Type : Boutique, Agence, Entrepôt ou Succursale") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedButton(onClick = { scope.launch { try { IsmaApi.createLocation(locationName, locationType, locationAddress, locationPhone); locationName = ""; locationAddress = ""; locationPhone = ""; refresh() } catch (e: Exception) { error = e.message } } }, enabled = locationName.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) { Text("Ajouter l'établissement") }
-        Text("Notifications de l'entreprise", modifier = Modifier.then(if (initialSection == "notifications") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (initialSection == "notifications") {
+        Text("Notifications de l'entreprise", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(lowStock, { lowStock = it }); Text("Alertes de stock faible") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(salesNotifications, { salesNotifications = it }); Text("Notifications de ventes") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(paymentNotifications, { paymentNotifications = it }); Text("Notifications de paiements") }
@@ -2035,6 +2039,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                     } else Text("Lue", style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
         }
         }
         Spacer(Modifier.height(18.dp))
@@ -2072,10 +2077,10 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
             modifier = Modifier.fillMaxWidth()
         ) { if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Enregistrer les paramètres") }
         TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
-        if (isCompanyOwner) {
+        if (isCompanyOwner && initialSection == "deletion") {
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
-            Text("Suppression définitive de l'entreprise", modifier = Modifier.then(if (initialSection == "deletion") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            Text("Suppression définitive de l'entreprise", modifier = Modifier, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             Text("Cette opération supprime l'espace entreprise et toutes ses données. Exportez d'abord une sauvegarde et conservez-la hors du téléphone.", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(deleteCompanyName, { deleteCompanyName = it }, label = { Text("Nom exact de l'entreprise") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(deleteCompanyPassword, { deleteCompanyPassword = it }, label = { Text("Mot de passe actuel") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
@@ -4219,13 +4224,14 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Retour") }
-            Text("Mon profil et sécurité", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(when (initialSection) { "appearance" -> "Apparence et personnalisation"; "security" -> "Sécurité et confidentialité"; else -> "Mon profil" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
-        Text("Informations personnelles", modifier = Modifier.then(if (initialSection == "profile") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (initialSection == "profile") {
+        Text("Informations personnelles", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(fullName, { fullName = it }, label = { Text("Nom complet") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         avatarPreview?.let { Image(it, contentDescription = "Photo de profil", modifier = Modifier.size(88.dp), contentScale = ContentScale.Crop) }
         OutlinedButton(onClick = { profilePhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
@@ -4251,8 +4257,10 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
             Text(if (saving) "Enregistrement..." else "Enregistrer le profil")
         }
 
+        }
         Spacer(Modifier.height(20.dp))
-        Text("Changer le mot de passe", modifier = Modifier.then(if (initialSection == "security") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (initialSection == "security") {
+        Text("Changer le mot de passe", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("Mot de passe actuel") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(newPassword, { newPassword = it }, label = { Text("Nouveau mot de passe (10 caractères minimum)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirmer le nouveau mot de passe") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -4271,8 +4279,10 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
             Text("Modifier le mot de passe")
         }
 
+        }
         Spacer(Modifier.height(20.dp))
-        Text("Préférences d'affichage", modifier = Modifier.then(if (initialSection == "appearance") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (initialSection == "appearance") {
+        Text("Préférences d'affichage", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Choisissez un thème et une couleur : les changements seront appliqués à l'ensemble de l'application après l'enregistrement.", style = MaterialTheme.typography.bodySmall)
         PreferenceDropdown("Thème", theme, listOf("system" to "Automatique (selon le téléphone)", "light" to "Clair", "dark" to "Sombre")) { theme = it }
         PreferenceDropdown("Couleur principale", accent, listOf("blue" to "Bleu", "indigo" to "Indigo", "teal" to "Turquoise", "green" to "Vert", "violet" to "Violet", "orange" to "Orange")) { accent = it }
@@ -4292,7 +4302,9 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
                 finally { saving = false }
             }
         }, enabled = !saving && !loading, modifier = Modifier.fillMaxWidth()) { Text("Enregistrer les préférences") }
+        }
         Spacer(Modifier.height(20.dp))
+        if (initialSection == "security") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Sessions actives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
@@ -4353,7 +4365,8 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
         OutlinedTextField(deleteConfirmEmail, { deleteConfirmEmail = it }, label = { Text("Confirmer votre adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(onClick = { confirmAccountDeletion = true }, enabled = !saving && deletePassword.isNotBlank() && deleteConfirmEmail.equals(email, ignoreCase = true), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
             Text("Supprimer mon compte personnel")
-        }
+        }        }
+
     }
 }
 
