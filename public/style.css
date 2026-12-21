@@ -999,3 +999,47 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .company-chip-logo{width:34px;height:34px;flex:0 0 34px;object-fit:contain;border-radius:8px;background:#fff;padding:3px;border:1px solid #e2e8f0}
 .company-chip-logo.hidden{display:none}
 .company-chip #companyLabel{min-width:0;overflow-wrap:anywhere}
+
+
+/* Amélioration mobile du formulaire d'inscription ISMAGLOBAL */
+.auth-form select{
+  min-height:54px;
+  width:100%;
+  border:1px solid #d5dfeb;
+  border-radius:12px;
+  padding:0 46px 0 15px;
+  background-color:#f8fbff;
+  color:#183653;
+  font-size:15px;
+  font-weight:700;
+  outline:none;
+  appearance:auto;
+  box-shadow:0 2px 7px rgba(20,43,69,.04);
+}
+.auth-form select[name="sectorType"]{
+  min-height:62px;
+  border:2px solid #9bb9e5;
+  background-color:#f0f6ff;
+  color:#123b68;
+  font-size:16px;
+  font-weight:800;
+}
+.auth-form select:focus-visible{
+  border-color:#2563eb;
+  box-shadow:0 0 0 4px rgba(37,99,235,.14);
+}
+.auth-form label:has(select[name="sectorType"]){
+  gap:10px;
+  margin-top:22px;
+  color:#24496f;
+  font-size:13px;
+}
+@media(max-width:700px){
+  .auth-panel{padding:22px 16px}
+  .auth-card{width:100%;max-width:520px}
+  .auth-form label{font-size:13px;gap:9px;margin:17px 0}
+  .auth-form input,.auth-form select{min-height:54px;height:54px;font-size:16px;border-radius:11px}
+  .auth-form select[name="sectorType"]{height:64px;min-height:64px;font-size:16px}
+  .auth-form .primary.full{min-height:56px;font-size:15px;border-radius:11px}
+  .auth-tabs .tab{min-height:44px;font-size:14px}
+}
