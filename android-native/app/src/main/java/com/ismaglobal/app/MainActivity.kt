@@ -44,8 +44,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -4119,7 +4117,6 @@ private fun PreferenceDropdown(
 @Composable
 private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit, onAppearanceSaved: (JSONObject) -> Unit = {}, onAccountDeleted: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    val sectionRequester = remember { BringIntoViewRequester() }
     val context = LocalContext.current
     var profile by remember { mutableStateOf<JSONObject?>(null) }
     var theme by remember { mutableStateOf("light") }
@@ -4184,12 +4181,6 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
         }
     }
     LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(initialSection) {
-        if (initialSection.isNotBlank()) {
-            kotlinx.coroutines.delay(350)
-            sectionRequester.bringIntoView()
-        }
-    }
     val avatarPreview = remember(avatarUrl) {
         try {
             val encoded = avatarUrl.substringAfter(",", "")
@@ -4365,7 +4356,8 @@ private fun ProfileScreen(initialSection: String = "profile", onBack: () -> Unit
         OutlinedTextField(deleteConfirmEmail, { deleteConfirmEmail = it }, label = { Text("Confirmer votre adresse e-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(onClick = { confirmAccountDeletion = true }, enabled = !saving && deletePassword.isNotBlank() && deleteConfirmEmail.equals(email, ignoreCase = true), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
             Text("Supprimer mon compte personnel")
-        }        }
+        }
+        }
 
     }
 }
