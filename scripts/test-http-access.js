@@ -102,6 +102,9 @@ async function main() {
 
   httpServer = app.listen(0, "127.0.0.1");
   await new Promise(resolve => httpServer.once("listening", resolve));
+  const health = await request("/health");
+  check("le contrôle de santé répond après connexion à PostgreSQL", health.status, 200);
+  assert.deepEqual(health.data, { status: "ok", database: "connected" }, "Le contrôle de santé doit confirmer la base sans exposer de détails sensibles.");
   const ownerCookie = await login(ownerA.email);
   const cashierCookie = await login(cashier.email);
   const cashierPaymentsCookie = await login(cashierPayments.email);
