@@ -26,7 +26,7 @@ if (registerStart >= 0 && verifyStart > registerStart) {
   assert(registerRoute.includes("LOWER(email)=$1"), "l'unicité de l'e-mail doit être vérifiée");
 }
 
-if (loginStart >= 0 && forgotStart > loginStart) {
+if (loginStart >= 0) {
   const loginRoute = server.slice(loginStart, server.indexOf('app.post("/api/logout"', loginStart) > 0 ? server.indexOf('app.post("/api/logout"', loginStart) : server.length);
   assert(!loginRoute.includes("!user.email_verified_at"), "la connexion ne doit pas bloquer les comptes créés sans vérification e-mail");
 }
