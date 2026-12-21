@@ -205,7 +205,7 @@ const requireAuth = async (req, res, next) => {
 // Toutes les API métier passent par la même vérification d'identité, de statut et d'abonnement.
 // Les routes d'authentification restent accessibles ; le portail central garde son propre contrôle.
 const API_ACCESS_EXEMPT_PATHS = new Set([
-  '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
+  '/api/register', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me'
 ]);
 app.use('/api', (req, res, next) => {
@@ -378,57 +378,6 @@ app.post("/api/register", async (req,res) => {
   }
 });
 
-app.post("/api/register/verify",async(req,res)=>{
-  const email=normalizeEmail(req.body?.email),code=String(req.body?.code||"").trim();
-  if(!validEmail(email)||!/^[0-9]{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
-  const client=await pool.connect();
-  let committed=false;
-  try{
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email]);
-    const challenge=await getValidOtpForUpdate(client,email,"register",code);
-    if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
-    if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
-    const payload=challenge.payload||{};
-    if(!payload.company||!payload.name||!payload.passwordHash||!/^\$2[aby]\$/.test(payload.passwordHash)){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE id=$1",[challenge.id]);
-      await client.query("COMMIT");committed=true;
-      return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
-    }
-    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
-    if(existing.rowCount){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
-      await client.query("COMMIT");committed=true;
-      return res.status(409).json({error:"Cette adresse e-mail vient d'être utilisée. Connectez-vous ou recommencez avec une autre adresse."});
-    }
-    const companyResult=await client.query(
-      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,sector_type) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6) RETURNING id",
-      [payload.company,payload.name,email,payload.phone||"",payload.address||"",payload.sectorType||"commerce"]
-    );
-    const userResult=await client.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",
-      [companyResult.rows[0].id,payload.name,email,payload.passwordHash]
-    );
-    await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
-    await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
-    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
-    await client.query("COMMIT");committed=true;
-    req.session.regenerate(error=>{
-      if(error)return res.status(500).json({error:"Votre adresse est vérifiée et le compte est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-      req.session.user=safeUser(full.rows[0]);
-      req.session.save(saveError=>{
-        if(saveError)return res.status(500).json({error:"Votre compte est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-        res.status(201).json({user:req.session.user,redirect:"/",message:"Votre adresse e-mail est vérifiée et votre espace ISMAGLOBAL est créé."});
-      });
-    });
-  }catch(error){
-    if(!committed)await client.query("ROLLBACK").catch(()=>{});
-    if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL."});
-    console.error("Erreur vérification inscription :",error);
-    res.status(500).json({error:"Impossible de terminer la création du compte. Réessayez."});
-  }finally{client.release();}
-});
-
 app.post("/api/password/forgot",async(req,res)=>{
   const email=normalizeEmail(req.body?.email);
   if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
@@ -488,7 +437,7 @@ app.post("/api/login",async(req,res)=>{
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
     if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+      return res.status(401).json({error:"E-mail, mot de passe ou secteur incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
       if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
