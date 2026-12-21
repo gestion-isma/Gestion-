@@ -66,6 +66,10 @@ async function main() {
   const companyA = await createCompany("societe-a");
   const companyB = await createCompany("societe-b");
   const companyC = await createCompany("societe-c");
+  const expiredTrialCompany = await createCompany("essai-expire");
+  const expiredPaidCompany = await createCompany("abonnement-expire");
+  await pool.query("UPDATE companies SET trial_ends_at=NOW()-INTERVAL '1 day' WHERE id=$1",[expiredTrialCompany.id]);
+  await pool.query("UPDATE companies SET subscription_status='active',current_period_end=NOW()-INTERVAL '1 day' WHERE id=$1",[expiredPaidCompany.id]);
   const platformCompany = await createCompany("plateforme", "platform");
   const ownerA = await createUser(companyA.id, "owner-a", "Administrateur");
   const cashier = await createUser(companyA.id, "cashier", "Caissier");
@@ -75,6 +79,8 @@ async function main() {
   const disabledUser = await createUser(companyA.id, "disabled", "Vendeur");
   const ownerB = await createUser(companyB.id, "owner-b", "Administrateur");
   const ownerC = await createUser(companyC.id, "owner-c", "Administrateur");
+  const expiredTrialOwner = await createUser(expiredTrialCompany.id, "owner-expired-trial", "Administrateur");
+  const expiredPaidOwner = await createUser(expiredPaidCompany.id, "owner-expired-paid", "Administrateur");
   const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
 
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
@@ -103,6 +109,17 @@ async function main() {
   const vendorCookie = await login(vendor.email);
   const disabledCookie = await login(disabledUser.email);
   const secondaryCookie = await login(secondary.email);
+  const expiredTrialCookie = await login(expiredTrialOwner.email);
+  const expiredPaidCookie = await login(expiredPaidOwner.email);
+
+  check("un essai expiré bloque les API métier", (await request("/api/products", { cookie: expiredTrialCookie })).status, 402);
+  check("un essai expiré conserve l’accès à la page d’abonnement", (await request("/api/subscription", { cookie: expiredTrialCookie })).status, 200);
+  const expiredTrialStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredTrialCompany.id]);
+  assert.equal(expiredTrialStatus.rows[0].subscription_status,"suspended","Un essai expiré doit être suspendu automatiquement.");
+  check("un abonnement payé expiré bloque les API métier", (await request("/api/products", { cookie: expiredPaidCookie })).status, 402);
+  check("un abonnement expiré conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
+  const expiredPaidStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidCompany.id]);
+  assert.equal(expiredPaidStatus.rows[0].subscription_status,"suspended","Un abonnement expiré doit être suspendu automatiquement.");
 
   const wrongAmountPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',110000,'monthly','Orange Money','manual','pending') RETURNING id",[companyB.id]);
   check("un paiement au montant obsolète est refusé", (await request("/api/platform/payments/"+wrongAmountPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,400);
