@@ -421,3 +421,11 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - Les requêtes de comptage en lecture seule ont trouvé : 5 utilisateurs, 5 entreprises, 4 produits, 9 factures, 3 paiements de plateforme, 0 client et 0 achat.
 - La base n'est donc pas vide, même si aucun utilisateur réel n'a encore été invité ou n'utilise le service selon l'état du projet. Ces enregistrements peuvent être des comptes ou données de test ; leur origine n'a pas été déterminée.
 - **Conséquence :** ne pas réinitialiser, vider ou recréer la base pour préparer les sauvegardes. Conserver les données et effectuer tout test de restauration dans une base séparée.
+
+## 4.24 — Validation CI de la branche de stabilisation (21 décembre 2026)
+
+- La branche `ismaglobal-stabilisation-2026-12` active le déclenchement manuel du workflow et exécute les validations lors des pushes.
+- Deux exécutions complètes ont réussi : push (run 50868758726) et pull request (run 50868768658).
+- Pour chacune, les étapes suivantes sont confirmées réussies : installation des dépendances, contrôles syntaxiques et de cohérence, construction du schéma PostgreSQL temporaire, tests d'isolation multi-entreprises et tests HTTP des autorisations avec sessions réelles.
+- La PR #5 vers `main` reste ouverte en brouillon. Aucun merge, déploiement Render ou changement de base de production n'a été effectué dans ce chantier.
+- Cette réussite valide les scénarios couverts par le workflow ; elle ne remplace pas les tests manuels de réception d'e-mail, sauvegarde/restauration indépendante, configuration Render et recette complète sur appareils mobiles.
