@@ -429,3 +429,12 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - Pour chacune, les étapes suivantes sont confirmées réussies : installation des dépendances, contrôles syntaxiques et de cohérence, construction du schéma PostgreSQL temporaire, tests d'isolation multi-entreprises et tests HTTP des autorisations avec sessions réelles.
 - La PR #5 vers `main` reste ouverte en brouillon. Aucun merge, déploiement Render ou changement de base de production n'a été effectué dans ce chantier.
 - Cette réussite valide les scénarios couverts par le workflow ; elle ne remplace pas les tests manuels de réception d'e-mail, sauvegarde/restauration indépendante, configuration Render et recette complète sur appareils mobiles.
+
+## 4.25 — Contrôles supplémentaires avant déploiement (21 décembre 2026)
+
+- Extension des tests HTTP avec deux scénarios d'expiration : essai gratuit arrivé à terme et abonnement payé arrivé à échéance. Dans les deux cas, les API métier doivent répondre HTTP 402, le statut d'abonnement doit passer à `suspended`, et l'API `/api/subscription` doit rester accessible pour permettre le renouvellement.
+- Les tests PostgreSQL et HTTP ont réussi sur une base éphémère GitHub Actions au commit `7ecec9761634d92a0933e06bccc62ae3ddebb187` (push et pull request). Les étapes d'installation, contrôles syntaxiques, migrations de test, isolation inter-entreprises et autorisations HTTP ont toutes terminé avec succès.
+- Correction du parcours Orange Money : l'interface utilisateur et la réponse de l'API indiquent maintenant que l'abonnement est activé automatiquement après validation réelle du dépôt par l'administration. Le formulaire de code d'activation obsolète a été retiré de l'espace client ; l'ancienne route serveur reste disponible pour compatibilité, mais elle n'est plus présentée comme étape normale.
+- Incrément du cache PWA de `v12` à `v13` afin que les appareils installés récupèrent les ressources corrigées.
+- Aucun fichier de migration SQL n'a été modifié dans cette série de corrections. Aucun accès en écriture à la base de production n'a été effectué.
+- Le déploiement de production reste conditionné à la réussite du dernier workflow sur le commit final et à la surveillance du déploiement Render. La sauvegarde PostgreSQL indépendante demeure une tâche distincte et urgente : le plan Free actuel expire le 16 janvier 2027 et aucun dump complet hors site n'est encore confirmé.
