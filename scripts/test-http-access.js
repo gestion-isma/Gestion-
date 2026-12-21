@@ -105,6 +105,26 @@ async function main() {
   const health = await request("/health");
   check("le contrôle de santé répond après connexion à PostgreSQL", health.status, 200);
   assert.deepEqual(health.data, { status: "ok", database: "connected" }, "Le contrôle de santé doit confirmer la base sans exposer de détails sensibles.");
+  const directEmail = base + "-inscription-directe@example.test";
+  const directRegistration = await request("/api/register", { method: "POST", body: {
+    company: base + " entreprise directe", name: "Responsable test", email: directEmail,
+    phone: "+224600000000", address: "Conakry", password
+  }});
+  check("une inscription crée directement le compte sans code e-mail", directRegistration.status, 201);
+  assert.ok(directRegistration.data?.user?.id, "L'inscription doit retourner le compte créé.");
+  assert.equal(directRegistration.data.user.email, directEmail);
+  const registrationCookies = directRegistration.response.headers.getSetCookie?.() || [];
+  const directCookie = registrationCookies.map(value => value.split(";")[0]).find(value => value.startsWith("ismaglobal.sid="));
+  assert.ok(directCookie, "L'inscription doit ouvrir une session immédiatement.");
+  const directCompanyId = directRegistration.data.user.companyId || directRegistration.data.user.company_id;
+  assert.ok(directCompanyId, "L'inscription doit associer le compte à une entreprise.");
+  fixture.companyIds.push(Number(directCompanyId));
+  check("le compte créé directement peut utiliser les API métier", (await request("/api/products", { cookie: directCookie })).status, 200);
+  const directStored = await pool.query("SELECT email_verified_at FROM users WHERE id=$1", [directRegistration.data.user.id]);
+  assert.equal(directStored.rows[0].email_verified_at, null, "L'inscription directe ne doit pas prétendre que l'adresse a été vérifiée.");
+  check("une adresse e-mail déjà utilisée est refusée", (await request("/api/register", { method: "POST", body: {
+    company: "Autre entreprise", name: "Autre responsable", email: directEmail, password
+  }})).status, 409);
   const ownerCookie = await login(ownerA.email);
   const cashierCookie = await login(cashier.email);
   const cashierPaymentsCookie = await login(cashierPayments.email);
