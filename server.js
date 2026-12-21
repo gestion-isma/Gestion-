@@ -329,8 +329,8 @@ app.post("/api/register", async (req,res) => {
   const sectorType=String(b.sectorType||"commerce"),ip=String(req.ip||req.socket?.remoteAddress||"unknown");
   try {
     const [ipLimit,emailLimit]=await Promise.all([
-      consumeAuthRateLimit("register-ip",ip,10,3600),
-      validEmail(email)?consumeAuthRateLimit("register-email",email,10,3600):Promise.resolve({allowed:true,retryAfter:0})
+      consumeAuthRateLimit("register-ip",ip,30,3600),
+      validEmail(email)?consumeAuthRateLimit("register-email",email,20,3600):Promise.resolve({allowed:true,retryAfter:0})
     ]);
     if(!ipLimit.allowed||!emailLimit.allowed){res.set("Retry-After",String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));return res.status(429).json({error:"Trop de demandes de création de compte. Réessayez plus tard."});}
     if(!company||!name||!email||!password)return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
