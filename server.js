@@ -620,6 +620,59 @@ app.post("/api/school/payments", requirePermission("products.manage"), requireSe
   }
 });
 
+
+app.get("/api/school/staff", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,staff_number,first_name,last_name,staff_role,phone,email,active,created_at FROM school_staff WHERE company_id=$1 ORDER BY last_name,first_name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Personnel scolaire :",error); res.status(500).json({error:"Impossible de charger le personnel."}); }
+});
+app.post("/api/school/staff", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},number=String(b.staffNumber||"").trim(),first=String(b.firstName||"").trim(),last=String(b.lastName||"").trim(),role=String(b.staffRole||"").trim();
+  if(!number||!first||!last||!role||number.length>60||first.length>100||last.length>100||role.length>80) return res.status(400).json({error:"Le matricule, le prénom, le nom et la fonction sont obligatoires."});
+  try {
+    const result=await pool.query("INSERT INTO school_staff(company_id,staff_number,first_name,last_name,staff_role,phone,email) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[companyId(req),number,first,last,role,String(b.phone||"").trim()||null,String(b.email||"").trim()||null]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Ce matricule existe déjà dans votre établissement."});
+    console.error("Ajout personnel scolaire :",error); res.status(500).json({error:"Impossible d'enregistrer ce membre du personnel."});
+  }
+});
+app.get("/api/school/subjects", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,name,code,active FROM school_subjects WHERE company_id=$1 ORDER BY name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Matières scolaires :",error); res.status(500).json({error:"Impossible de charger les matières."}); }
+});
+app.post("/api/school/subjects", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const name=String(req.body?.name||"").trim(),code=String(req.body?.code||"").trim();
+  if(!name||name.length>100||code.length>30) return res.status(400).json({error:"Renseignez un nom de matière valide."});
+  try {
+    const result=await pool.query("INSERT INTO school_subjects(company_id,name,code) VALUES($1,$2,$3) RETURNING *",[companyId(req),name,code||null]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Cette matière ou ce code existe déjà."});
+    console.error("Ajout matière :",error); res.status(500).json({error:"Impossible d'enregistrer la matière."});
+  }
+});
+app.get("/api/school/attendance", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT a.id,a.attendance_date,a.status,a.note,e.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name FROM school_attendance a JOIN school_enrollments e ON e.id=a.enrollment_id AND e.company_id=a.company_id JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id WHERE a.company_id=$1 ORDER BY a.attendance_date DESC,a.created_at DESC LIMIT 500",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Présences scolaires :",error); res.status(500).json({error:"Impossible de charger les présences."}); }
+});
+app.post("/api/school/attendance", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},enrollmentId=Number(b.enrollmentId),date=String(b.attendanceDate||"").trim(),status=String(b.status||"").trim(),note=String(b.note||"").trim();
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["present","absent","late","excused"].includes(status)) return res.status(400).json({error:"Vérifiez l'inscription, la date et le statut de présence."});
+  try {
+    const result=await pool.query("INSERT INTO school_attendance(company_id,enrollment_id,attendance_date,status,note,recorded_by) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id,enrollment_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by RETURNING *",[companyId(req),enrollmentId,date,status,note||null,req.session.user.id]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23503") return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
+    console.error("Enregistrement présence :",error); res.status(500).json({error:"Impossible d'enregistrer la présence."});
+  }
+});
+
 app.get("/api/workspace", requirePermission("dashboard.view"), async (req,res) => {
   try {
     const result=await pool.query("SELECT id,name,sector_type FROM companies WHERE id=$1",[companyId(req)]);
