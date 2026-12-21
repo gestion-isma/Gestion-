@@ -475,12 +475,12 @@ app.post("/api/login",async(req,res)=>{
       return res.status(429).json({error:'Trop de tentatives de connexion. Réessayez après quelques minutes.'});
     }
     if(!validEmail(email)||password.length<1||password.length>128)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+      return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
     if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+      return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
       if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
