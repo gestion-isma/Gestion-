@@ -673,6 +673,58 @@ app.post("/api/school/attendance", requirePermission("products.manage"), require
   }
 });
 
+
+app.get("/api/school/timetable", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT t.id,t.weekday,t.starts_at,t.ends_at,t.room,c.id AS class_id,c.name AS class_name,c.school_year,sub.id AS subject_id,sub.name AS subject_name,st.id AS staff_id,st.first_name AS staff_first_name,st.last_name AS staff_last_name FROM school_timetable t JOIN school_classes c ON c.id=t.class_id AND c.company_id=t.company_id JOIN school_subjects sub ON sub.id=t.subject_id AND sub.company_id=t.company_id LEFT JOIN school_staff st ON st.id=t.staff_id AND st.company_id=t.company_id WHERE t.company_id=$1 ORDER BY t.weekday,t.starts_at",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Emploi du temps :",error); res.status(500).json({error:"Impossible de charger les emplois du temps."}); }
+});
+app.post("/api/school/timetable", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},classId=Number(b.classId),subjectId=Number(b.subjectId),staffId=b.staffId?Number(b.staffId):null,weekday=Number(b.weekday),start=String(b.startsAt||""),end=String(b.endsAt||""),room=String(b.room||"").trim();
+  if(!Number.isSafeInteger(classId)||!Number.isSafeInteger(subjectId)||!(staffId===null||Number.isSafeInteger(staffId))||!Number.isInteger(weekday)||weekday<1||weekday>6||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(start)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end)||end<=start) return res.status(400).json({error:"Vérifiez la classe, la matière, le jour et les horaires."});
+  try {
+    const result=await pool.query("INSERT INTO school_timetable(company_id,class_id,subject_id,staff_id,weekday,starts_at,ends_at,room) SELECT $1,c.id,s.id,st.id,$4,$5::time,$6::time,$7 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id LEFT JOIN school_staff st ON st.id=$8 AND st.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 AND ($8::bigint IS NULL OR st.id IS NOT NULL) RETURNING *",[companyId(req),classId,subjectId,weekday,start,end,room||null,staffId]);
+    if(!result.rowCount)return res.status(400).json({error:"La classe, la matière ou l'enseignant sélectionné est invalide."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Création emploi du temps :",error); res.status(500).json({error:"Impossible d'enregistrer ce créneau."}); }
+});
+app.get("/api/school/exams", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT e.id,e.title,e.exam_date,e.max_score,e.coefficient,c.id AS class_id,c.name AS class_name,s.id AS subject_id,s.name AS subject_name FROM school_exams e JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id JOIN school_subjects s ON s.id=e.subject_id AND s.company_id=e.company_id WHERE e.company_id=$1 ORDER BY e.exam_date DESC,e.title",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Examens scolaires :",error); res.status(500).json({error:"Impossible de charger les examens."}); }
+});
+app.post("/api/school/exams", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},classId=Number(b.classId),subjectId=Number(b.subjectId),title=String(b.title||"").trim(),date=String(b.examDate||""),max=Number(b.maxScore||20),coef=Number(b.coefficient||1);
+  if(!Number.isSafeInteger(classId)||!Number.isSafeInteger(subjectId)||!title||title.length>120||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isFinite(max)||max<=0||max>100000||!Number.isFinite(coef)||coef<=0||coef>1000) return res.status(400).json({error:"Vérifiez le titre, la date, la classe, la matière et le barème."});
+  try {
+    const result=await pool.query("INSERT INTO school_exams(company_id,class_id,subject_id,title,exam_date,max_score,coefficient) SELECT $1,c.id,s.id,$4,$5,$6,$7 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 RETURNING *",[companyId(req),classId,subjectId,title,date,max,coef]);
+    if(!result.rowCount)return res.status(400).json({error:"La classe ou la matière sélectionnée est invalide."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Création examen :",error); res.status(500).json({error:"Impossible d'enregistrer cet examen."}); }
+});
+app.get("/api/school/grades", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT g.id,g.score,g.comment,e.id AS exam_id,e.title AS exam_title,e.max_score,e.coefficient,s.student_number,s.first_name,s.last_name,c.name AS class_name,en.id AS enrollment_id FROM school_grades g JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id JOIN school_enrollments en ON en.id=g.enrollment_id AND en.company_id=g.company_id JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id WHERE g.company_id=$1 ORDER BY e.exam_date DESC,s.last_name,s.first_name LIMIT 1000",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Notes scolaires :",error); res.status(500).json({error:"Impossible de charger les notes."}); }
+});
+app.post("/api/school/grades", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},examId=Number(b.examId),enrollmentId=Number(b.enrollmentId),score=Number(b.score),comment=String(b.comment||"").trim();
+  if(!Number.isSafeInteger(examId)||!Number.isSafeInteger(enrollmentId)||!Number.isFinite(score)||score<0||comment.length>500) return res.status(400).json({error:"Vérifiez l'examen, l'élève et la note."});
+  try {
+    const result=await pool.query("INSERT INTO school_grades(company_id,exam_id,enrollment_id,score,comment,entered_by) SELECT $1,e.id,en.id,$4,$5,$6 FROM school_exams e JOIN school_enrollments en ON en.id=$3 AND en.company_id=e.company_id AND en.class_id=e.class_id WHERE e.id=$2 AND e.company_id=$1 AND $4<=e.max_score ON CONFLICT(company_id,exam_id,enrollment_id) DO UPDATE SET score=EXCLUDED.score,comment=EXCLUDED.comment,entered_by=EXCLUDED.entered_by RETURNING *",[companyId(req),examId,enrollmentId,score,comment||null,req.session.user.id]);
+    if(!result.rowCount)return res.status(400).json({error:"L'élève doit être inscrit dans la classe de l'examen et la note ne doit pas dépasser le barème."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Enregistrement note :",error); res.status(500).json({error:"Impossible d'enregistrer cette note."}); }
+});
+app.get("/api/school/report-cards", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT en.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name,en.school_year,COUNT(g.id)::int AS grade_count,CASE WHEN SUM(e.coefficient) FILTER (WHERE g.id IS NOT NULL)>0 THEN ROUND((SUM(g.score*20/e.max_score*e.coefficient) FILTER (WHERE g.id IS NOT NULL)/SUM(e.coefficient) FILTER (WHERE g.id IS NOT NULL))::numeric,2) ELSE NULL END AS average_20,COUNT(DISTINCT e.subject_id)::int AS subjects_count FROM school_enrollments en JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id LEFT JOIN school_grades g ON g.enrollment_id=en.id AND g.company_id=en.company_id LEFT JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id WHERE en.company_id=$1 GROUP BY en.id,s.student_number,s.first_name,s.last_name,c.name,en.school_year ORDER BY en.school_year DESC,s.last_name,s.first_name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Bulletins scolaires :",error); res.status(500).json({error:"Impossible de générer les synthèses de bulletins."}); }
+});
 app.get("/api/workspace", requirePermission("dashboard.view"), async (req,res) => {
   try {
     const result=await pool.query("SELECT id,name,sector_type FROM companies WHERE id=$1",[companyId(req)]);
