@@ -699,7 +699,7 @@ app.post("/api/school/exams", requirePermission("products.manage"), requireSecto
   const b=req.body||{},classId=Number(b.classId),subjectId=Number(b.subjectId),title=String(b.title||"").trim(),date=String(b.examDate||""),max=Number(b.maxScore||20),coef=Number(b.coefficient||1);
   if(!Number.isSafeInteger(classId)||!Number.isSafeInteger(subjectId)||!title||title.length>120||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isFinite(max)||max<=0||max>100000||!Number.isFinite(coef)||coef<=0||coef>1000) return res.status(400).json({error:"Vérifiez le titre, la date, la classe, la matière et le barème."});
   try {
-    const result=await pool.query("INSERT INTO school_exams(company_id,class_id,subject_id,title,exam_date,max_score,coefficient) SELECT $1,c.id,s.id,$4,$5,$6,$7 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 RETURNING *",[companyId(req),classId,subjectId,title,date,max,coef]);
+    const result=await pool.query("INSERT INTO school_exams(company_id,class_id,subject_id,title,exam_date,max_score,coefficient,term) SELECT $1,c.id,s.id,$4,$5,$6,$7,$8 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 RETURNING *",[companyId(req),classId,subjectId,title,date,max,coef,String(b.term||"Trimestre 1").trim()]);
     if(!result.rowCount)return res.status(400).json({error:"La classe ou la matière sélectionnée est invalide."});
     res.status(201).json(result.rows[0]);
   } catch(error) { console.error("Création examen :",error); res.status(500).json({error:"Impossible d'enregistrer cet examen."}); }
@@ -720,10 +720,59 @@ app.post("/api/school/grades", requirePermission("products.manage"), requireSect
   } catch(error) { console.error("Enregistrement note :",error); res.status(500).json({error:"Impossible d'enregistrer cette note."}); }
 });
 app.get("/api/school/report-cards", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  const term=String(req.query.term||"").trim();
   try {
-    const result=await pool.query("SELECT en.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name,en.school_year,COUNT(g.id)::int AS grade_count,CASE WHEN SUM(e.coefficient) FILTER (WHERE g.id IS NOT NULL)>0 THEN ROUND((SUM(g.score*20/e.max_score*e.coefficient) FILTER (WHERE g.id IS NOT NULL)/SUM(e.coefficient) FILTER (WHERE g.id IS NOT NULL))::numeric,2) ELSE NULL END AS average_20,COUNT(DISTINCT e.subject_id)::int AS subjects_count FROM school_enrollments en JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id LEFT JOIN school_grades g ON g.enrollment_id=en.id AND g.company_id=en.company_id LEFT JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id WHERE en.company_id=$1 GROUP BY en.id,s.student_number,s.first_name,s.last_name,c.name,en.school_year ORDER BY en.school_year DESC,s.last_name,s.first_name",[companyId(req)]);
+    const result=await pool.query(`
+      WITH subject_marks AS (
+        SELECT en.id AS enrollment_id, en.company_id, e.term, e.subject_id, sub.name AS subject_name,
+          ROUND((SUM(g.score*20/e.max_score*e.coefficient)/NULLIF(SUM(e.coefficient),0))::numeric,2) AS average_20,
+          COUNT(g.id)::int AS evaluations, SUM(e.coefficient)::numeric AS coefficient_total
+        FROM school_enrollments en
+        JOIN school_grades g ON g.enrollment_id=en.id AND g.company_id=en.company_id
+        JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id
+        JOIN school_subjects sub ON sub.id=e.subject_id AND sub.company_id=e.company_id
+        WHERE en.company_id=$1 AND ($2='' OR e.term=$2)
+        GROUP BY en.id,en.company_id,e.term,e.subject_id,sub.name
+      ), totals AS (
+        SELECT enrollment_id,company_id,term,
+          ROUND((SUM(average_20*coefficient_total)/NULLIF(SUM(coefficient_total),0))::numeric,2) AS average_20,
+          SUM(evaluations)::int AS grade_count,COUNT(*)::int AS subjects_count,
+          jsonb_agg(jsonb_build_object('subject',subject_name,'average',average_20,'evaluations',evaluations) ORDER BY subject_name) AS subjects
+        FROM subject_marks GROUP BY enrollment_id,company_id,term
+      ), ranked AS (
+        SELECT t.*, DENSE_RANK() OVER(PARTITION BY en.class_id,en.school_year,t.term ORDER BY t.average_20 DESC NULLS LAST) AS class_rank
+        FROM totals t JOIN school_enrollments en ON en.id=t.enrollment_id AND en.company_id=t.company_id
+      )
+      SELECT en.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name,
+        en.school_year,r.term,COALESCE(r.grade_count,0)::int AS grade_count,
+        COALESCE(r.subjects_count,0)::int AS subjects_count,r.average_20,r.class_rank,
+        COALESCE(r.subjects,'[]'::jsonb) AS subjects,
+        COALESCE(n.teacher_appreciation,'') AS teacher_appreciation,
+        COALESCE(n.conduct,'') AS conduct,COALESCE(n.council_decision,'') AS council_decision
+      FROM school_enrollments en
+      JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id
+      JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id
+      LEFT JOIN ranked r ON r.enrollment_id=en.id AND r.company_id=en.company_id
+      LEFT JOIN school_report_card_notes n ON n.enrollment_id=en.id AND n.company_id=en.company_id AND n.term=COALESCE(r.term,$2)
+      WHERE en.company_id=$1 AND ($2='' OR r.term=$2 OR r.term IS NULL)
+      ORDER BY en.school_year DESC,c.name,s.last_name,s.first_name
+    `,[companyId(req),term]);
     res.json(result.rows);
-  } catch(error) { console.error("Bulletins scolaires :",error); res.status(500).json({error:"Impossible de générer les synthèses de bulletins."}); }
+  } catch(error) { console.error("Bulletins scolaires :",error); res.status(500).json({error:"Impossible de générer les bulletins scolaires."}); }
+});
+app.put("/api/school/report-cards/:enrollmentId", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const enrollmentId=Number(req.params.enrollmentId),term=String(req.body?.term||"").trim();
+  const appreciation=String(req.body?.teacherAppreciation||"").trim(),conduct=String(req.body?.conduct||"").trim(),decision=String(req.body?.councilDecision||"").trim();
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!term||term.length>40||appreciation.length>1000||conduct.length>300||decision.length>300)
+    return res.status(400).json({error:"Vérifiez la période et les appréciations du bulletin."});
+  try {
+    const result=await pool.query(`INSERT INTO school_report_card_notes(company_id,enrollment_id,term,teacher_appreciation,conduct,council_decision,updated_by)
+      SELECT $1,en.id,$3,$4,$5,$6,$7 FROM school_enrollments en WHERE en.id=$2 AND en.company_id=$1
+      ON CONFLICT(company_id,enrollment_id,term) DO UPDATE SET teacher_appreciation=EXCLUDED.teacher_appreciation,conduct=EXCLUDED.conduct,council_decision=EXCLUDED.council_decision,updated_by=EXCLUDED.updated_by,updated_at=NOW()
+      RETURNING *`,[companyId(req),enrollmentId,term,appreciation||null,conduct||null,decision||null,req.session.user.id]);
+    if(!result.rowCount)return res.status(404).json({error:"Inscription scolaire introuvable."});
+    res.json(result.rows[0]);
+  } catch(error) { console.error("Appréciation bulletin :",error); res.status(500).json({error:"Impossible d'enregistrer les appréciations."}); }
 });
 app.get("/api/workspace", requirePermission("dashboard.view"), async (req,res) => {
   try {
