@@ -80,6 +80,10 @@ import java.util.UUID
 
 private const val API_BASE = "https://gestion-p5z4.onrender.com"
 
+// Affichage adapté aux unités guinéennes : quantités entières et GNF sans décimales.
+private fun formatQuantity(value: Double): String =
+    "%,.0f".format(value).replace(',', ' ')
+
 data class AppUser(
     val name: String,
     val email: String,
@@ -766,7 +770,7 @@ private class InvoicePrintAdapter(
                         val line = items.optJSONObject(index) ?: continue
                         val productName = line.optString("product_name").take(34)
                         canvas.drawText(productName, margin, y, paint)
-                        canvas.drawText(line.optDouble("quantity").toString(), width - 205f, y, paint)
+                        canvas.drawText(formatQuantity(line.optDouble("quantity")), width - 205f, y, paint)
                         canvas.drawText(money(line.optDouble("unit_price")), width - 155f, y, paint)
                         canvas.drawText(money(line.optDouble("line_total")), width - 75f, y, paint)
                         y += 20f
@@ -833,7 +837,7 @@ private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: 
             for (index in first until last) {
                 val line = items.optJSONObject(index) ?: continue
                 canvas.drawText(line.optString("product_name").take(30), margin, y, regular)
-                canvas.drawText(line.optDouble("quantity").toString(), 360f, y, regular)
+                canvas.drawText(formatQuantity(line.optDouble("quantity")), 360f, y, regular)
                 canvas.drawText(money(line.optDouble("unit_price")).take(13), 405f, y, regular)
                 canvas.drawText(money(line.optDouble("line_total")).take(13), 510f, y, regular)
                 y += 20f
@@ -2261,7 +2265,7 @@ private fun InventoryScreen(onBack: () -> Unit) {
                     PreferenceDropdown(
                         "Produit",
                         selectedProductId,
-                        products.map { it.id.toString() to "${it.name} — stock : ${it.stock}" }
+                        products.map { it.id.toString() to "${it.name} — stock : ${formatQuantity(it.stock)}" }
                     ) { selectedProductId = it }
                     OutlinedTextField(
                         quantityDelta, { quantityDelta = it },
@@ -2320,7 +2324,7 @@ private fun InventoryScreen(onBack: () -> Unit) {
                 ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Column(Modifier.padding(14.dp)) {
                         Text(item.optString("product_name", "Produit"), fontWeight = FontWeight.SemiBold)
-                        Text("${item.optString("movement_type")} · ${item.optString("quantity")}", color = MaterialTheme.colorScheme.primary)
+                        Text("${item.optString("movement_type")} · ${formatQuantity(item.optString("quantity").toDoubleOrNull() ?: 0.0)}", color = MaterialTheme.colorScheme.primary)
                         Text(item.optString("note").ifBlank { "Aucune note" }, style = MaterialTheme.typography.bodySmall)
                         Text(item.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -2776,7 +2780,7 @@ private fun DashboardScreen(
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Unités en stock", style = MaterialTheme.typography.bodySmall)
-                        Text(it.stockUnits.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(formatQuantity(it.stockUnits), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Montant encaissé", style = MaterialTheme.typography.bodySmall)
@@ -2887,7 +2891,7 @@ private fun QuickSalesScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(product.name, fontWeight = FontWeight.SemiBold)
-                        Text("${product.salePrice.toLong()} GNF · Stock : ${product.stock}", style = MaterialTheme.typography.bodySmall)
+                        Text("${product.salePrice.toLong()} GNF · Stock : ${formatQuantity(product.stock)}", style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick = {
                         val current = quantities[product.id] ?: 0.0
@@ -3235,7 +3239,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                 }
                 DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
                     products.forEach { product ->
-                        DropdownMenuItem(text = { Text("${product.name} · Stock ${product.stock}") }, onClick = {
+                        DropdownMenuItem(text = { Text("${product.name} · Stock ${formatQuantity(product.stock)}") }, onClick = {
                             selectedProduct = product; linePrice = product.salePrice.toString(); productMenu = false
                         })
                     }
@@ -3258,7 +3262,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
             }, enabled = selectedProduct != null, modifier = Modifier.fillMaxWidth()) { Text("Ajouter à la facture") }
             draftLines.forEachIndexed { index, line ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${line.productName} × ${line.quantity} · ${money(line.quantity * line.unitPrice)} GNF", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text("${line.productName} × ${formatQuantity(line.quantity)} · ${money(line.quantity * line.unitPrice)} GNF", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { draftLines = draftLines.filterIndexed { i, _ -> i != index } }) { Text("Retirer") }
                 }
             }
@@ -3352,7 +3356,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
             if (items != null) {
                 for (i in 0 until items.length()) {
                     val line = items.optJSONObject(i) ?: continue
-                    Text("${line.optString("product_name")} × ${line.optDouble("quantity")} — ${money(line.optDouble("line_total"))} GNF", style = MaterialTheme.typography.bodySmall)
+                    Text("${line.optString("product_name")} × ${formatQuantity(line.optDouble("quantity"))} — ${money(line.optDouble("line_total"))} GNF", style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (remaining > 0.0) {
@@ -3664,7 +3668,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             val lines = detail.optJSONArray("items")
             if (lines != null) for (i in 0 until lines.length()) {
                 val line = lines.optJSONObject(i) ?: continue
-                Text("${line.optString("product_name")} × ${line.optDouble("quantity")} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
+                Text("${line.optString("product_name")} × ${formatQuantity(line.optDouble("quantity"))} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
             }
             Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
             OutlinedButton(onClick = {
@@ -3721,7 +3725,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                 }
                 DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
                     products.forEach { product ->
-                        DropdownMenuItem(text = { Text("${product.name} · stock ${product.stock}") }, onClick = {
+                        DropdownMenuItem(text = { Text("${product.name} · stock ${formatQuantity(product.stock)}") }, onClick = {
                             selectedProductId = product.id
                             unitCost = product.purchasePrice.toString()
                             productMenu = false
@@ -3747,7 +3751,7 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(line.productName, fontWeight = FontWeight.SemiBold)
-                            Text("${line.quantity} × ${money(line.unitCost)} GNF = ${money(line.quantity*line.unitCost)} GNF", style = MaterialTheme.typography.bodySmall)
+                            Text("${formatQuantity(line.quantity)} × ${money(line.unitCost)} GNF = ${money(line.quantity*line.unitCost)} GNF", style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { draftLines.removeAt(index) }) { Text("Retirer") }
                     }
