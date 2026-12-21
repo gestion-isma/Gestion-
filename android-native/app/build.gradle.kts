@@ -11,8 +11,12 @@ android {
         applicationId = "com.ismaglobal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+
+        // Chaque exécution GitHub Actions reçoit un code supérieur au précédent.
+        // En local, on conserve une valeur de développement stable.
+        val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4
+        versionCode = 1000 + buildNumber
+        versionName = "1.2.$buildNumber"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
