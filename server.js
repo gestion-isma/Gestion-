@@ -353,7 +353,7 @@ app.post("/api/register", async (req,res) => {
     const client=await pool.connect();
     try{
       await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email+":"+sectorType]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:email:"+email]);
       const duplicate=await client.query("SELECT id FROM companies WHERE LOWER(email)=$1 AND sector_type=$2 LIMIT 1",[email,sectorType]);
       if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Un espace existe déjà dans ce secteur avec cette adresse e-mail."});}
       const co=await client.query("INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,sector_type) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6) RETURNING id",[company,name,email,phone,address,sectorType]);
