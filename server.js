@@ -620,6 +620,14 @@ app.post("/api/school/payments", requirePermission("products.manage"), requireSe
   }
 });
 
+app.get("/api/workspace", requirePermission("dashboard.view"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,name,sector_type FROM companies WHERE id=$1",[companyId(req)]);
+    if(!result.rowCount)return res.status(404).json({error:"Espace entreprise introuvable."});
+    res.json({id:result.rows[0].id,name:result.rows[0].name,sectorType:result.rows[0].sector_type||"commerce"});
+  } catch(error) { console.error("Espace actif :",error); res.status(500).json({error:"Impossible de charger votre espace."}); }
+});
+
 app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) => {
   try {
     const cid = companyId(req);
