@@ -27,7 +27,7 @@ if (registerStart >= 0 && verifyStart > registerStart) {
 }
 
 if (loginStart >= 0 && forgotStart > loginStart) {
-  const loginRoute = server.slice(loginStart, server.indexOf('app.post("/api/logout"', loginStart) > 0 ? server.indexOf('app.post("/api/logout"', loginStart) : forgotStart);
+  const loginRoute = server.slice(loginStart, server.indexOf('app.post("/api/logout"', loginStart) > 0 ? server.indexOf('app.post("/api/logout"', loginStart) : server.length);
   assert(!loginRoute.includes("!user.email_verified_at"), "la connexion ne doit pas bloquer les comptes créés sans vérification e-mail");
 }
 
