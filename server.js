@@ -153,6 +153,7 @@ const safeUser = (u) => ({
   companyName: u.company_name,
   name: u.full_name,
   email: u.email,
+  sectorType: u.sector_type || 'commerce',
   role: u.role,
   isPlatformAdmin: Boolean(u.is_platform_admin),
   platformAdminType: u.platform_admin_type || 'owner',
@@ -218,7 +219,7 @@ const cleanNumber = (value) => {
   return Number.isFinite(n) ? n : 0;
 };
 const publicUserQuery = `
-  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id
+  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id, c.sector_type AS sector_type
   FROM users u JOIN companies c ON c.id = u.company_id
 `;
 
@@ -322,36 +323,58 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 }
 
 app.post("/api/register", async (req,res) => {
-  const { company,name,email,phone,address,password }=req.body||{};
-  const cleanEmail=normalizeEmail(email);
-  const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
-  const [ipLimit,emailLimit]=await Promise.all([
-    consumeAuthRateLimit('register-ip',registrationIp,10,3600),
-    validEmail(cleanEmail)?consumeAuthRateLimit('register-email',cleanEmail,3,3600):Promise.resolve({allowed:true,retryAfter:0})
-  ]);
-  if(!ipLimit.allowed||!emailLimit.allowed){
-    res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
-    return res.status(429).json({error:'Trop de demandes de création de compte. Réessayez plus tard.'});
-  }
-  if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
-  if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
-  if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
-    return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
-  if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+  const b=req.body||{},company=String(b.company||"").trim(),name=String(b.name||"").trim();
+  const email=normalizeEmail(b.email),password=String(b.password||"");
+  const phone=String(b.phone||"").trim(),address=String(b.address||"").trim();
+  const sectorType=String(b.sectorType||"commerce"),ip=String(req.ip||req.socket?.remoteAddress||"unknown");
   try {
-    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});
-    const passwordHash=await bcrypt.hash(password,12);
-    const sent=await createAndSendOtp({
-      email:cleanEmail,
-      purpose:"register",
-      ip:registrationIp,
-      payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),sectorType:["commerce","scolaire","immobilier","pharmacie"].includes(String(req.body?.sectorType||"commerce"))?String(req.body?.sectorType||"commerce"):"commerce",passwordHash}
-    });
-    if(sent.limited)return res.status(429).json({error:"Trop de demandes de code. Réessayez dans quelques minutes."});
-    return res.status(202).json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d'être envoyé à votre adresse e-mail. Saisissez-le pour terminer la création de votre espace."});
-  } catch(error) {
-    return authDeliveryError(error,res);
+    const [ipLimit,emailLimit]=await Promise.all([
+      consumeAuthRateLimit("register-ip",ip,10,3600),
+      validEmail(email)?consumeAuthRateLimit("register-email",email,10,3600):Promise.resolve({allowed:true,retryAfter:0})
+    ]);
+    if(!ipLimit.allowed||!emailLimit.allowed){res.set("Retry-After",String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));return res.status(429).json({error:"Trop de demandes de création de compte. Réessayez plus tard."});}
+    if(!company||!name||!email||!password)return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
+    if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+    if(company.length>160||name.length>120||phone.length>40||address.length>240)return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
+    if(password.length<8||password.length>128)return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez un secteur valide."});
+    const existingSpace=await pool.query("SELECT c.id FROM companies c JOIN users u ON u.id=c.owner_user_id AND u.company_id=c.id WHERE LOWER(c.email)=$1 AND c.sector_type=$2 LIMIT 1",[email,sectorType]);
+    if(existingSpace.rowCount)return res.status(409).json({error:"Vous possédez déjà un espace dans ce secteur. Choisissez Connexion pour y accéder."});
+    const identity=await pool.query("SELECT u.id,u.password_hash FROM users u JOIN companies c ON c.id=u.company_id AND c.owner_user_id=u.id WHERE LOWER(u.email)=$1 AND u.active=TRUE ORDER BY u.created_at ASC LIMIT 1",[email]);
+    let passwordHash;
+    if(identity.rowCount){
+      if(!await bcrypt.compare(password,identity.rows[0].password_hash))return res.status(409).json({error:"Pour ajouter un autre secteur à ce compte, utilisez exactement le même mot de passe."});
+      passwordHash=identity.rows[0].password_hash;
+    }else{
+      const conflicting=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 LIMIT 1",[email]);
+      if(conflicting.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée par un utilisateur. Contactez l'administrateur de votre espace."});
+      passwordHash=await bcrypt.hash(password,12);
+    }
+    const client=await pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email+":"+sectorType]);
+      const duplicate=await client.query("SELECT id FROM companies WHERE LOWER(email)=$1 AND sector_type=$2 LIMIT 1",[email,sectorType]);
+      if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Un espace existe déjà dans ce secteur avec cette adresse e-mail."});}
+      const co=await client.query("INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,sector_type) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6) RETURNING id",[company,name,email,phone,address,sectorType]);
+      const us=await client.query("INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",[co.rows[0].id,name,email,passwordHash]);
+      await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[us.rows[0].id,co.rows[0].id]);
+      const full=await client.query(publicUserQuery+" WHERE u.id=$1 AND u.company_id=$2",[us.rows[0].id,co.rows[0].id]);
+      await client.query("COMMIT");
+      await clearAuthRateLimit("register-email",email);
+      req.session.regenerate(error=>{
+        if(error)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+        req.session.user=safeUser(full.rows[0]);
+        req.session.save(saveError=>{
+          if(saveError)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+          res.status(201).json({user:req.session.user,message:"Votre espace est créé. Bienvenue sur ISMAGLOBAL."});
+        });
+      });
+    }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+    finally{client.release();}
+  }catch(error){
+    if(error.code==="23505")return res.status(409).json({error:"Un espace existe déjà avec cette adresse e-mail dans ce secteur."});
+    console.error("Erreur création espace :",error);res.status(500).json({error:"Impossible de créer votre espace pour le moment. Réessayez."});
   }
 });
 
@@ -436,7 +459,7 @@ app.post("/api/password/reset",async(req,res)=>{
     const user=await client.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
     if(!user.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
     const hash=await bcrypt.hash(password,12);
-    await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[hash,user.rows[0].id]);
+    await client.query("UPDATE users SET password_hash=$1 WHERE LOWER(email)=$2",[hash,email]);
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
     await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.rows[0].id)]);
     await client.query("COMMIT");
@@ -458,11 +481,13 @@ app.post("/api/login",async(req,res)=>{
       return res.status(429).json({error:'Trop de tentatives de connexion. Réessayez après quelques minutes.'});
     }
     if(!validEmail(email)||password.length<1||password.length>128)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
-    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
+      return res.status(401).json({error:"E-mail, mot de passe ou secteur incorrect."});
+    const sectorType=String(req.body?.sectorType||"commerce");
+    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez le secteur auquel vous souhaitez accéder."});
+    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1 AND c.sector_type=$2 ORDER BY u.is_platform_admin DESC,u.id ASC LIMIT 1",[email,sectorType]);
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
-    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!matches)
+    if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
       return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
