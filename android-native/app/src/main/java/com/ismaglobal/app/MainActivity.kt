@@ -17,6 +17,8 @@ import android.graphics.Bitmap
 import android.content.Intent
 import android.content.ClipData
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.graphics.pdf.PdfRenderer
 import java.io.File
 import android.graphics.BitmapFactory
@@ -873,6 +875,14 @@ private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 15 cible SDK 35 : dessin edge-to-edge avec contenu protégé par les insets Compose.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         SessionCookies.initialize(applicationContext)
         setContent { IsmaGlobalApp() }
     }
@@ -1024,7 +1034,10 @@ private fun IsmaGlobalApp() {
         val textScale = appearance.optString("fontScale", "1").toFloatOrNull()?.coerceIn(0.85f, 1.3f) ?: 1f
         val densityScale = if (appearance.optString("density", "comfortable") == "compact") 0.94f else 1f
         CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density * densityScale, density.fontScale * textScale)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
+            color = MaterialTheme.colorScheme.background
+        ) {
             if (loading && user == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (user == null) {
@@ -1179,7 +1192,9 @@ private fun IsmaGlobalApp() {
                                 }
                             }
                         }
-                        Box(Modifier.fillMaxSize()) {
+                        // La zone de travail conserve un espace final pour que le dernier élément
+                        // des formulaires et historiques reste entièrement accessible.
+                        Box(Modifier.fillMaxSize().padding(bottom = 12.dp)) {
                             when (page) {
                                 "dashboard" -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" },
