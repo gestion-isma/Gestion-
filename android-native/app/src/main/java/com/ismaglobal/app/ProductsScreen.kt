@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
+private fun formatProductQuantity(value: Double): String =
+    NumberFormat.getIntegerInstance(Locale.FRANCE).format(value)
+
 @Composable
 fun ProductsScreen(onBack: () -> Unit) {
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
@@ -76,7 +79,7 @@ fun ProductsScreen(onBack: () -> Unit) {
             it.category.contains(query, ignoreCase = true) ||
             it.barcode.contains(query, ignoreCase = true)
     }
-    val money = NumberFormat.getNumberInstance(Locale.FRANCE)
+    val money = NumberFormat.getNumberInstance(Locale.FRANCE).apply { maximumFractionDigits = 0; minimumFractionDigits = 0 }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -128,8 +131,8 @@ fun ProductsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column {
-                                    Text("Stock : ${product.stock}", fontWeight = FontWeight.Bold)
-                                    Text("Seuil : ${product.minStock}", style = MaterialTheme.typography.bodySmall)
+                                    Text("Stock : ${formatProductQuantity(product.stock)}", fontWeight = FontWeight.Bold)
+                                    Text("Seuil : ${formatProductQuantity(product.minStock)}", style = MaterialTheme.typography.bodySmall)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text("${money.format(product.salePrice)} GNF", fontWeight = FontWeight.Bold)
@@ -206,7 +209,7 @@ fun ProductsScreen(onBack: () -> Unit) {
             text = {
                 Column {
                     Text(selected?.name.orEmpty(), fontWeight = FontWeight.SemiBold)
-                    Text("Stock actuel : ${selected?.stock ?: 0}")
+                    Text("Stock actuel : ${formatProductQuantity(selected?.stock ?: 0.0)}")
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(stockDelta, { stockDelta = it }, label = { Text("Écart (+ entrée / - sortie)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(stockReason, { stockReason = it }, label = { Text("Motif obligatoire") }, modifier = Modifier.fillMaxWidth())
