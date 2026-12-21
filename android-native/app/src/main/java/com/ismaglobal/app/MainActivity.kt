@@ -1305,6 +1305,8 @@ private fun DataManagementScreen(onBack: () -> Unit) {
     var summary by remember { mutableStateOf<JSONObject?>(null) }
     var backups by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var audit by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showBackupHistory by remember { mutableStateOf(false) }
+    var showAuditHistory by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1374,24 +1376,36 @@ private fun DataManagementScreen(onBack: () -> Unit) {
             Text("Restaurer depuis une archive JSON")
         }
         if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text("Historique des sauvegardes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
-        if (backups.isEmpty() && !loading) Text("Aucune sauvegarde enregistrée.")
-        backups.forEach { item ->
-            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Column(Modifier.padding(10.dp)) {
-                    Text(item.optString("file_name"), fontWeight = FontWeight.SemiBold)
-                    Text("${item.optString("backup_type")} · ${item.optString("record_count")} enregistrement(s)")
-                    Text(item.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { showBackupHistory = !showBackupHistory }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showBackupHistory) "Masquer l’historique des sauvegardes" else "Afficher l’historique des sauvegardes (${backups.size})")
+        }
+        if (showBackupHistory) {
+            Text("Historique des sauvegardes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            if (backups.isEmpty() && !loading) Text("Aucune sauvegarde enregistrée.")
+            backups.forEach { item ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(item.optString("file_name"), fontWeight = FontWeight.SemiBold)
+                        Text("${item.optString("backup_type")} · ${item.optString("record_count")} enregistrement(s)")
+                        Text(item.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
-        Text("Journal d'activité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
-        audit.take(100).forEach { item ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Text(item.optString("action"), fontWeight = FontWeight.Medium)
-                Text("${item.optString("created_at")} · ${item.optString("details")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { showAuditHistory = !showAuditHistory }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showAuditHistory) "Masquer le journal d’activité" else "Afficher le journal d’activité (${audit.size})")
+        }
+        if (showAuditHistory) {
+            Text("Journal d'activité", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            if (audit.isEmpty() && !loading) Text("Aucune activité disponible.")
+            audit.take(100).forEach { item ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(item.optString("action"), fontWeight = FontWeight.Medium)
+                    Text("${item.optString("created_at")} · ${item.optString("details")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider()
             }
-            HorizontalDivider()
+            if (audit.size > 100) Text("100 entrées affichées sur ${audit.size}.", style = MaterialTheme.typography.labelSmall)
         }
         TextButton(onClick = { refreshData() }, enabled = !loading && !working, modifier = Modifier.fillMaxWidth()) { Text("Actualiser") }
     }
@@ -1642,7 +1656,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
             Text(if (saving) "Création en cours..." else "Créer l'espace entreprise")
         }
         Spacer(Modifier.height(14.dp))
-        Text("Demandes de paiement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Demandes de paiement en attente", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val pending = payments.filter { it.optString("status") == "pending" }
         if (pending.isEmpty()) Text("Aucune demande en attente.")
         pending.forEach { p ->
@@ -1664,6 +1678,24 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { action = "approve"; pendingPayment = p }) { Text("Valider") }
                         OutlinedButton(onClick = { action = "reject"; pendingPayment = p }) { Text("Refuser") }
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = { showPaymentHistory = !showPaymentHistory }, modifier = Modifier.fillMaxWidth()) {
+            val resolvedCount = payments.count { it.optString("status") != "pending" }
+            Text(if (showPaymentHistory) "Masquer l’historique des paiements" else "Afficher l’historique des paiements ($resolvedCount)")
+        }
+        if (showPaymentHistory) {
+            val resolvedPayments = payments.filter { it.optString("status") != "pending" }
+            if (resolvedPayments.isEmpty()) Text("Aucun paiement traité pour le moment.")
+            resolvedPayments.forEach { payment ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(payment.optString("company_name", "Entreprise"), fontWeight = FontWeight.SemiBold)
+                        Text("${payment.optString("amount_gnf")} GNF · ${payment.optString("billing_cycle")} · ${payment.optString("status")}")
+                        Text(payment.optString("created_at"), style = MaterialTheme.typography.bodySmall)
+                        if (payment.optString("rejection_reason").isNotBlank()) Text(payment.optString("rejection_reason"), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -1867,7 +1899,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         OutlinedTextField(email, { email = it }, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(address, { address = it }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
-        Text("Facturation et stock", modifier = Modifier.then(if (initialSection == "modules" || initialSection == "locale") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Facturation et stock", modifier = Modifier.then(if (initialSection == "modules") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(currency, { currency = it }, label = { Text("Devise (ex. GNF)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(invoicePrefix, { invoicePrefix = it }, label = { Text("Préfixe des factures") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(minStock, { minStock = it }, label = { Text("Seuil de stock par défaut") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1876,6 +1908,9 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireCustomer, { requireCustomer = it }); Text("Client obligatoire sur les factures") }
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(requireSupplier, { requireSupplier = it }); Text("Fournisseur obligatoire sur les achats") }
         OutlinedTextField(footer, { footer = it }, label = { Text("Pied de page des documents") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Spacer(Modifier.height(14.dp))
+        Text("Langue et région", modifier = Modifier.then(if (initialSection == "locale") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Ces préférences sont enregistrées pour l'entreprise. La traduction complète des écrans Android reste à finaliser.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PreferenceDropdown("Langue de l'interface", language, listOf("fr" to "Français", "en" to "English", "es" to "Español", "pt" to "Português", "ar" to "العربية")) { language = it }
         PreferenceDropdown("Fuseau horaire", timezone, listOf(
             "Africa/Conakry" to "Guinée — Conakry (GMT)",
@@ -1886,13 +1921,13 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
             "Europe/London" to "Europe — Londres",
             "America/New_York" to "Amérique — New York"
         )) { timezone = it }
+        Spacer(Modifier.height(14.dp))
+        Text("Moyens de paiement", modifier = Modifier.then(if (initialSection == "payments") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         PreferenceDropdown("Moyen de paiement par défaut", defaultPaymentMethod, listOf(
             "Espèces" to "Espèces", "Orange Money" to "Orange Money", "MTN Mobile Money" to "MTN Mobile Money",
             "Visa" to "Visa", "Mastercard" to "Mastercard", "Virement" to "Virement", "Autre" to "Autre"
         )) { defaultPaymentMethod = it }
         Text("Le choix du moyen par défaut ne connecte pas automatiquement un prestataire de paiement.", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(14.dp))
-        Text("Moyens de paiement", modifier = Modifier.then(if (initialSection == "payments") Modifier.bringIntoViewRequester(sectionRequester) else Modifier), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         paymentMethods.forEachIndexed { index, method ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -2172,6 +2207,8 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
 private fun InventoryScreen(onBack: () -> Unit) {
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
+    var showMovementHistory by remember { mutableStateOf(false) }
+    var movementSearch by remember { mutableStateOf("") }
     var selectedProductId by remember { mutableStateOf("") }
     var quantityDelta by remember { mutableStateOf("") }
     var adjustmentReason by remember { mutableStateOf("") }
@@ -2244,17 +2281,32 @@ private fun InventoryScreen(onBack: () -> Unit) {
             }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp)) }
-        OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser le journal") }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (!loading && rows.isEmpty() && error == null) Text("Aucun mouvement de stock enregistré.", modifier = Modifier.padding(top = 20.dp))
-        rows.forEach { item ->
-            ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(item.optString("product_name", "Produit"), fontWeight = FontWeight.SemiBold)
-                    Text("${item.optString("movement_type")} · ${item.optString("quantity")}", color = MaterialTheme.colorScheme.primary)
-                    Text(item.optString("note").ifBlank { "Aucune note" }, style = MaterialTheme.typography.bodySmall)
-                    Text(item.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { showMovementHistory = !showMovementHistory }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showMovementHistory) "Masquer le journal des mouvements" else "Afficher le journal des mouvements (${rows.size})")
+        }
+        if (showMovementHistory) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Journal des mouvements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
+            }
+            OutlinedTextField(movementSearch, { movementSearch = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Rechercher un mouvement") }, singleLine = true)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val filteredMovements = rows.filter { item ->
+                listOf(item.optString("product_name"), item.optString("movement_type"), item.optString("quantity"),
+                    item.optString("note"), item.optString("created_at")).any { it.contains(movementSearch, ignoreCase = true) }
+            }
+            if (!loading && rows.isEmpty() && error == null) Text("Aucun mouvement de stock enregistré.", modifier = Modifier.padding(top = 20.dp))
+            if (!loading && rows.isNotEmpty() && filteredMovements.isEmpty()) Text("Aucun mouvement ne correspond à votre recherche.")
+            filteredMovements.forEach { item ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(item.optString("product_name", "Produit"), fontWeight = FontWeight.SemiBold)
+                        Text("${item.optString("movement_type")} · ${item.optString("quantity")}", color = MaterialTheme.colorScheme.primary)
+                        Text(item.optString("note").ifBlank { "Aucune note" }, style = MaterialTheme.typography.bodySmall)
+                        Text(item.optString("created_at"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
