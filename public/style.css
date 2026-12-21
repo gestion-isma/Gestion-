@@ -992,3 +992,10 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .platform-note{margin:20px 0 0;color:var(--muted);font-size:12px}
 @media(max-width:1050px){.platform-space-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.platform-spaces{padding:42px 20px}.platform-space-grid{grid-template-columns:1fr;gap:12px}.platform-space-card{min-height:0;padding:20px}.platform-space-card p{margin-bottom:16px}.platform-space-card button,.space-contact-link{margin-top:4px}.platform-spaces>h2{font-size:27px}}
+
+
+/* Identité visuelle propre à chaque espace entreprise */
+.company-chip{display:flex;align-items:center;gap:9px;min-width:0}
+.company-chip-logo{width:34px;height:34px;flex:0 0 34px;object-fit:contain;border-radius:8px;background:#fff;padding:3px;border:1px solid #e2e8f0}
+.company-chip-logo.hidden{display:none}
+.company-chip #companyLabel{min-width:0;overflow-wrap:anywhere}
