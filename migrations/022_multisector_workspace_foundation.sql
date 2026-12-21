@@ -16,6 +16,8 @@ BEGIN
   END IF;
 END $$;
 
+CREATE UNIQUE INDEX IF NOT EXISTS users_id_company_uidx ON users(id, company_id);
+
 CREATE INDEX IF NOT EXISTS companies_sector_status_idx
   ON companies(sector_type, status, created_at DESC);
 
@@ -76,8 +78,9 @@ CREATE TABLE IF NOT EXISTS school_fee_payments (
   amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
   payment_method TEXT NOT NULL DEFAULT 'Espèces',
   reference TEXT,
-  received_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  received_by INTEGER,
   paid_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(received_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL,
   FOREIGN KEY(enrollment_id, company_id)
     REFERENCES school_enrollments(id, company_id) ON DELETE CASCADE
 );
@@ -140,8 +143,9 @@ CREATE TABLE IF NOT EXISTS real_estate_rent_payments (
   amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
   payment_method TEXT NOT NULL DEFAULT 'Espèces',
   reference TEXT,
-  received_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  received_by INTEGER,
   paid_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(received_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL,
   FOREIGN KEY(lease_id, company_id)
     REFERENCES real_estate_leases(id, company_id) ON DELETE CASCADE,
   CHECK (period_end >= period_start)
@@ -182,8 +186,9 @@ CREATE TABLE IF NOT EXISTS pharmacy_batch_movements (
     CHECK (movement_type IN ('receipt','sale','return','loss','adjustment','expiry')),
   quantity NUMERIC(14,3) NOT NULL CHECK (quantity > 0),
   note TEXT,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by INTEGER,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(created_by, company_id) REFERENCES users(id, company_id) ON DELETE SET NULL,
   FOREIGN KEY(batch_id, company_id)
     REFERENCES pharmacy_batches(id, company_id) ON DELETE CASCADE
 );
