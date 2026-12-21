@@ -153,6 +153,7 @@ const safeUser = (u) => ({
   companyName: u.company_name,
   name: u.full_name,
   email: u.email,
+  sectorType: u.sector_type || 'commerce',
   role: u.role,
   isPlatformAdmin: Boolean(u.is_platform_admin),
   platformAdminType: u.platform_admin_type || 'owner',
@@ -204,7 +205,7 @@ const requireAuth = async (req, res, next) => {
 // Toutes les API métier passent par la même vérification d'identité, de statut et d'abonnement.
 // Les routes d'authentification restent accessibles ; le portail central garde son propre contrôle.
 const API_ACCESS_EXEMPT_PATHS = new Set([
-  '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
+  '/api/register', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me'
 ]);
 app.use('/api', (req, res, next) => {
@@ -218,7 +219,7 @@ const cleanNumber = (value) => {
   return Number.isFinite(n) ? n : 0;
 };
 const publicUserQuery = `
-  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id
+  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id, c.sector_type AS sector_type
   FROM users u JOIN companies c ON c.id = u.company_id
 `;
 
@@ -322,88 +323,59 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 }
 
 app.post("/api/register", async (req,res) => {
-  const { company,name,email,phone,address,password }=req.body||{};
-  const cleanEmail=normalizeEmail(email);
-  const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
-  const [ipLimit,emailLimit]=await Promise.all([
-    consumeAuthRateLimit('register-ip',registrationIp,10,3600),
-    validEmail(cleanEmail)?consumeAuthRateLimit('register-email',cleanEmail,3,3600):Promise.resolve({allowed:true,retryAfter:0})
-  ]);
-  if(!ipLimit.allowed||!emailLimit.allowed){
-    res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
-    return res.status(429).json({error:'Trop de demandes de création de compte. Réessayez plus tard.'});
-  }
-  if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
-  if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
-  if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
-    return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
-  if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+  const b=req.body||{},company=String(b.company||"").trim(),name=String(b.name||"").trim();
+  const email=normalizeEmail(b.email),password=String(b.password||"");
+  const phone=String(b.phone||"").trim(),address=String(b.address||"").trim();
+  const sectorType=String(b.sectorType||"commerce"),ip=String(req.ip||req.socket?.remoteAddress||"unknown");
   try {
-    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});
-    const passwordHash=await bcrypt.hash(password,12);
-    const sent=await createAndSendOtp({
-      email:cleanEmail,
-      purpose:"register",
-      ip:registrationIp,
-      payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),passwordHash}
-    });
-    if(sent.limited)return res.status(429).json({error:"Trop de demandes de code. Réessayez dans quelques minutes."});
-    return res.status(202).json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d'être envoyé à votre adresse e-mail. Saisissez-le pour terminer la création de votre espace."});
-  } catch(error) {
-    return authDeliveryError(error,res);
-  }
-});
-
-app.post("/api/register/verify",async(req,res)=>{
-  const email=normalizeEmail(req.body?.email),code=String(req.body?.code||"").trim();
-  if(!validEmail(email)||!/^[0-9]{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
-  const client=await pool.connect();
-  let committed=false;
-  try{
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email]);
-    const challenge=await getValidOtpForUpdate(client,email,"register",code);
-    if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
-    if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
-    const payload=challenge.payload||{};
-    if(!payload.company||!payload.name||!payload.passwordHash||!/^\$2[aby]\$/.test(payload.passwordHash)){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE id=$1",[challenge.id]);
-      await client.query("COMMIT");committed=true;
-      return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
+    const [ipLimit,emailLimit]=await Promise.all([
+      consumeAuthRateLimit("register-ip",ip,30,3600),
+      validEmail(email)?consumeAuthRateLimit("register-email",email,20,3600):Promise.resolve({allowed:true,retryAfter:0})
+    ]);
+    if(!ipLimit.allowed||!emailLimit.allowed){res.set("Retry-After",String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));return res.status(429).json({error:"Trop de demandes de création de compte. Réessayez plus tard."});}
+    if(!company||!name||!email||!password)return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
+    if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+    if(company.length>160||name.length>120||phone.length>40||address.length>240)return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
+    if(password.length<8||password.length>128)return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez un secteur valide."});
+    const existingSpace=await pool.query("SELECT c.id FROM companies c JOIN users u ON u.id=c.owner_user_id AND u.company_id=c.id WHERE LOWER(c.email)=$1 AND c.sector_type=$2 LIMIT 1",[email,sectorType]);
+    if(existingSpace.rowCount)return res.status(409).json({error:"Vous possédez déjà un espace dans ce secteur. Choisissez Connexion pour y accéder."});
+    const identity=await pool.query("SELECT u.id,u.password_hash FROM users u JOIN companies c ON c.id=u.company_id AND c.owner_user_id=u.id WHERE LOWER(u.email)=$1 AND u.active=TRUE ORDER BY u.created_at ASC LIMIT 1",[email]);
+    let passwordHash;
+    if(identity.rowCount){
+      if(!await bcrypt.compare(password,identity.rows[0].password_hash))return res.status(409).json({error:"Pour ajouter un autre secteur à ce compte, utilisez exactement le même mot de passe."});
+      passwordHash=identity.rows[0].password_hash;
+    }else{
+      const conflicting=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 LIMIT 1",[email]);
+      if(conflicting.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée par un utilisateur. Contactez l'administrateur de votre espace."});
+      passwordHash=await bcrypt.hash(password,12);
     }
-    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
-    if(existing.rowCount){
-      await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
-      await client.query("COMMIT");committed=true;
-      return res.status(409).json({error:"Cette adresse e-mail vient d'être utilisée. Connectez-vous ou recommencez avec une autre adresse."});
-    }
-    const companyResult=await client.query(
-      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
-      [payload.company,payload.name,email,payload.phone||"",payload.address||""]
-    );
-    const userResult=await client.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",
-      [companyResult.rows[0].id,payload.name,email,payload.passwordHash]
-    );
-    await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
-    await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
-    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
-    await client.query("COMMIT");committed=true;
-    req.session.regenerate(error=>{
-      if(error)return res.status(500).json({error:"Votre adresse est vérifiée et le compte est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-      req.session.user=safeUser(full.rows[0]);
-      req.session.save(saveError=>{
-        if(saveError)return res.status(500).json({error:"Votre compte est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-        res.status(201).json({user:req.session.user,redirect:"/",message:"Votre adresse e-mail est vérifiée et votre espace ISMAGLOBAL est créé."});
+    const client=await pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:email:"+email]);
+      const duplicate=await client.query("SELECT id FROM companies WHERE LOWER(email)=$1 AND sector_type=$2 LIMIT 1",[email,sectorType]);
+      if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Un espace existe déjà dans ce secteur avec cette adresse e-mail."});}
+      const co=await client.query("INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,sector_type) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6) RETURNING id",[company,name,email,phone,address,sectorType]);
+      const us=await client.query("INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",[co.rows[0].id,name,email,passwordHash]);
+      await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[us.rows[0].id,co.rows[0].id]);
+      const full=await client.query(publicUserQuery+" WHERE u.id=$1 AND u.company_id=$2",[us.rows[0].id,co.rows[0].id]);
+      await client.query("COMMIT");
+      await clearAuthRateLimit("register-email",email);
+      req.session.regenerate(error=>{
+        if(error)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+        req.session.user=safeUser(full.rows[0]);
+        req.session.save(saveError=>{
+          if(saveError)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+          res.status(201).json({user:req.session.user,message:"Votre espace est créé. Bienvenue sur ISMAGLOBAL."});
+        });
       });
-    });
+    }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+    finally{client.release();}
   }catch(error){
-    if(!committed)await client.query("ROLLBACK").catch(()=>{});
-    if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL."});
-    console.error("Erreur vérification inscription :",error);
-    res.status(500).json({error:"Impossible de terminer la création du compte. Réessayez."});
-  }finally{client.release();}
+    if(error.code==="23505")return res.status(409).json({error:"Un espace existe déjà avec cette adresse e-mail dans ce secteur."});
+    console.error("Erreur création espace :",error);res.status(500).json({error:"Impossible de créer votre espace pour le moment. Réessayez."});
+  }
 });
 
 app.post("/api/password/forgot",async(req,res)=>{
@@ -436,7 +408,7 @@ app.post("/api/password/reset",async(req,res)=>{
     const user=await client.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
     if(!user.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
     const hash=await bcrypt.hash(password,12);
-    await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[hash,user.rows[0].id]);
+    await client.query("UPDATE users SET password_hash=$1 WHERE LOWER(email)=$2",[hash,email]);
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
     await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.rows[0].id)]);
     await client.query("COMMIT");
@@ -458,12 +430,14 @@ app.post("/api/login",async(req,res)=>{
       return res.status(429).json({error:'Trop de tentatives de connexion. Réessayez après quelques minutes.'});
     }
     if(!validEmail(email)||password.length<1||password.length>128)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
-    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
+      return res.status(401).json({error:"E-mail, mot de passe ou secteur incorrect."});
+    const sectorType=String(req.body?.sectorType||"commerce");
+    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez le secteur auquel vous souhaitez accéder."});
+    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1 AND c.sector_type=$2 ORDER BY u.is_platform_admin DESC,u.id ASC LIMIT 1",[email,sectorType]);
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
-    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!matches)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+    if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
+      return res.status(401).json({error:"E-mail, mot de passe ou secteur incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
       if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
@@ -524,6 +498,288 @@ const requirePermission = permission => async (req,res,next) => {
   catch(e){ console.error('Permission:',e); return res.status(503).json({error:'Vérification des permissions indisponible.'}); }
 };
 
+const requireSector = sector => async (req,res,next) => {
+  try {
+    const result=await pool.query("SELECT sector_type FROM companies WHERE id=$1",[companyId(req)]);
+    if(!result.rowCount) return res.status(404).json({error:"Espace entreprise introuvable."});
+    if(result.rows[0].sector_type!==sector) return res.status(403).json({error:"Cette fonctionnalité n'est pas disponible dans votre espace."});
+    next();
+  } catch(error) { console.error("Vérification du secteur :",error); res.status(503).json({error:"Impossible de vérifier votre espace."}); }
+};
+
+// Premier module scolaire : classes, élèves, inscriptions et frais.
+app.get("/api/school/overview", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const cid=companyId(req);
+    const [classes,students,enrollments,payments]=await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS count FROM school_classes WHERE company_id=$1 AND active=TRUE",[cid]),
+      pool.query("SELECT COUNT(*)::int AS count FROM school_students WHERE company_id=$1 AND active=TRUE",[cid]),
+      pool.query("SELECT COUNT(*)::int AS count FROM school_enrollments WHERE company_id=$1 AND status='active'",[cid]),
+      pool.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) AS total FROM school_fee_payments WHERE company_id=$1",[cid])
+    ]);
+    res.json({classes:classes.rows[0].count,students:students.rows[0].count,enrollments:enrollments.rows[0].count,feesCollected:payments.rows[0].total});
+  } catch(error) { console.error("Tableau scolaire :",error); res.status(500).json({error:"Impossible de charger le tableau scolaire."}); }
+});
+
+app.get("/api/school/classes", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,name,school_year,section,room,capacity,active,created_at FROM school_classes WHERE company_id=$1 ORDER BY school_year DESC,name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Classes scolaires :",error); res.status(500).json({error:"Impossible de charger les classes."}); }
+});
+
+app.post("/api/school/classes", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const {name,schoolYear,section,room,capacity}=req.body||{};
+  const cleanName=String(name||"").trim(),year=String(schoolYear||"").trim(),cap=capacity===""||capacity==null?null:Number(capacity);
+  if(!cleanName||!year||cleanName.length>100||year.length>20||!((cap===null)||(Number.isInteger(cap)&&cap>=0&&cap<=10000))) return res.status(400).json({error:"Renseignez un nom de classe, une année scolaire et une capacité valide."});
+  try {
+    const result=await pool.query("INSERT INTO school_classes(company_id,name,school_year,section,room,capacity) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[companyId(req),cleanName,year,String(section||"").trim()||null,String(room||"").trim()||null,cap]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Cette classe existe déjà pour cette année scolaire."});
+    console.error("Création classe :",error); res.status(500).json({error:"Impossible d'enregistrer la classe."});
+  }
+});
+
+app.get("/api/school/students", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT s.id,s.student_number,s.first_name,s.last_name,s.birth_date,s.guardian_name,s.guardian_phone,s.active,e.id AS enrollment_id,c.name AS class_name,e.school_year,e.status AS enrollment_status FROM school_students s LEFT JOIN school_enrollments e ON e.student_id=s.id AND e.company_id=s.company_id AND e.status='active' LEFT JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id WHERE s.company_id=$1 ORDER BY s.last_name,s.first_name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Élèves scolaires :",error); res.status(500).json({error:"Impossible de charger les élèves."}); }
+});
+
+app.post("/api/school/students", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{}, first=String(b.firstName||"").trim(), last=String(b.lastName||"").trim(), number=String(b.studentNumber||"").trim();
+  if(!first||!last||!number||first.length>100||last.length>100||number.length>60) return res.status(400).json({error:"Le matricule, le prénom et le nom de l'élève sont obligatoires."});
+  if(b.birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.birthDate))) return res.status(400).json({error:"Date de naissance invalide."});
+  try {
+    const result=await pool.query("INSERT INTO school_students(company_id,student_number,first_name,last_name,birth_date,gender,guardian_name,guardian_phone,address) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",[companyId(req),number,first,last,b.birthDate||null,String(b.gender||"").trim()||null,String(b.guardianName||"").trim()||null,String(b.guardianPhone||"").trim()||null,String(b.address||"").trim()||null]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Ce matricule existe déjà dans votre établissement."});
+    console.error("Création élève :",error); res.status(500).json({error:"Impossible d'enregistrer l'élève."});
+  }
+});
+
+app.post("/api/school/enrollments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},studentId=Number(b.studentId),classId=Number(b.classId),year=String(b.schoolYear||"").trim(),amountDue=b.amountDue===""||b.amountDue==null?0:Number(b.amountDue);
+  if(!Number.isSafeInteger(studentId)||studentId<=0||!Number.isSafeInteger(classId)||classId<=0||!year||year.length>20||!Number.isFinite(amountDue)||amountDue<0||amountDue>1000000000000) return res.status(400).json({error:"Sélectionnez un élève, une classe, une année et des frais valides."});
+  try {
+    const result=await pool.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year,amount_due) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),studentId,classId,year,amountDue]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23503") return res.status(400).json({error:"L'élève ou la classe sélectionnée n'appartient pas à cet établissement."});
+    if(error.code==="23505") return res.status(409).json({error:"Cet élève est déjà inscrit pour cette année scolaire."});
+    console.error("Inscription scolaire :",error); res.status(500).json({error:"Impossible d'inscrire l'élève."});
+  }
+});
+
+app.get("/api/school/enrollments", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query(`SELECT e.id,e.school_year,e.status,e.enrolled_at,e.amount_due,
+      COALESCE(SUM(p.amount),0)::numeric(14,2) AS amount_paid,
+      GREATEST(e.amount_due-COALESCE(SUM(p.amount),0),0)::numeric(14,2) AS balance_due,
+      s.student_number,s.first_name,s.last_name,c.name AS class_name
+      FROM school_enrollments e
+      JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id
+      JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id
+      LEFT JOIN school_fee_payments p ON p.enrollment_id=e.id AND p.company_id=e.company_id
+      WHERE e.company_id=$1
+      GROUP BY e.id,s.student_number,s.first_name,s.last_name,c.name
+      ORDER BY e.created_at DESC LIMIT 500`,[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Inscriptions scolaires :",error); res.status(500).json({error:"Impossible de charger les inscriptions."}); }
+});
+
+app.get("/api/school/payments", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query(`SELECT p.id,p.label,p.amount,p.payment_method,p.reference,p.paid_at,
+      s.student_number,s.first_name,s.last_name,c.name AS class_name,e.school_year,
+      u.full_name AS received_by_name
+      FROM school_fee_payments p
+      JOIN school_enrollments e ON e.id=p.enrollment_id AND e.company_id=p.company_id
+      JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id
+      JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id
+      LEFT JOIN users u ON u.id=p.received_by AND u.company_id=p.company_id
+      WHERE p.company_id=$1 ORDER BY p.paid_at DESC,p.id DESC LIMIT 500`,[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Historique paiements scolaires :",error); res.status(500).json({error:"Impossible de charger les paiements scolaires."}); }
+});
+
+app.post("/api/school/payments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},enrollmentId=Number(b.enrollmentId),amount=Number(b.amount),label=String(b.label||"").trim(),method=String(b.paymentMethod||"Espèces").trim();
+  const methods=["Espèces","Orange Money","MTN Mobile Money","Virement","Carte bancaire","Autre"];
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!label||label.length>120||!Number.isFinite(amount)||amount<=0||amount>1000000000000||!methods.includes(method)) return res.status(400).json({error:"Vérifiez l'inscription, le motif, le montant et le mode de paiement."});
+  try {
+    const result=await pool.query("INSERT INTO school_fee_payments(company_id,enrollment_id,label,amount,payment_method,reference,received_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[companyId(req),enrollmentId,label,amount,method,String(b.reference||"").trim()||null,req.session.user.id]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23503") return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
+    console.error("Paiement scolaire :",error); res.status(500).json({error:"Impossible d'enregistrer le paiement."});
+  }
+});
+
+
+app.get("/api/school/staff", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,staff_number,first_name,last_name,staff_role,phone,email,active,created_at FROM school_staff WHERE company_id=$1 ORDER BY last_name,first_name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Personnel scolaire :",error); res.status(500).json({error:"Impossible de charger le personnel."}); }
+});
+app.post("/api/school/staff", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},number=String(b.staffNumber||"").trim(),first=String(b.firstName||"").trim(),last=String(b.lastName||"").trim(),role=String(b.staffRole||"").trim();
+  if(!number||!first||!last||!role||number.length>60||first.length>100||last.length>100||role.length>80) return res.status(400).json({error:"Le matricule, le prénom, le nom et la fonction sont obligatoires."});
+  try {
+    const result=await pool.query("INSERT INTO school_staff(company_id,staff_number,first_name,last_name,staff_role,phone,email) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[companyId(req),number,first,last,role,String(b.phone||"").trim()||null,String(b.email||"").trim()||null]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Ce matricule existe déjà dans votre établissement."});
+    console.error("Ajout personnel scolaire :",error); res.status(500).json({error:"Impossible d'enregistrer ce membre du personnel."});
+  }
+});
+app.get("/api/school/subjects", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,name,code,active FROM school_subjects WHERE company_id=$1 ORDER BY name",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Matières scolaires :",error); res.status(500).json({error:"Impossible de charger les matières."}); }
+});
+app.post("/api/school/subjects", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const name=String(req.body?.name||"").trim(),code=String(req.body?.code||"").trim();
+  if(!name||name.length>100||code.length>30) return res.status(400).json({error:"Renseignez un nom de matière valide."});
+  try {
+    const result=await pool.query("INSERT INTO school_subjects(company_id,name,code) VALUES($1,$2,$3) RETURNING *",[companyId(req),name,code||null]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23505") return res.status(409).json({error:"Cette matière ou ce code existe déjà."});
+    console.error("Ajout matière :",error); res.status(500).json({error:"Impossible d'enregistrer la matière."});
+  }
+});
+app.get("/api/school/attendance", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT a.id,a.attendance_date,a.status,a.note,e.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name FROM school_attendance a JOIN school_enrollments e ON e.id=a.enrollment_id AND e.company_id=a.company_id JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id WHERE a.company_id=$1 ORDER BY a.attendance_date DESC,a.created_at DESC LIMIT 500",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Présences scolaires :",error); res.status(500).json({error:"Impossible de charger les présences."}); }
+});
+app.post("/api/school/attendance", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},enrollmentId=Number(b.enrollmentId),date=String(b.attendanceDate||"").trim(),status=String(b.status||"").trim(),note=String(b.note||"").trim();
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["present","absent","late","excused"].includes(status)) return res.status(400).json({error:"Vérifiez l'inscription, la date et le statut de présence."});
+  try {
+    const result=await pool.query("INSERT INTO school_attendance(company_id,enrollment_id,attendance_date,status,note,recorded_by) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id,enrollment_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by RETURNING *",[companyId(req),enrollmentId,date,status,note||null,req.session.user.id]);
+    res.status(201).json(result.rows[0]);
+  } catch(error) {
+    if(error.code==="23503") return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
+    console.error("Enregistrement présence :",error); res.status(500).json({error:"Impossible d'enregistrer la présence."});
+  }
+});
+
+
+app.get("/api/school/timetable", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT t.id,t.weekday,t.starts_at,t.ends_at,t.room,c.id AS class_id,c.name AS class_name,c.school_year,sub.id AS subject_id,sub.name AS subject_name,st.id AS staff_id,st.first_name AS staff_first_name,st.last_name AS staff_last_name FROM school_timetable t JOIN school_classes c ON c.id=t.class_id AND c.company_id=t.company_id JOIN school_subjects sub ON sub.id=t.subject_id AND sub.company_id=t.company_id LEFT JOIN school_staff st ON st.id=t.staff_id AND st.company_id=t.company_id WHERE t.company_id=$1 ORDER BY t.weekday,t.starts_at",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Emploi du temps :",error); res.status(500).json({error:"Impossible de charger les emplois du temps."}); }
+});
+app.post("/api/school/timetable", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},classId=Number(b.classId),subjectId=Number(b.subjectId),staffId=b.staffId?Number(b.staffId):null,weekday=Number(b.weekday),start=String(b.startsAt||""),end=String(b.endsAt||""),room=String(b.room||"").trim();
+  if(!Number.isSafeInteger(classId)||!Number.isSafeInteger(subjectId)||!(staffId===null||Number.isSafeInteger(staffId))||!Number.isInteger(weekday)||weekday<1||weekday>6||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(start)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end)||end<=start) return res.status(400).json({error:"Vérifiez la classe, la matière, le jour et les horaires."});
+  try {
+    const result=await pool.query("INSERT INTO school_timetable(company_id,class_id,subject_id,staff_id,weekday,starts_at,ends_at,room) SELECT $1,c.id,s.id,st.id,$4,$5::time,$6::time,$7 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id LEFT JOIN school_staff st ON st.id=$8 AND st.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 AND ($8::bigint IS NULL OR st.id IS NOT NULL) RETURNING *",[companyId(req),classId,subjectId,weekday,start,end,room||null,staffId]);
+    if(!result.rowCount)return res.status(400).json({error:"La classe, la matière ou l'enseignant sélectionné est invalide."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Création emploi du temps :",error); res.status(500).json({error:"Impossible d'enregistrer ce créneau."}); }
+});
+app.get("/api/school/exams", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT e.id,e.title,e.exam_date,e.max_score,e.coefficient,c.id AS class_id,c.name AS class_name,s.id AS subject_id,s.name AS subject_name FROM school_exams e JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id JOIN school_subjects s ON s.id=e.subject_id AND s.company_id=e.company_id WHERE e.company_id=$1 ORDER BY e.exam_date DESC,e.title",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Examens scolaires :",error); res.status(500).json({error:"Impossible de charger les examens."}); }
+});
+app.post("/api/school/exams", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},classId=Number(b.classId),subjectId=Number(b.subjectId),title=String(b.title||"").trim(),date=String(b.examDate||""),max=Number(b.maxScore||20),coef=Number(b.coefficient||1);
+  if(!Number.isSafeInteger(classId)||!Number.isSafeInteger(subjectId)||!title||title.length>120||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isFinite(max)||max<=0||max>100000||!Number.isFinite(coef)||coef<=0||coef>1000) return res.status(400).json({error:"Vérifiez le titre, la date, la classe, la matière et le barème."});
+  try {
+    const result=await pool.query("INSERT INTO school_exams(company_id,class_id,subject_id,title,exam_date,max_score,coefficient,term) SELECT $1,c.id,s.id,$4,$5,$6,$7,$8 FROM school_classes c JOIN school_subjects s ON s.id=$3 AND s.company_id=c.company_id WHERE c.id=$2 AND c.company_id=$1 RETURNING *",[companyId(req),classId,subjectId,title,date,max,coef,String(b.term||"Trimestre 1").trim()]);
+    if(!result.rowCount)return res.status(400).json({error:"La classe ou la matière sélectionnée est invalide."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Création examen :",error); res.status(500).json({error:"Impossible d'enregistrer cet examen."}); }
+});
+app.get("/api/school/grades", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT g.id,g.score,g.comment,e.id AS exam_id,e.title AS exam_title,e.max_score,e.coefficient,s.student_number,s.first_name,s.last_name,c.name AS class_name,en.id AS enrollment_id FROM school_grades g JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id JOIN school_enrollments en ON en.id=g.enrollment_id AND en.company_id=g.company_id JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id WHERE g.company_id=$1 ORDER BY e.exam_date DESC,s.last_name,s.first_name LIMIT 1000",[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Notes scolaires :",error); res.status(500).json({error:"Impossible de charger les notes."}); }
+});
+app.post("/api/school/grades", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const b=req.body||{},examId=Number(b.examId),enrollmentId=Number(b.enrollmentId),score=Number(b.score),comment=String(b.comment||"").trim();
+  if(!Number.isSafeInteger(examId)||!Number.isSafeInteger(enrollmentId)||!Number.isFinite(score)||score<0||comment.length>500) return res.status(400).json({error:"Vérifiez l'examen, l'élève et la note."});
+  try {
+    const result=await pool.query("INSERT INTO school_grades(company_id,exam_id,enrollment_id,score,comment,entered_by) SELECT $1,e.id,en.id,$4,$5,$6 FROM school_exams e JOIN school_enrollments en ON en.id=$3 AND en.company_id=e.company_id AND en.class_id=e.class_id WHERE e.id=$2 AND e.company_id=$1 AND $4<=e.max_score ON CONFLICT(company_id,exam_id,enrollment_id) DO UPDATE SET score=EXCLUDED.score,comment=EXCLUDED.comment,entered_by=EXCLUDED.entered_by RETURNING *",[companyId(req),examId,enrollmentId,score,comment||null,req.session.user.id]);
+    if(!result.rowCount)return res.status(400).json({error:"L'élève doit être inscrit dans la classe de l'examen et la note ne doit pas dépasser le barème."});
+    res.status(201).json(result.rows[0]);
+  } catch(error) { console.error("Enregistrement note :",error); res.status(500).json({error:"Impossible d'enregistrer cette note."}); }
+});
+app.get("/api/school/report-cards", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  const term=String(req.query.term||"").trim();
+  try {
+    const result=await pool.query(`
+      WITH subject_marks AS (
+        SELECT en.id AS enrollment_id, en.company_id, e.term, e.subject_id, sub.name AS subject_name,
+          ROUND((SUM(g.score*20/e.max_score*e.coefficient)/NULLIF(SUM(e.coefficient),0))::numeric,2) AS average_20,
+          COUNT(g.id)::int AS evaluations, SUM(e.coefficient)::numeric AS coefficient_total
+        FROM school_enrollments en
+        JOIN school_grades g ON g.enrollment_id=en.id AND g.company_id=en.company_id
+        JOIN school_exams e ON e.id=g.exam_id AND e.company_id=g.company_id
+        JOIN school_subjects sub ON sub.id=e.subject_id AND sub.company_id=e.company_id
+        WHERE en.company_id=$1 AND ($2='' OR e.term=$2)
+        GROUP BY en.id,en.company_id,e.term,e.subject_id,sub.name
+      ), totals AS (
+        SELECT enrollment_id,company_id,term,
+          ROUND((SUM(average_20*coefficient_total)/NULLIF(SUM(coefficient_total),0))::numeric,2) AS average_20,
+          SUM(evaluations)::int AS grade_count,COUNT(*)::int AS subjects_count,
+          jsonb_agg(jsonb_build_object('subject',subject_name,'average',average_20,'evaluations',evaluations) ORDER BY subject_name) AS subjects
+        FROM subject_marks GROUP BY enrollment_id,company_id,term
+      ), ranked AS (
+        SELECT t.*, DENSE_RANK() OVER(PARTITION BY en.class_id,en.school_year,t.term ORDER BY t.average_20 DESC NULLS LAST) AS class_rank
+        FROM totals t JOIN school_enrollments en ON en.id=t.enrollment_id AND en.company_id=t.company_id
+      )
+      SELECT en.id AS enrollment_id,s.student_number,s.first_name,s.last_name,c.name AS class_name,
+        en.school_year,r.term,COALESCE(r.grade_count,0)::int AS grade_count,
+        COALESCE(r.subjects_count,0)::int AS subjects_count,r.average_20,r.class_rank,
+        COALESCE(r.subjects,'[]'::jsonb) AS subjects,
+        COALESCE(n.teacher_appreciation,'') AS teacher_appreciation,
+        COALESCE(n.conduct,'') AS conduct,COALESCE(n.council_decision,'') AS council_decision
+      FROM school_enrollments en
+      JOIN school_students s ON s.id=en.student_id AND s.company_id=en.company_id
+      JOIN school_classes c ON c.id=en.class_id AND c.company_id=en.company_id
+      LEFT JOIN ranked r ON r.enrollment_id=en.id AND r.company_id=en.company_id
+      LEFT JOIN school_report_card_notes n ON n.enrollment_id=en.id AND n.company_id=en.company_id AND n.term=COALESCE(r.term,$2)
+      WHERE en.company_id=$1 AND ($2='' OR r.term=$2 OR r.term IS NULL)
+      ORDER BY en.school_year DESC,c.name,s.last_name,s.first_name
+    `,[companyId(req),term]);
+    res.json(result.rows);
+  } catch(error) { console.error("Bulletins scolaires :",error); res.status(500).json({error:"Impossible de générer les bulletins scolaires."}); }
+});
+app.put("/api/school/report-cards/:enrollmentId", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
+  const enrollmentId=Number(req.params.enrollmentId),term=String(req.body?.term||"").trim();
+  const appreciation=String(req.body?.teacherAppreciation||"").trim(),conduct=String(req.body?.conduct||"").trim(),decision=String(req.body?.councilDecision||"").trim();
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!term||term.length>40||appreciation.length>1000||conduct.length>300||decision.length>300)
+    return res.status(400).json({error:"Vérifiez la période et les appréciations du bulletin."});
+  try {
+    const result=await pool.query(`INSERT INTO school_report_card_notes(company_id,enrollment_id,term,teacher_appreciation,conduct,council_decision,updated_by)
+      SELECT $1,en.id,$3,$4,$5,$6,$7 FROM school_enrollments en WHERE en.id=$2 AND en.company_id=$1
+      ON CONFLICT(company_id,enrollment_id,term) DO UPDATE SET teacher_appreciation=EXCLUDED.teacher_appreciation,conduct=EXCLUDED.conduct,council_decision=EXCLUDED.council_decision,updated_by=EXCLUDED.updated_by,updated_at=NOW()
+      RETURNING *`,[companyId(req),enrollmentId,term,appreciation||null,conduct||null,decision||null,req.session.user.id]);
+    if(!result.rowCount)return res.status(404).json({error:"Inscription scolaire introuvable."});
+    res.json(result.rows[0]);
+  } catch(error) { console.error("Appréciation bulletin :",error); res.status(500).json({error:"Impossible d'enregistrer les appréciations."}); }
+});
+app.get("/api/workspace", requirePermission("dashboard.view"), async (req,res) => {
+  try {
+    const result=await pool.query("SELECT id,name,sector_type FROM companies WHERE id=$1",[companyId(req)]);
+    if(!result.rowCount)return res.status(404).json({error:"Espace entreprise introuvable."});
+    res.json({id:result.rows[0].id,name:result.rows[0].name,sectorType:result.rows[0].sector_type||"commerce"});
+  } catch(error) { console.error("Espace actif :",error); res.status(500).json({error:"Impossible de charger votre espace."}); }
+});
 
 app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) => {
   try {

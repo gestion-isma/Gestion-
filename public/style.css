@@ -971,3 +971,98 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 @media(prefers-reduced-motion:reduce){
  .public-nav a,.feature-grid article{transition:none}
 }
+
+
+/* ISMAGLOBAL — plateforme multisectorielle */
+.platform-hero-cta{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
+.platform-spaces{padding-top:64px;padding-bottom:68px}
+.platform-spaces>h2{margin:10px 0 12px;font-size:clamp(27px,4vw,38px);letter-spacing:-1.2px;color:var(--navy)}
+.platform-intro{max-width:720px;color:var(--muted);line-height:1.75;margin:0 0 28px}
+.platform-space-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.platform-space-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-height:290px;padding:23px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:var(--shadow)}
+.platform-space-active{border-color:#9bbcff;box-shadow:0 12px 35px rgba(37,99,235,.10)}
+.platform-space-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:14px;background:#edf3ff;color:#2459ad;font-size:27px;font-weight:800}
+.platform-space-status{margin-top:17px;padding:5px 9px;border-radius:20px;background:#e8f7ef;color:#167447;font-size:10px;font-weight:800;letter-spacing:.3px}
+.platform-space-status.upcoming{background:#fff4df;color:#94600b}
+.platform-space-card h3{margin:12px 0 8px;color:var(--navy);font-size:18px}
+.platform-space-card p{margin:0 0 20px;color:var(--muted);font-size:13px;line-height:1.65}
+.platform-space-card button{margin-top:auto;width:100%;font-size:12px}
+.space-contact-link{margin-top:auto;color:#2459ad;font-size:12px;font-weight:750;text-decoration:none}
+.space-contact-link:hover{text-decoration:underline}
+.platform-note{margin:20px 0 0;color:var(--muted);font-size:12px}
+@media(max-width:1050px){.platform-space-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.platform-spaces{padding:42px 20px}.platform-space-grid{grid-template-columns:1fr;gap:12px}.platform-space-card{min-height:0;padding:20px}.platform-space-card p{margin-bottom:16px}.platform-space-card button,.space-contact-link{margin-top:4px}.platform-spaces>h2{font-size:27px}}
+
+
+/* Identité visuelle propre à chaque espace entreprise */
+.company-chip{display:flex;align-items:center;gap:9px;min-width:0}
+.company-chip-logo{width:34px;height:34px;flex:0 0 34px;object-fit:contain;border-radius:8px;background:#fff;padding:3px;border:1px solid #e2e8f0}
+.company-chip-logo.hidden{display:none}
+.company-chip #companyLabel{min-width:0;overflow-wrap:anywhere}
+
+
+/* Amélioration mobile du formulaire d'inscription ISMAGLOBAL */
+.auth-form select{
+  min-height:54px;
+  width:100%;
+  border:1px solid #d5dfeb;
+  border-radius:12px;
+  padding:0 46px 0 15px;
+  background-color:#f8fbff;
+  color:#183653;
+  font-size:15px;
+  font-weight:700;
+  outline:none;
+  appearance:auto;
+  box-shadow:0 2px 7px rgba(20,43,69,.04);
+}
+.auth-form select[name="sectorType"]{
+  min-height:62px;
+  border:2px solid #9bb9e5;
+  background-color:#f0f6ff;
+  color:#123b68;
+  font-size:16px;
+  font-weight:800;
+}
+.auth-form select:focus-visible{
+  border-color:#2563eb;
+  box-shadow:0 0 0 4px rgba(37,99,235,.14);
+}
+.auth-form label:has(select[name="sectorType"]){
+  gap:10px;
+  margin-top:22px;
+  color:#24496f;
+  font-size:13px;
+}
+@media(max-width:700px){
+  .auth-panel{padding:22px 16px}
+  .auth-card{width:100%;max-width:520px}
+  .auth-form label{font-size:13px;gap:9px;margin:17px 0}
+  .auth-form input,.auth-form select{min-height:54px;height:54px;font-size:16px;border-radius:11px}
+  .auth-form select[name="sectorType"]{height:64px;min-height:64px;font-size:16px}
+  .auth-form .primary.full{min-height:56px;font-size:15px;border-radius:11px}
+  .auth-tabs .tab{min-height:44px;font-size:14px}
+}
+
+
+/* ISMAGLOBAL — agrandir les 4 rubriques de choix des secteurs sur mobile */
+@media(max-width:600px){
+  .platform-spaces{padding:48px 16px}
+  .platform-space-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .platform-space-card{
+    min-height:235px;
+    padding:17px 14px;
+    border-radius:16px;
+    box-shadow:0 8px 22px rgba(16,42,67,.09);
+  }
+  .platform-space-icon{width:54px;height:54px;font-size:30px;border-radius:15px}
+  .platform-space-status{font-size:10px;padding:6px 8px;margin-top:13px}
+  .platform-space-card h3{font-size:16px;line-height:1.3;margin:11px 0 7px}
+  .platform-space-card p{font-size:12px;line-height:1.5;margin-bottom:13px}
+  .platform-space-card button{min-height:46px;font-size:12px;padding:11px 8px}
+  .space-contact-link{font-size:12px;line-height:1.4}
+}
+@media(max-width:360px){
+  .platform-space-grid{grid-template-columns:1fr}
+  .platform-space-card{min-height:205px;padding:19px}
+}
