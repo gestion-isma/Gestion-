@@ -24,29 +24,83 @@ document.addEventListener("scroll",queueViewSave,{passive:true,capture:true});
 function restoreLastView(){let saved=null;try{saved=JSON.parse(localStorage.getItem(viewStorageKey())||"null")}catch(e){}const requestedPage=saved?.page; if(requestedPage&&moduleMarkup[requestedPage]&&!document.getElementById(requestedPage+"Page"))ensureModulePage(requestedPage);const page=requestedPage&&(document.getElementById(requestedPage+"Page")||moduleMarkup[requestedPage])?requestedPage:"dashboard";const state=saved?.pages?.[page]||saved||{};viewRestoreInProgress=true;const restore=()=>{window.scrollTo(0,Math.max(0,Number(state.windowY??state.scrollY)||0));Object.entries(state.containers||{}).forEach(([id,y])=>{const el=document.getElementById(id);if(el&&document.getElementById(page+"Page")?.contains(el))el.scrollTop=Math.max(0,Number(y)||0)})};Promise.resolve(navigate(page)).then(()=>{requestAnimationFrame(()=>{restore();setTimeout(restore,250);setTimeout(restore,700);setTimeout(()=>{restore();viewRestoreInProgress=false;saveCurrentView()},1200)})}).catch(()=>{viewRestoreInProgress=false;navigate("dashboard")})}
 function applySectorWorkspace(w){
  const sector=String(w?.sectorType||'commerce').toLowerCase();
- const menus={
-  commerce:['dashboard','products','inventory','sales','invoices','trash','customers','suppliers','purchases','expenses','cash','team','reports','guide'],
-  scolaire:['dashboard','school','guide'],
-  immobilier:['dashboard','guide'],
-  pharmacie:['dashboard','guide']
+ const configs={
+  commerce:{name:'Commerce',dashboard:'Tableau de bord commercial',menu:[['dashboard','▦','Tableau de bord'],['products','▤','Produits & stocks'],['inventory','⇄','Inventaire & mouvements'],['sales','＋','Ventes rapides'],['invoices','▧','Facturier'],['trash','♲','Corbeille'],['customers','♙','Clients'],['suppliers','♧','Fournisseurs'],['purchases','⇧','Achats & livraisons'],['expenses','−','Dépenses'],['cash','▣','Gestion de caisse'],['team','♙','Équipe & accès'],['reports','▥','Rapports'],['guide','ⓘ','Guide d’utilisation']]},
+  scolaire:{name:'Scolaire',dashboard:'Tableau de bord scolaire',menu:[['sectorDashboard','▦','Tableau de bord scolaire'],['school','🎓','Gestion pédagogique'],['sectorSettings','⚙','Paramètres scolaires'],['guide','ⓘ','Guide d’utilisation']]},
+  immobilier:{name:'Immobilier',dashboard:'Tableau de bord immobilier',menu:[['sectorDashboard','▦','Tableau de bord immobilier'],['real-estate-properties','⌂','Biens immobiliers'],['real-estate-owners','♙','Propriétaires'],['real-estate-tenants','♧','Locataires'],['real-estate-contracts','▤','Contrats de location'],['real-estate-rents','◇','Loyers & paiements'],['real-estate-maintenance','⚒','Entretien & interventions'],['real-estate-reports','▥','Rapports immobiliers'],['sectorSettings','⚙','Paramètres immobiliers'],['guide','ⓘ','Guide d’utilisation']]},
+  pharmacie:{name:'Pharmacie',dashboard:'Tableau de bord pharmacie',menu:[['sectorDashboard','▦','Tableau de bord pharmacie'],['pharmacy-products','✚','Médicaments & produits'],['pharmacy-stock','▤','Stocks, lots & péremptions'],['pharmacy-suppliers','♧','Fournisseurs'],['pharmacy-orders','⇧','Commandes & approvisionnements'],['pharmacy-sales','＋','Ventes & délivrances'],['pharmacy-cash','▣','Caisse'],['pharmacy-reports','▥','Rapports pharmaceutiques'],['sectorSettings','⚙','Paramètres pharmacie'],['guide','ⓘ','Guide d’utilisation']]}
  };
- const allowed=menus[sector]||menus.commerce;
+ const cfg=configs[sector]||configs.commerce;
  window.ismagSectorType=sector;
- window.ismagAllowedPages=new Set([...allowed,'profile','subscription','settings']);
- document.getElementById('appView')?.setAttribute('data-sector',sector);
- document.querySelectorAll('#sidebar .nav-item[data-page]').forEach(b=>b.classList.toggle('hidden',!window.ismagAllowedPages.has(b.dataset.page)));
- const sectorNames={commerce:'ESPACE COMMERCE',scolaire:'ESPACE SCOLAIRE',immobilier:'ESPACE IMMOBILIER',pharmacie:'ESPACE PHARMACIE'};
- const kicker=document.querySelector('.top-kicker');if(kicker)kicker.textContent=sectorNames[sector]||'ESPACE DE TRAVAIL';
- const settingsHead=document.querySelector('#settingsPage .settings-screen-head .eyebrow');
- if(settingsHead)settingsHead.textContent=(sectorNames[sector]||'ESPACE')+' · CONFIGURATION';
+ window.ismagSectorConfig=cfg;
+ const allowed=new Set(cfg.menu.map(x=>x[0]));
+ if(sector!=='commerce'){allowed.add('profile');allowed.add('subscription');}
+ window.ismagAllowedPages=allowed;
+ const app=document.getElementById('appView');app?.setAttribute('data-sector',sector);
+ const nav=document.querySelector('#sidebar nav');
+ if(nav){
+  nav.innerHTML=cfg.menu.map(([page,icon,label])=>'<button class="nav-item'+(page==='sectorDashboard'?' active':'')+'" data-page="'+page+'"><span>'+icon+'</span> '+label+'</button>').join('');
+  nav.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
+ }
+ const kicker=document.querySelector('.top-kicker');if(kicker)kicker.textContent='ESPACE '+cfg.name.toUpperCase();
+ const label=document.getElementById('companyLabel');if(label)label.textContent=(w?.companyName||currentUser?.companyName||'Mon espace')+' · '+cfg.name;
+ const settingsHeading=document.querySelector('#settingsSidebar .settings-side-heading b');
+ if(settingsHeading)settingsHeading.textContent='PARAMÈTRES · ESPACE '+cfg.name.toUpperCase();
+ const settingsSub=document.querySelector('#settingsSidebar .settings-side-heading small');
+ if(settingsSub)settingsSub.textContent='Configuration indépendante de votre espace '+cfg.name.toLowerCase();
+ const settingsEntry=document.getElementById('settingsNav');
+ if(settingsEntry){const b=settingsEntry.querySelector('b'),sm=settingsEntry.querySelector('small');if(b)b.textContent='Paramètres '+cfg.name.toLowerCase();if(sm)sm.textContent='Identité, fonctionnement, accès et sécurité de cet espace';}
+ const appearanceEntry=document.getElementById('appearanceSettingsEntry');if(appearanceEntry){const b=appearanceEntry.querySelector('b');if(b)b.textContent='Apparence de l’espace '+cfg.name.toLowerCase();}
  if(sector!=='commerce'){
-  document.querySelectorAll('#dashboardPage .stats-grid,#dashboardPage .quick-grid').forEach(el=>el.classList.add('hidden'));
-  const welcome=document.querySelector('#dashboardPage .welcome .muted');
-  if(welcome)welcome.textContent=sector==='scolaire'?'Retrouvez ici les indicateurs et les opérations de votre établissement scolaire.':sector==='immobilier'?'Votre espace immobilier est isolé. Ses modules métier seront ajoutés dans cet espace.':'Votre espace pharmacie est isolé. Ses modules métier seront ajoutés dans cet espace.';
-  const note=document.querySelector('#dashboardPage .note-card');
-  if(note){const title=note.querySelector('b'),desc=note.querySelector('p');if(title)title.textContent=sectorNames[sector]||'Votre espace';if(desc)desc.textContent=sector==='scolaire'?'Utilisez « Gestion scolaire » dans le menu pour gérer les classes, élèves, inscriptions et frais.':'Cet espace est indépendant : aucune rubrique du commerce ou du scolaire ne sera affichée ici.';}
+  const oldDash=document.getElementById('dashboardPage');oldDash?.classList.add('hidden');
+  let dash=document.getElementById('sectorDashboardPage');
+  if(!dash){dash=document.createElement('section');dash.id='sectorDashboardPage';dash.className='page';document.querySelector('#appView .content')?.append(dash);}
+  const summaries={
+   scolaire:[['Élèves','Suivi des effectifs'],['Classes','Organisation pédagogique'],['Inscriptions','Dossiers scolaires'],['Frais encaissés','Suivi financier']],
+   immobilier:[['Biens','Parc immobilier'],['Locataires','Occupants et contacts'],['Contrats actifs','Locations en cours'],['Loyers à suivre','Échéances et impayés']],
+   pharmacie:[['Médicaments','Catalogue pharmaceutique'],['Lots en stock','Traçabilité des lots'],['Produits proches de péremption','Surveillance sanitaire'],['Ventes du jour','Activité de l’officine']]
+  }[sector];
+  const cards=summaries.map(([a,b])=>'<article class="stat-card"><div class="stat-top"><span>'+a+'</span></div><strong>—</strong><small>'+b+'</small></article>').join('');
+  const shortcuts=cfg.menu.filter(x=>!['sectorDashboard','sectorSettings','guide'].includes(x[0])).map(([p,i,n])=>'<button class="quick-card" type="button" data-sector-goto="'+p+'"><span class="quick-icon">'+i+'</span><b>'+n+'</b><small>Ouvrir cette rubrique</small></button>').join('');
+  dash.innerHTML='<div class="welcome"><div><p class="eyebrow blue">ESPACE '+cfg.name.toUpperCase()+'</p><h1>Bienvenue dans votre espace '+cfg.name.toLowerCase()+'</h1><p class="muted">Ce tableau de bord est indépendant du commerce. Il présente uniquement les indicateurs de votre secteur.</p></div><div class="date-pill">'+new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date())+'</div></div><div class="stats-grid">'+cards+'</div><div class="section-heading"><div><h3>Rubriques de votre espace</h3><p class="muted">Accédez directement aux outils de votre activité.</p></div></div><div class="quick-grid">'+shortcuts+'</div>';
+  dash.querySelectorAll('[data-sector-goto]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.sectorGoto)));
+  const oldSchool=document.getElementById('schoolNav');oldSchool?.classList.add('hidden');
  }
 }
+function ensureSectorPage(page){
+ if(document.getElementById(page+'Page'))return document.getElementById(page+'Page');
+ const cfg=window.ismagSectorConfig||{};
+ const names={
+  'real-estate-properties':['Biens immobiliers','Enregistrement et suivi des maisons, appartements, terrains et locaux commerciaux.'],
+  'real-estate-owners':['Propriétaires','Répertoire des propriétaires et gestion de leurs biens.'],
+  'real-estate-tenants':['Locataires','Dossiers des locataires, coordonnées et historique.'],
+  'real-estate-contracts':['Contrats de location','Contrats, dates de début et de fin, renouvellements et cautions.'],
+  'real-estate-rents':['Loyers & paiements','Échéances, encaissements, retards et reçus.'],
+  'real-estate-maintenance':['Entretien & interventions','Demandes de réparation, travaux et dépenses par bien.'],
+  'real-estate-reports':['Rapports immobiliers','Occupation, revenus locatifs et impayés.'],
+  'pharmacy-products':['Médicaments & produits','Catalogue des médicaments, dispositifs et autres produits autorisés.'],
+  'pharmacy-stock':['Stocks, lots & péremptions','Suivi par lot, dates de péremption et alertes de disponibilité.'],
+  'pharmacy-suppliers':['Fournisseurs','Laboratoires, grossistes et contacts fournisseurs.'],
+  'pharmacy-orders':['Commandes & approvisionnements','Commandes fournisseurs, réceptions et traçabilité.'],
+  'pharmacy-sales':['Ventes & délivrances','Ventes comptoir et suivi des délivrances.'],
+  'pharmacy-cash':['Caisse','Encaissements, dépenses et clôtures de caisse.'],
+  'pharmacy-reports':['Rapports pharmaceutiques','Suivi des ventes, stocks, lots et produits proches de péremption.']
+ };
+ if(page==='sectorSettings'){
+  const title='Paramètres '+(cfg.name||'de l’espace').toLowerCase();
+  const desc=cfg.name==='Scolaire'?'Configuration de l’établissement, année scolaire, classes, frais, personnel et règles pédagogiques.':cfg.name==='Immobilier'?'Configuration de l’agence, types de biens, contrats, échéances, loyers et règles de gestion.':'Configuration de l’officine, seuils de stock, lots, péremptions, ventes et traçabilité.';
+  const el=document.createElement('section');el.id=page+'Page';el.className='page';
+  el.innerHTML='<div class="section-heading"><div><p class="eyebrow blue">CONFIGURATION DE '+(cfg.name||'VOTRE ESPACE').toUpperCase()+'</p><h1>'+title+'</h1><p class="muted">'+desc+'</p></div></div><div class="settings-layout"><div class="settings-panels"><div class="form-card"><h3>Identité et coordonnées</h3><p class="muted">Les coordonnées de cet espace sont propres à l’entreprise sélectionnée.</p><div id="sectorSettingsIdentity" class="settings-checks"><p>Les informations générales sont accessibles dans les paramètres de l’entreprise.</p></div><button class="primary" type="button" data-open-general-settings>Ouvrir les paramètres généraux</button></div><div class="form-card"><h3>Réglages métier de '+(cfg.name||'cet espace').toLowerCase()+'</h3><p class="muted">Les options métier seront enregistrées dans la configuration propre à ce secteur avant activation des modules correspondants.</p><ul>'+ (cfg.name==='Scolaire'?'<li>Année scolaire et périodes</li><li>Barèmes des frais et échéances</li><li>Notation, bulletins et présence</li><li>Rôles direction, enseignants et comptabilité</li>':cfg.name==='Immobilier'?'<li>Types de biens et statuts d’occupation</li><li>Modèles de contrats et cautions</li><li>Périodicité et rappels des loyers</li><li>Rôles gestionnaire, agent et comptable</li>':'<li>Seuils d’alerte par produit</li><li>Gestion des lots et dates de péremption</li><li>Règles de vente et délivrance</li><li>Rôles pharmacien, préparateur et caissier</li>')+'</ul></div></div></div>';
+  document.querySelector('#appView .content')?.append(el);
+  el.querySelector('[data-open-general-settings]').addEventListener('click',()=>navigate('settings'));
+  return el;
+ }
+ const item=names[page];if(!item)return null;
+ const el=document.createElement('section');el.id=page+'Page';el.className='page';
+ el.innerHTML='<div class="section-heading"><div><p class="eyebrow blue">ESPACE '+(cfg.name||'').toUpperCase()+'</p><h1>'+item[0]+'</h1><p class="muted">'+item[1]+'</p></div></div><div class="note-card"><div class="note-icon">✦</div><div><b>Rubrique dédiée à votre secteur</b><p>Cette rubrique possède désormais son entrée dans le menu indépendant de '+(cfg.name||'cet espace').toLowerCase()+'. Ses formulaires et ses enregistrements métier doivent encore être raccordés avant utilisation réelle.</p></div></div>';
+ document.querySelector('#appView .content')?.append(el);return el;
+}
+
 function showApp(){if(currentUser?.isPlatformAdmin){location.replace("/admin");return;}$("#publicHome")?.classList.add("hidden");$("#authView")?.classList.add("hidden");$("#appView")?.classList.remove("hidden");api('/api/workspace').then(w=>{applySectorWorkspace(w);}).catch(()=>{applySectorWorkspace({sectorType:'commerce'});});$("#settingsNav")?.classList.toggle("hidden",!(["Administrateur","Gérant"].includes(currentUser.role)));$("#settingsMenuBtn")?.classList.remove("hidden");$("#appearanceSettingsEntry")?.classList.toggle("hidden",["Administrateur","Gérant"].includes(currentUser.role));$("#platformNav")?.classList.toggle("hidden",!currentUser.isPlatformAdmin);$("#userName").textContent=currentUser.name;$("#welcomeName").textContent=currentUser.name.split(" ")[0];renderUserAvatar("",currentUser.name);api("/api/profile").then(p=>renderUserAvatar(p.avatar_url,p.full_name)).catch(()=>{});$("#userRole").textContent=currentUser.role;$("#companyLabel").textContent=currentUser.companyName||"Mon entreprise";$("#today").textContent=new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date());$("#year").textContent=new Date().getFullYear();restoreLastView();api("/api/settings").then(d=>{companyRuntimeSettings=d||{};renderCompanyBrand(companyRuntimeSettings);applyInterfaceLanguage(d.language||"fr")}).catch(()=>{});loadAppearancePreferences();}
 function navigate(page,options={}){if(page==="platform"&&!currentUser?.isPlatformAdmin)return Promise.resolve();if(!document.getElementById(page+"Page")&&moduleMarkup[page])ensureModulePage(page);const target=document.getElementById(page+"Page");if(!target)return Promise.resolve();if(currentUser&&currentVisiblePage!==page&&!viewRestoreInProgress)saveCurrentView();currentVisiblePage=page;window.scrollTo(0,0);document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));target.classList.remove("hidden");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#pageTitle").textContent=({dashboard:"Tableau de bord",school:"Gestion scolaire",products:"Produits & stocks",invoices:"Facturier",sales:"Ventes rapides",platform:"Administration centrale",subscription:"Mon abonnement",profile:"Mon profil",trash:"Corbeille"})[page]||moduleTitles?.[page]||page;$("#sidebar")?.classList.remove("open");applyInterfaceLanguage(activeInterfaceLanguage);let pageLoad=Promise.resolve();if(page==="dashboard")pageLoad=loadDashboard();if(page==="products")pageLoad=loadProducts();if(page==="invoices")pageLoad=loadProducts().then(loadInvoices);if(page==="sales")pageLoad=loadProducts().then(loadQuickSales);if(page==="platform")pageLoad=loadPlatform();if(page==="subscription")pageLoad=loadSubscription();if(moduleMarkup[page])pageLoad=loadModule(page);if(!viewRestoreInProgress)saveCurrentView();return pageLoad;}
 
@@ -297,7 +351,7 @@ function applyInterfaceLanguage(language='fr'){
  const page=$('.page:not(.hidden)');if(page){const map={dashboard:'Tableau de bord',products:'Produits & stocks',inventory:'Inventaire & mouvements',invoices:'Facturation',trash:'Corbeille',customers:'Clients',suppliers:'Fournisseurs',purchases:'Achats & livraisons',expenses:'Dépenses',cash:'Gestion de caisse',team:'Équipe & accès',reports:'Rapports',settings:'Paramètres',subscription:'Mon abonnement',platform:'Administration centrale'};const key=page.id.replace(/Page$/,'');const title=map[key];if(title)$('#pageTitle').textContent=dict[title]||title;}
 }
 const oldNavigate=navigate;
-navigate=function(page){if(window.ismagAllowedPages&&!window.ismagAllowedPages.has(page))page='dashboard';document.getElementById('appView')?.classList.toggle('settings-mode',page==='settings');if(moduleMarkup[page]){ensureModulePage(page);document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));document.getElementById(page+'Page')?.classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent=moduleTitles[page];document.getElementById('sidebar')?.classList.remove('open');closeSettingsSidebar();applyInterfaceLanguage(activeInterfaceLanguage);return loadModule(page)}return oldNavigate(page)};
+navigate=function(page){if(window.ismagAllowedPages&&!window.ismagAllowedPages.has(page))page=window.ismagSectorType==='commerce'?'dashboard':'sectorDashboard';if(window.ismagSectorType!=='commerce'&&page==='dashboard')page='sectorDashboard';if(['sectorSettings','real-estate-properties','real-estate-owners','real-estate-tenants','real-estate-contracts','real-estate-rents','real-estate-maintenance','real-estate-reports','pharmacy-products','pharmacy-stock','pharmacy-suppliers','pharmacy-orders','pharmacy-sales','pharmacy-cash','pharmacy-reports'].includes(page))ensureSectorPage(page);document.getElementById('appView')?.classList.toggle('settings-mode',page==='settings'||page==='sectorSettings');if(page==='sectorDashboard'){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));document.getElementById('sectorDashboardPage')?.classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent=window.ismagSectorConfig?.dashboard||'Tableau de bord';document.getElementById('sidebar')?.classList.remove('open');return Promise.resolve();}if(moduleMarkup[page]){ensureModulePage(page);document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));document.getElementById(page+'Page')?.classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent=moduleTitles[page];document.getElementById('sidebar')?.classList.remove('open');closeSettingsSidebar();applyInterfaceLanguage(activeInterfaceLanguage);return loadModule(page)}return oldNavigate(page)};
 
 // Inventaire : ajustements traçables et historique des mouvements.
 moduleTitles.inventory='Inventaire & mouvements';
