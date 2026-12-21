@@ -427,7 +427,7 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - La branche `ismaglobal-stabilisation-2026-12` active le déclenchement manuel du workflow et exécute les validations lors des pushes.
 - Deux exécutions complètes ont réussi : push (run 50868758726) et pull request (run 50868768658).
 - Pour chacune, les étapes suivantes sont confirmées réussies : installation des dépendances, contrôles syntaxiques et de cohérence, construction du schéma PostgreSQL temporaire, tests d'isolation multi-entreprises et tests HTTP des autorisations avec sessions réelles.
-- La PR #5 vers `main` reste ouverte en brouillon. Aucun merge, déploiement Render ou changement de base de production n'a été effectué dans ce chantier.
+- Correction de l'historique : la PR #5 a ensuite été fusionnée dans `main` par squash au commit `706e90192e688e40f05834cce842cc63834a7f0f`, puis déployée sur Render (voir section 4.26).
 - Cette réussite valide les scénarios couverts par le workflow ; elle ne remplace pas les tests manuels de réception d'e-mail, sauvegarde/restauration indépendante, configuration Render et recette complète sur appareils mobiles.
 
 ## 4.25 — Contrôles supplémentaires avant déploiement (21 décembre 2026)
@@ -437,4 +437,15 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - Correction du parcours Orange Money : l'interface utilisateur et la réponse de l'API indiquent maintenant que l'abonnement est activé automatiquement après validation réelle du dépôt par l'administration. Le formulaire de code d'activation obsolète a été retiré de l'espace client ; l'ancienne route serveur reste disponible pour compatibilité, mais elle n'est plus présentée comme étape normale.
 - Incrément du cache PWA de `v12` à `v13` afin que les appareils installés récupèrent les ressources corrigées.
 - Aucun fichier de migration SQL n'a été modifié dans cette série de corrections. Aucun accès en écriture à la base de production n'a été effectué.
-- Le déploiement de production reste conditionné à la réussite du dernier workflow sur le commit final et à la surveillance du déploiement Render. La sauvegarde PostgreSQL indépendante demeure une tâche distincte et urgente : le plan Free actuel expire le 16 janvier 2027 et aucun dump complet hors site n'est encore confirmé.
+- À la date de la section 4.26, le commit final a été déployé et confirmé Live. La sauvegarde PostgreSQL indépendante reste une tâche urgente avant l'expiration annoncée du plan Free le 16 janvier 2027 ; aucun dump complet hors site n'est encore confirmé.
+
+
+## 4.26 — État après fusion et déploiement de stabilisation (21 décembre 2026)
+
+- La PR #5 a été fusionnée dans `main` par squash. Commit de production : `706e90192e688e40f05834cce842cc63834a7f0f`.
+- Render a confirmé le déploiement `dep-dckn5t60tbcc73e3o2gg` au statut `live` le 21 décembre 2026 à 18:42 UTC. Le service `ismaglobal-` reste actif sur le plan Free, avec déploiement automatique depuis `main`.
+- Le contrôle PostgreSQL en lecture seule après déploiement a confirmé : 5 utilisateurs, 5 entreprises, 4 produits, 11 factures et 3 paiements de plateforme. Les données n'ont pas été réinitialisées ni supprimées.
+- La configuration du service expose actuellement l'application à l'adresse `https://gestion-p5z4.onrender.com`. La propriété Render `healthCheckPath` est vide alors que l'application possède déjà `GET /health`, qui vérifie une requête PostgreSQL `SELECT 1`. L'activation du health check Render sur `/health` reste à faire via le Dashboard, car aucun outil de mise à jour de ce paramètre de service n'est disponible dans cette session.
+- La liste des journaux d'erreur consultée contient des erreurs historiques des déploiements antérieurs (18–19 décembre). Aucune conclusion n'est tirée de ces anciennes entrées sur l'état du dernier déploiement ; les vérifications de production doivent être datées et filtrées après chaque mise en ligne.
+- Une amélioration de test ajoute un contrôle HTTP explicite de `/health` dans `scripts/test-http-access.js`. Elle sera validée par GitHub Actions sur la branche d'amélioration avant toute fusion.
+- Le point de continuité reste inchangé : la base PostgreSQL Free est annoncée comme expirant le 16 janvier 2027 à 02:43 UTC. Aucun dump complet hors site ni test de restauration isolée n'est confirmé à ce stade. Ne pas attendre le 17 janvier ; réaliser la sauvegarde et la migration ou le renouvellement au plus tard le 15 janvier, sans opération destructive sur la base actuelle.
