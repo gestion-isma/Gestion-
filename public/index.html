@@ -48,6 +48,7 @@
         <form id="registerForm" class="auth-form hidden">
           <h2>Créer votre espace</h2><p class="muted">Votre entreprise disposera de son propre espace privé. Un code sera envoyé à votre adresse e-mail pour confirmer votre inscription.</p>
           <label>Nom de l'entreprise<input name="company" placeholder="Ex. Boutique Diallo" required></label>
+          <label>Votre domaine d’activité<select name="sectorType" required><option value="commerce">Gestion commerciale</option><option value="scolaire">Gestion scolaire</option><option value="immobilier">Gestion immobilière</option><option value="pharmacie">Gestion des pharmacies</option></select></label>
           <label>Nom complet du responsable<input name="name" placeholder="Votre nom complet" required></label>
           <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required autocomplete="email"></label>
           <label>Téléphone <span class="optional">(facultatif)</span><input name="phone" type="tel" placeholder="+224 ..."></label>
@@ -89,6 +90,7 @@
       <div class="company-chip"><span class="company-dot"></span><span id="companyLabel">Mon entreprise</span></div>
       <nav>
         <button class="nav-item active" data-page="dashboard"><span>▦</span> Tableau de bord</button>
+        <button class="nav-item hidden" id="schoolNav" data-page="school"><span>🎓</span> Gestion scolaire</button>
         <button class="nav-item" data-page="products"><span>▤</span> Produits & stocks</button>
         <button class="nav-item" data-page="inventory"><span>⇄</span> Inventaire & mouvements</button>
         <button class="nav-item" data-page="sales"><span>＋</span> Ventes rapides</button>
