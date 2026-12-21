@@ -338,21 +338,38 @@ app.post("/api/register", async (req,res) => {
   if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
     return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
   if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+  const client=await pool.connect();
+  let committed=false;
   try {
-    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});
     const passwordHash=await bcrypt.hash(password,12);
-    const sent=await createAndSendOtp({
-      email:cleanEmail,
-      purpose:"register",
-      ip:registrationIp,
-      payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),passwordHash}
+    await client.query("BEGIN");
+    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
+    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});}
+    const companyResult=await client.query(
+      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
+      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim()]
+    );
+    const userResult=await client.query(
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL) RETURNING id",
+      [companyResult.rows[0].id,name.trim(),cleanEmail,passwordHash]
+    );
+    await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
+    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
+    await client.query("COMMIT");committed=true;
+    req.session.regenerate(error=>{
+      if(error)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+      req.session.user=safeUser(full.rows[0]);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
+        res.status(201).json({user:req.session.user,redirect:"/",message:"Votre compte et votre espace ISMAGLOBAL ont été créés."});
+      });
     });
-    if(sent.limited)return res.status(429).json({error:"Trop de demandes de code. Réessayez dans quelques minutes."});
-    return res.status(202).json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d'être envoyé à votre adresse e-mail. Saisissez-le pour terminer la création de votre espace."});
   } catch(error) {
-    return authDeliveryError(error,res);
-  }
+    if(!committed)await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL."});
+    console.error("Erreur création compte :",error);
+    res.status(500).json({error:"Impossible de créer le compte. Réessayez."});
+  } finally { client.release(); }
 });
 
 app.post("/api/register/verify",async(req,res)=>{
@@ -458,12 +475,12 @@ app.post("/api/login",async(req,res)=>{
       return res.status(429).json({error:'Trop de tentatives de connexion. Réessayez après quelques minutes.'});
     }
     if(!validEmail(email)||password.length<1||password.length>128)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+      return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
-    if(!user||!user.active||!user.email_verified_at||(user.status&&user.status!=="active")||!matches)
-      return res.status(401).json({error:"E-mail ou mot de passe incorrect, ou adresse e-mail non vérifiée."});
+    if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
+      return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
       if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});

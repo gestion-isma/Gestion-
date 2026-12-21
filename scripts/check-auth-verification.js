@@ -3,11 +3,10 @@ const fs = require("node:fs");
 const server = fs.readFileSync("server.js", "utf8");
 const app = fs.readFileSync("public/app.js", "utf8");
 const html = fs.readFileSync("public/index.html", "utf8");
-const migration = fs.readFileSync("migrations/020_require_verified_email.sql", "utf8");
 
 function assert(condition, message) {
   if (!condition) {
-    console.error("Contrôle de vérification e-mail échoué :", message);
+    console.error("Contrôle du parcours d'inscription échoué :", message);
     process.exitCode = 1;
   }
 }
@@ -15,25 +14,26 @@ function assert(condition, message) {
 const registerStart = server.indexOf('app.post("/api/register"');
 const verifyStart = server.indexOf('app.post("/api/register/verify"');
 const forgotStart = server.indexOf('app.post("/api/password/forgot"');
-assert(registerStart >= 0 && verifyStart > registerStart && forgotStart > verifyStart, "routes d'inscription introuvables ou désordonnées");
+const loginStart = server.indexOf('app.post("/api/login"');
+assert(registerStart >= 0 && verifyStart > registerStart && forgotStart > verifyStart && loginStart > forgotStart, "routes d'inscription, de compatibilité, de récupération ou de connexion introuvables");
 
 if (registerStart >= 0 && verifyStart > registerStart) {
   const registerRoute = server.slice(registerStart, verifyStart);
-  assert(registerRoute.includes('purpose:"register"'), "l'inscription doit envoyer un OTP");
-  assert(registerRoute.includes("passwordHash"), "le mot de passe doit être haché avant stockage temporaire");
-  assert(!/INSERT INTO users/.test(registerRoute), "aucun compte ne doit être créé avant vérification");
+  assert(registerRoute.includes("BEGIN") && registerRoute.includes("COMMIT"), "la création entreprise + utilisateur doit être transactionnelle");
+  assert(registerRoute.includes("email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL)"), "l'inscription directe ne doit pas prétendre que l'e-mail a été vérifié");
+  assert(!registerRoute.includes('purpose:"register"'), "aucun code e-mail ne doit être envoyé pour l'inscription");
+  assert(registerRoute.includes("register-ip") && registerRoute.includes("register-email"), "les limites anti-abus doivent rester actives");
+  assert(registerRoute.includes("LOWER(email)=$1"), "l'unicité de l'e-mail doit être vérifiée");
 }
 
-if (verifyStart >= 0 && forgotStart > verifyStart) {
-  const verifyRoute = server.slice(verifyStart, forgotStart);
-  assert(verifyRoute.includes('getValidOtpForUpdate(client,email,"register",code)'), "le code doit être validé en transaction");
-  assert(verifyRoute.includes("email_verified_at) VALUES"), "le compte doit être marqué vérifié après OTP");
-  assert(verifyRoute.includes("payload=NULL"), "le hash temporaire doit être effacé après consommation");
+if (loginStart >= 0) {
+  const loginRoute = server.slice(loginStart, server.indexOf('app.post("/api/logout"', loginStart) > 0 ? server.indexOf('app.post("/api/logout"', loginStart) : server.length);
+  assert(!loginRoute.includes("!user.email_verified_at"), "la connexion ne doit pas bloquer les comptes créés sans vérification e-mail");
 }
 
-assert(server.includes("'/api/register/verify'"), "la route OTP doit être accessible avant connexion");
-assert(migration.includes("ALTER COLUMN email_verified_at DROP DEFAULT"), "les nouveaux comptes ne doivent pas être vérifiés par défaut");
-assert(html.includes('id="registerVerifyForm"') && html.includes('id="resendRegisterCode"'), "formulaire OTP absent");
-assert(app.includes('api("/api/register/verify"') && app.includes('api("/api/register"'), "interface non raccordée au parcours OTP");
+assert(!html.includes('id="registerVerifyForm"') && !html.includes('id="resendRegisterCode"'), "l'interface ne doit plus afficher de formulaire de code à l'inscription");
+assert(!app.includes('api("/api/register/verify"') && !app.includes("pendingRegistrationData"), "le navigateur ne doit plus utiliser le parcours OTP à l'inscription");
+assert(app.includes('api("/api/register"') && app.includes('api("/api/password/reset"'), "inscription directe ou réinitialisation du mot de passe absente");
+assert(server.includes('purpose:"reset"') && server.includes('getValidOtpForUpdate(client,email,"reset",code)'), "la vérification par code doit rester disponible pour la réinitialisation du mot de passe");
 
-if (!process.exitCode) console.log("Parcours d'inscription et de vérification e-mail : contrôles statiques OK");
+if (!process.exitCode) console.log("Inscription directe, unicité e-mail, protections anti-abus et OTP de récupération : OK");
