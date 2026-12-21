@@ -588,10 +588,10 @@ app.post("/api/school/students", requirePermission("products.manage"), requireSe
 });
 
 app.post("/api/school/enrollments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
-  const b=req.body||{},studentId=Number(b.studentId),classId=Number(b.classId),year=String(b.schoolYear||"").trim();
-  if(!Number.isSafeInteger(studentId)||studentId<=0||!Number.isSafeInteger(classId)||classId<=0||!year||year.length>20) return res.status(400).json({error:"Sélectionnez un élève, une classe et une année scolaire valides."});
+  const b=req.body||{},studentId=Number(b.studentId),classId=Number(b.classId),year=String(b.schoolYear||"").trim(),amountDue=b.amountDue===""||b.amountDue==null?0:Number(b.amountDue);
+  if(!Number.isSafeInteger(studentId)||studentId<=0||!Number.isSafeInteger(classId)||classId<=0||!year||year.length>20||!Number.isFinite(amountDue)||amountDue<0||amountDue>1000000000000) return res.status(400).json({error:"Sélectionnez un élève, une classe, une année et des frais valides."});
   try {
-    const result=await pool.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year) VALUES($1,$2,$3,$4) RETURNING *",[companyId(req),studentId,classId,year]);
+    const result=await pool.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year,amount_due) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),studentId,classId,year,amountDue]);
     res.status(201).json(result.rows[0]);
   } catch(error) {
     if(error.code==="23503") return res.status(400).json({error:"L'élève ou la classe sélectionnée n'appartient pas à cet établissement."});
@@ -602,9 +602,34 @@ app.post("/api/school/enrollments", requirePermission("products.manage"), requir
 
 app.get("/api/school/enrollments", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
   try {
-    const result=await pool.query("SELECT e.id,e.school_year,e.status,e.enrolled_at,s.student_number,s.first_name,s.last_name,c.name AS class_name FROM school_enrollments e JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id WHERE e.company_id=$1 ORDER BY e.created_at DESC LIMIT 500",[companyId(req)]);
+    const result=await pool.query(`SELECT e.id,e.school_year,e.status,e.enrolled_at,e.amount_due,
+      COALESCE(SUM(p.amount),0)::numeric(14,2) AS amount_paid,
+      GREATEST(e.amount_due-COALESCE(SUM(p.amount),0),0)::numeric(14,2) AS balance_due,
+      s.student_number,s.first_name,s.last_name,c.name AS class_name
+      FROM school_enrollments e
+      JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id
+      JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id
+      LEFT JOIN school_fee_payments p ON p.enrollment_id=e.id AND p.company_id=e.company_id
+      WHERE e.company_id=$1
+      GROUP BY e.id,s.student_number,s.first_name,s.last_name,c.name
+      ORDER BY e.created_at DESC LIMIT 500`,[companyId(req)]);
     res.json(result.rows);
   } catch(error) { console.error("Inscriptions scolaires :",error); res.status(500).json({error:"Impossible de charger les inscriptions."}); }
+});
+
+app.get("/api/school/payments", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
+  try {
+    const result=await pool.query(`SELECT p.id,p.label,p.amount,p.payment_method,p.reference,p.paid_at,
+      s.student_number,s.first_name,s.last_name,c.name AS class_name,e.school_year,
+      u.full_name AS received_by_name
+      FROM school_fee_payments p
+      JOIN school_enrollments e ON e.id=p.enrollment_id AND e.company_id=p.company_id
+      JOIN school_students s ON s.id=e.student_id AND s.company_id=e.company_id
+      JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id
+      LEFT JOIN users u ON u.id=p.received_by AND u.company_id=p.company_id
+      WHERE p.company_id=$1 ORDER BY p.paid_at DESC,p.id DESC LIMIT 500`,[companyId(req)]);
+    res.json(result.rows);
+  } catch(error) { console.error("Historique paiements scolaires :",error); res.status(500).json({error:"Impossible de charger les paiements scolaires."}); }
 });
 
 app.post("/api/school/payments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
