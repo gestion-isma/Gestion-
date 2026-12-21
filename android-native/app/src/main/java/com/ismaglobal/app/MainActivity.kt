@@ -29,6 +29,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -888,6 +889,22 @@ private fun IsmaGlobalApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    // Relie le bouton Retour Android à la navigation interne de l'application.
+    BackHandler(
+        enabled = drawerState.isOpen || showSettingsPanel ||
+            (user != null && page != "dashboard") ||
+            (user == null && !loading && !showPublicHome)
+    ) {
+        when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            showSettingsPanel -> showSettingsPanel = false
+            user == null -> showPublicHome = true
+            page in setOf("settings", "permissions", "data", "subscription", "platform") -> showSettingsPanel = true
+            page == "platform-admins" -> page = "settings-hub"
+            else -> page = "dashboard"
+        }
+    }
 
     LaunchedEffect(Unit) {
         try {
