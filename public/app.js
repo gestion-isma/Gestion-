@@ -611,6 +611,10 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   <label>Code-barres<input name="barcode"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" value="0"></label><label>Prix de vente (GNF)<input name="salePrice" type="number" min="0" step="1" value="0"></label><label>Stock minimum<input name="minStock" type="number" min="0" step="1" value="0"></label>
   <label class="checkbox-label"><input name="prescriptionRequired" type="checkbox"> Prescription requise</label><button class="primary" type="submit">Enregistrer le produit</button></form></div>
   <div class="table-card"><div class="table-toolbar"><h3>Catalogue</h3><button class="secondary small" id="refreshPharmacyProducts">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Référence</th><th>Produit</th><th>Dosage / forme</th><th>Stock valide</th><th>Prix vente</th><th>Prescription</th></tr></thead><tbody id="pharmacyProductRows"></tbody></table></div></div>`;
+ const pharmacySalesMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Ventes & délivrances</h1><p class="muted">La délivrance prélève automatiquement les lots valides selon la règle FEFO : date de péremption la plus proche en premier.</p></div></div>
+  <div class="form-card"><h3>Enregistrer une délivrance</h3><form id="pharmacySaleForm" class="form-grid"><label>Médicament / produit<select name="productId" id="pharmacySaleProduct" required><option value="">Choisir un produit</option></select></label><label>Quantité<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Nom du client / patient<input name="customerName" maxlength="180"></label><label>Référence d’ordonnance<input name="prescriptionReference" maxlength="120" placeholder="Obligatoire si prescription requise"></label><label>Montant encaissé (GNF)<input name="paid" type="number" min="0" step="1" placeholder="Laisser vide pour paiement intégral"></label><label>Mode de paiement<select name="paymentMethod"><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Virement</option><option>Carte bancaire</option><option>Autre</option></select></label><button class="primary" type="submit">Valider la délivrance</button></form><p class="muted">Les lots expirés ou sans quantité disponible ne sont jamais utilisés.</p></div>
+  <div class="table-card"><div class="table-toolbar"><h3>Historique des délivrances</h3><button class="secondary small" id="refreshPharmacySales">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Reçu</th><th>Date</th><th>Client</th><th>Articles</th><th>Total</th><th>Payé</th><th>Reste</th></tr></thead><tbody id="pharmacySalesRows"></tbody></table></div></div>`;
  const pharmacyStockMarkup=()=>`
   <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Stocks, lots & péremptions</h1><p class="muted">Chaque réception est enregistrée par numéro de lot et date de péremption. Les lots expirés ne sont pas comptés dans le stock disponible.</p></div></div>
   <div class="form-card"><h3>Enregistrer un lot reçu</h3><form id="pharmacyBatchForm" class="form-grid"><label>Médicament<select name="productId" id="pharmacyBatchProduct" required><option value="">Choisir un produit</option></select></label><label>Numéro de lot<input name="batchNumber" required maxlength="100"></label><label>Date de péremption<input name="expiryDate" type="date" required></label><label>Quantité reçue<input name="quantity" type="number" min="1" step="1" required></label><button class="primary" type="submit">Enregistrer le lot</button></form></div>
@@ -618,13 +622,13 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
  const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function ensure(page){
   let el=document.getElementById(page+'Page');if(el)return el;
-  if(!['school','pharmacy-products','pharmacy-stock'].includes(page))return ensureSectorPage(page);
+  if(!['pharmacy-products','pharmacy-stock','pharmacy-sales'].includes(page))return ensureSectorPage(page);
   el=document.createElement('section');el.id=page+'Page';el.className='page';
-  el.innerHTML=page==='school'?schoolPageMarkup():page==='pharmacy-products'?pharmacyProductsMarkup():pharmacyStockMarkup();
+  el.innerHTML=page==='pharmacy-products'?pharmacyProductsMarkup():page==='pharmacy-stock'?pharmacyStockMarkup():pharmacySalesMarkup();
   document.querySelector('#appView .content')?.append(el);
   if(page==='school')wireSchool(el);
   if(page==='pharmacy-products')wirePharmacyProducts(el);
-  if(page==='pharmacy-stock')wirePharmacyBatches(el);
+  if(page==='pharmacy-stock')wirePharmacyBatches(el);\n  if(page==='pharmacy-sales')wirePharmacySales(el);
   return el;
  }
  async function wireSchool(el){
@@ -661,6 +665,19 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   el.querySelector('#refreshPharmacyBatches').onclick=()=>render().catch(e=>toast(e.message,true));
   render().catch(e=>toast(e.message,true));
  }
+ function wirePharmacySales(el){
+  async function render(){
+   const [products,sales]=await Promise.all([api('/api/pharmacy/products'),api('/api/pharmacy/sales')]);
+   el.querySelector('#pharmacySaleProduct').innerHTML='<option value="">Choisir un produit</option>'+products.filter(p=>p.status==='active').map(p=>'<option value="'+p.id+'">'+escHtml(p.name)+' · '+escHtml(p.sku)+' · '+money(p.sale_price)+'</option>').join('');
+   el.querySelector('#pharmacySalesRows').innerHTML=sales.map(s=>'<tr><td>'+escHtml(s.receipt_no)+'</td><td>'+new Date(s.created_at).toLocaleString('fr-FR')+'</td><td>'+escHtml(s.customer_name||'—')+'</td><td>'+s.items.map(i=>escHtml(i.product)+' × '+i.quantity).join('<br>')+'</td><td>'+money(s.total)+'</td><td>'+money(s.paid)+'</td><td>'+money(Number(s.total)-Number(s.paid))+'</td></tr>').join('');
+  }
+  el.querySelector('#pharmacySaleForm').onsubmit=async e=>{
+   e.preventDefault();
+   try{const d=Object.fromEntries(new FormData(e.target));const result=await api('/api/pharmacy/sales',{method:'POST',body:JSON.stringify({customerName:d.customerName,prescriptionReference:d.prescriptionReference,paid:d.paid,paymentMethod:d.paymentMethod,items:[{productId:d.productId,quantity:d.quantity}]})});toast('Délivrance enregistrée : '+result.receipt_no);e.target.reset();await render()}catch(err){toast(err.message,true)}
+  };
+  el.querySelector('#refreshPharmacySales').onclick=()=>render().catch(e=>toast(e.message,true));
+  render().catch(e=>toast(e.message,true));
+ }
  async function loadSectorDashboard(){
   if(window.ismagSectorType==='scolaire'){
    const d=await api('/api/school/summary');const cards=[['Élèves',d.students.total],['Élèves actifs',d.students.active],['Classes',d.classes],['Enseignants actifs',d.teachers]];
@@ -671,7 +688,7 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   }
  }
  navigate=function(page,options={}){
-  if(!document.getElementById(page+'Page')&&!moduleMarkup[page]&&['pharmacy-products','pharmacy-stock'].includes(page))ensure(page);
+  if(!document.getElementById(page+'Page')&&!moduleMarkup[page]&&['pharmacy-products','pharmacy-stock','pharmacy-sales'].includes(page))ensure(page);
   const result=oldNavigate(page,options);
   if(page==='sectorDashboard')Promise.resolve(result).then(loadSectorDashboard).catch(e=>toast(e.message,true));
   return result;
