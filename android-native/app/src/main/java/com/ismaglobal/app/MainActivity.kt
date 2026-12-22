@@ -1788,6 +1788,8 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
     var footer by remember { mutableStateOf("Merci pour votre confiance.") }
     var logoUrl by remember { mutableStateOf("") }
     var logoName by remember { mutableStateOf("") }
+    var companyPhotoUrl by remember { mutableStateOf("") }
+    var companyPhotoName by remember { mutableStateOf("") }
     var showPlatformBranding by remember { mutableStateOf(true) }
     var language by remember { mutableStateOf("fr") }
     var timezone by remember { mutableStateOf("Africa/Conakry") }
@@ -1834,6 +1836,8 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 invoicePrefix = company.optString("invoice_prefix", "GES")
                 footer = company.optString("document_footer", "Merci pour votre confiance.")
                 logoUrl = company.optString("logo_url")
+                companyPhotoUrl = company.optString("company_photo_url")
+                companyPhotoName = ""
                 showPlatformBranding = company.optBoolean("show_platform_branding", true)
                 language = company.optString("language", "fr")
                 timezone = company.optString("timezone", "Africa/Conakry")
@@ -1872,11 +1876,31 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
             } catch (e: Exception) { error = e.message ?: "Chargement du logo impossible." }
         }
     }
+    val companyPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
+                companyPhotoUrl = encodeImageDataUrl(context, uri, 1200 * 1024)
+                companyPhotoName = uri.lastPathSegment ?: "Photo de l'établissement"
+                error = null
+            } catch (e: Exception) { error = e.message ?: "Chargement de la photo impossible." }
+        }
+    }
     LaunchedEffect(Unit) { refresh() }
     val logoPreview = remember(logoUrl) {
         try {
             val encoded = logoUrl.substringAfter(",", "")
             if (logoUrl.startsWith("data:image/") && encoded.isNotBlank()) {
+                val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            } else null
+        } catch (_: Exception) { null }
+    }
+    val companyPhotoPreview = remember(companyPhotoUrl) {
+        try {
+            val encoded = companyPhotoUrl.substringAfter(",", "")
+            if (companyPhotoUrl.startsWith("data:image/") && encoded.isNotBlank()) {
                 val bytes = Base64.decode(encoded, Base64.DEFAULT)
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
             } else null
@@ -1919,6 +1943,14 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         logoPreview?.let { Image(it, contentDescription = "Logo de l'entreprise", modifier = Modifier.size(100.dp), contentScale = ContentScale.Fit) }
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
         if (logoUrl.isNotBlank()) TextButton(onClick = { logoUrl = ""; logoName = "" }) { Text("Retirer le logo de l'entreprise") }
+        Spacer(Modifier.height(12.dp))
+        Text("Photo de l'établissement", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Photo facultative de la boutique, agence, pharmacie ou établissement. Elle est distincte du logo utilisé sur les documents.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        companyPhotoPreview?.let { Image(it, contentDescription = "Photo de l'établissement", modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp), contentScale = ContentScale.Crop) }
+        OutlinedButton(onClick = { companyPhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (companyPhotoName.isBlank() && companyPhotoUrl.isBlank()) "Ajouter une photo de l'établissement" else if (companyPhotoName.isNotBlank()) "Photo sélectionnée : $companyPhotoName" else "Remplacer la photo de l'établissement")
+        }
+        if (companyPhotoUrl.isNotBlank()) TextButton(onClick = { companyPhotoUrl = ""; companyPhotoName = "" }) { Text("Retirer la photo de l'établissement") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(showPlatformBranding, { showPlatformBranding = it })
             Text("Afficher la marque ISMAGLOBAL sur les documents")
@@ -2055,6 +2087,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                             .put("taxEnabled", taxEnabled).put("language", language.trim()).put("timezone", timezone.trim())
                             .put("defaultInvoicePaymentMethod", defaultPaymentMethod.trim())
                             .put("logoUrl", logoUrl)
+                            .put("companyPhotoUrl", companyPhotoUrl)
                             .put("showPlatformBranding", showPlatformBranding)
                             .put("requireCustomerOnInvoice", requireCustomer).put("requireSupplierOnPurchase", requireSupplier)
                         IsmaApi.saveCompanySettings(payload)
