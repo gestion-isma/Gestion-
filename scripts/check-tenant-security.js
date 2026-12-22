@@ -18,7 +18,10 @@ const checks = [
   ["fonctions du propriétaire central séparées", /const requirePlatformOwner\s*=/.test(server)],
   ["restauration réservée aux administrateurs d'entreprise", /app\.post\('\/api\/data\/restore',requireCompanyAdmin/.test(server)],
   ["export réservé aux administrateurs d'entreprise", /app\.post\('\/api\/data\/export',requireCompanyAdmin/.test(server)],
-  ["permissions d’interface calculées côté serveur", /app\.get\('\/api\/my-permissions'/.test(server) && /COMPANY_UI_PERMISSIONS/.test(server)]
+  ["permissions d’interface calculées côté serveur", /app\.get\('\/api\/my-permissions'/.test(server) && /COMPANY_UI_PERMISSIONS/.test(server)],
+  ["archivage protégé par permission de gestion métier", /app\.post\('\/api\/trash\/:type\/:id\/archive', requireTrashManage/.test(server)],
+  ["restauration protégée par permission de gestion métier", /app\.post\('\/api\/trash\/:type\/:id\/restore', requireTrashManage/.test(server)],
+  ["permissions distinctes pour gérer les rubriques", /invoices\.manage/.test(server) && /customers\.manage/.test(server) && /suppliers\.manage/.test(server) && /expenses\.manage/.test(server)]
 ];
 
 let failed = false;
