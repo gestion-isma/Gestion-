@@ -1855,74 +1855,9 @@ app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {
 
 
 
-function requireSectorType(expected) {
-  return (req,res,next) => {
-    if (String(req.session.user?.sectorType || 'commerce').toLowerCase() !== expected)
-      return res.status(403).json({error:"Cette rubrique n’appartient pas à votre espace."});
-    next();
-  };
-}
-const schoolSector = requireSectorType('scolaire');
-const pharmacySector = requireSectorType('pharmacie');
-const requireSectorManager = (req,res,next) => {
-  if (!['Administrateur','Gérant','Directeur','Pharmacien responsable'].includes(String(req.session.user?.role||'')))
-    return res.status(403).json({error:"Droits administrateur requis pour cette opération."});
-  next();
-};
-
-// ESPACE SCOLAIRE : réutilise les tables pédagogiques déjà présentes.
-app.get('/api/school/summary',schoolSector,async(req,res)=>{
- const cid=companyId(req);
- const [students,classes,teachers]=await Promise.all([
-  pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM school_students WHERE company_id=$1",[cid]),
-  pool.query("SELECT COUNT(*)::int total FROM school_classes WHERE company_id=$1 AND active=TRUE",[cid]),
-  pool.query("SELECT COUNT(*)::int total FROM school_staff WHERE company_id=$1 AND active=TRUE AND LOWER(staff_role) LIKE '%enseignant%'",[cid])
- ]);
- res.json({students:students.rows[0],classes:classes.rows[0].total,teachers:teachers.rows[0].total});
-});
-app.get('/api/school/classes',schoolSector,async(req,res)=>{
- const r=await pool.query("SELECT c.id,c.name,c.section,c.school_year,c.capacity,COUNT(e.id) FILTER(WHERE e.status='active')::int student_count FROM school_classes c LEFT JOIN school_enrollments e ON e.class_id=c.id AND e.company_id=c.company_id WHERE c.company_id=$1 AND c.active=TRUE GROUP BY c.id ORDER BY c.school_year DESC,c.name",[companyId(req)]);
- res.json(r.rows);
-});
-app.post('/api/school/classes',schoolSector,requireSectorManager,async(req,res)=>{
- const b=req.body||{},name=String(b.name||'').trim(),section=String(b.level||'').trim(),year=String(b.schoolYear||'').trim(),capacity=Number(b.capacity||0);
- if(!name||!year||name.length>120||year.length>20||!Number.isInteger(capacity)||capacity<0||capacity>10000)return res.status(400).json({error:"Nom, année scolaire et capacité valide obligatoires."});
- try{const r=await pool.query("INSERT INTO school_classes(company_id,name,school_year,section,capacity) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),name,year,section,capacity]);res.status(201).json(r.rows[0]);}
- catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?"Cette classe existe déjà pour cette année scolaire.":"Enregistrement de la classe impossible."});}
-});
-app.get('/api/school/students',schoolSector,async(req,res)=>{
- const r=await pool.query("SELECT s.id,s.student_number AS student_no,TRIM(s.first_name||' '||s.last_name) AS full_name,s.birth_date,s.gender,s.guardian_name,s.guardian_phone,s.active, c.name AS class_name FROM school_students s LEFT JOIN school_enrollments e ON e.student_id=s.id AND e.company_id=s.company_id AND e.status='active' LEFT JOIN school_classes c ON c.id=e.class_id AND c.company_id=e.company_id WHERE s.company_id=$1 ORDER BY s.last_name,s.first_name",[companyId(req)]);
- res.json(r.rows.map(x=>({...x,status:x.active?'active':'inactive'})));
-});
-app.post('/api/school/students',schoolSector,requireSectorManager,async(req,res)=>{
- const b=req.body||{},no=String(b.studentNo||'').trim(),full=String(b.fullName||'').trim(),parts=full.split(/\s+/),first=parts.shift()||'',last=parts.join(' '),classId=b.classId?Number(b.classId):null;
- if(!no||!full||no.length>60||full.length>180)return res.status(400).json({error:"Matricule et nom complet de l’élève obligatoires."});
- if(classId&&!Number.isSafeInteger(classId))return res.status(400).json({error:"Classe invalide."});
- const client=await pool.connect();
- try{
-  await client.query('BEGIN');
-  let schoolYear=null;
-  if(classId){const cls=await client.query("SELECT school_year FROM school_classes WHERE id=$1 AND company_id=$2 AND active=TRUE",[classId,companyId(req)]);if(!cls.rowCount)throw new Error("La classe sélectionnée n’existe pas dans cet établissement.");schoolYear=cls.rows[0].school_year;}
-  const inserted=await client.query("INSERT INTO school_students(company_id,student_number,first_name,last_name,birth_date,gender,guardian_name,guardian_phone) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[companyId(req),no,first,last,b.birthDate||null,String(b.gender||''),String(b.guardianName||''),String(b.guardianPhone||'')]);
-  if(classId)await client.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year) VALUES($1,$2,$3,$4)",[companyId(req),inserted.rows[0].id,classId,schoolYear]);
-  await client.query('COMMIT');res.status(201).json(inserted.rows[0]);
- }catch(e){await client.query('ROLLBACK');res.status(e.code==='23505'?409:e.code==='23503'?400:400).json({error:e.code==='23505'?"Ce matricule est déjà utilisé.":e.message||"Enregistrement de l’élève impossible."});}
- finally{client.release();}
-});
-app.get('/api/school/teachers',schoolSector,async(req,res)=>{
- const r=await pool.query("SELECT id,TRIM(first_name||' '||last_name) AS full_name,email,phone,staff_role AS specialty,active FROM school_staff WHERE company_id=$1 AND LOWER(staff_role) LIKE '%enseignant%' ORDER BY last_name,first_name",[companyId(req)]);
- res.json(r.rows.map(x=>({...x,status:x.active?'active':'inactive'})));
-});
-app.post('/api/school/teachers',schoolSector,requireSectorManager,async(req,res)=>{
- const b=req.body||{},full=String(b.fullName||'').trim(),parts=full.split(/\s+/),first=parts.shift()||'',last=parts.join(' ');
- if(!full||full.length>180)return res.status(400).json({error:"Le nom complet de l’enseignant est obligatoire."});
- const staffNo='ENS-'+randomBytes(4).toString('hex').toUpperCase();
- const r=await pool.query("INSERT INTO school_staff(company_id,staff_number,first_name,last_name,staff_role,phone,email) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[companyId(req),staffNo,first,last,'Enseignant'+(b.specialty?' · '+String(b.specialty).slice(0,100):''),String(b.phone||''),String(b.email||'').trim().toLowerCase()]);
- res.status(201).json(r.rows[0]);
-});
-
 // ESPACE PHARMACIE : catalogue relié aux produits et gestion des lots FEFO.
-app.get('/api/pharmacy/summary',pharmacySector,async(req,res)=>{
+const pharmacySector = requireSector('pharmacie');
+app.get('/api/pharmacy/summary',requirePermission("products.view"),pharmacySector,async(req,res)=>{
  const cid=companyId(req);
  const [products,batches,expiry]=await Promise.all([
   pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE d.status='active')::int active FROM pharmacy_product_details d WHERE d.company_id=$1",[cid]),
@@ -1931,11 +1866,11 @@ app.get('/api/pharmacy/summary',pharmacySector,async(req,res)=>{
  ]);
  res.json({products:products.rows[0],stockUnits:batches.rows[0].units,expiringLots:expiry.rows[0].total});
 });
-app.get('/api/pharmacy/products',pharmacySector,async(req,res)=>{
+app.get('/api/pharmacy/products',requirePermission("products.view"),pharmacySector,async(req,res)=>{
  const r=await pool.query("SELECT p.id,p.name,p.sku,p.purchase_price,p.suggested_price AS sale_price,d.active_ingredient,d.dosage,d.form,d.category,d.barcode,d.min_stock,d.prescription_required,d.status,COALESCE(SUM(b.quantity_remaining) FILTER(WHERE b.expiry_date>=CURRENT_DATE),0)::int stock FROM products p JOIN pharmacy_product_details d ON d.product_id=p.id AND d.company_id=p.company_id LEFT JOIN pharmacy_batches b ON b.product_id=p.id AND b.company_id=p.company_id WHERE p.company_id=$1 GROUP BY p.id,d.id ORDER BY p.name",[companyId(req)]);
  res.json(r.rows);
 });
-app.post('/api/pharmacy/products',pharmacySector,requireSectorManager,async(req,res)=>{
+app.post('/api/pharmacy/products',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
  const b=req.body||{},sku=String(b.sku||'').trim(),name=String(b.name||'').trim(),sale=Number(b.salePrice||0),purchase=Number(b.purchasePrice||0),min=Number(b.minStock||0);
  if(!sku||!name||sku.length>80||name.length>180||![sale,purchase,min].every(Number.isFinite)||sale<0||purchase<0||!Number.isInteger(min)||min<0)return res.status(400).json({error:"Référence, nom et prix/stock valides obligatoires."});
  const client=await pool.connect();
@@ -1947,11 +1882,11 @@ app.post('/api/pharmacy/products',pharmacySector,requireSectorManager,async(req,
  }catch(e){await client.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?"Cette référence existe déjà.":"Enregistrement du médicament impossible."});}
  finally{client.release();}
 });
-app.get('/api/pharmacy/batches',pharmacySector,async(req,res)=>{
+app.get('/api/pharmacy/batches',requirePermission("products.view"),pharmacySector,async(req,res)=>{
  const r=await pool.query("SELECT b.id,b.batch_number,b.expiry_date,b.quantity_remaining AS quantity,CASE WHEN b.expiry_date<CURRENT_DATE THEN 'expired' WHEN b.quantity_remaining=0 THEN 'empty' ELSE 'available' END AS status,p.name AS product_name,p.sku FROM pharmacy_batches b JOIN products p ON p.id=b.product_id AND p.company_id=b.company_id WHERE b.company_id=$1 ORDER BY b.expiry_date,b.id",[companyId(req)]);
  res.json(r.rows);
 });
-app.post('/api/pharmacy/batches',pharmacySector,requireSectorManager,async(req,res)=>{
+app.post('/api/pharmacy/batches',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
  const b=req.body||{},productId=Number(b.productId),batch=String(b.batchNumber||'').trim(),expiry=String(b.expiryDate||''),quantity=Number(b.quantity);
  if(!Number.isSafeInteger(productId)||productId<1||!batch||batch.length>100||!/^\d{4}-\d{2}-\d{2}$/.test(expiry)||!Number.isInteger(quantity)||quantity<1||quantity>100000000)return res.status(400).json({error:"Médicament, numéro de lot, date de péremption et quantité valides obligatoires."});
  const client=await pool.connect();
@@ -1965,6 +1900,7 @@ app.post('/api/pharmacy/batches',pharmacySector,requireSectorManager,async(req,r
  }catch(e){await client.query('ROLLBACK');res.status(e.code==='23505'?409:400).json({error:e.code==='23505'?"Ce numéro de lot existe déjà.":e.message||"Enregistrement du lot impossible."});}
  finally{client.release();}
 });
+
 
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
 
