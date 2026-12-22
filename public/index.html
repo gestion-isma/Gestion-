@@ -43,7 +43,7 @@
           <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required autocomplete="email"></label>
           <label>Mot de passe<input name="password" type="password" placeholder="Votre mot de passe" required autocomplete="current-password"></label>
           <button class="primary full" type="submit">Se connecter <span>→</span></button>
-          <button class="auth-text-link" type="button" id="showForgotPassword">Mot de passe oublié ?</button>
+          <button class="auth-text-link" type="button" id="showForgotPassword">Mot de passe oublié ? (bientôt disponible)</button>
         </form>
         <form id="registerForm" class="auth-form hidden">
           <h2>Créer votre espace</h2><p class="muted">Votre entreprise disposera de son propre espace privé. Créez votre compte directement avec votre adresse e-mail.</p>
@@ -54,14 +54,6 @@
           <label>Adresse <span class="optional">(facultatif)</span><input name="address" placeholder="Ville, quartier"></label>
           <label>Mot de passe <span class="optional">(8 caractères minimum)</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
           <button class="primary full" type="submit">Créer mon compte <span>→</span></button>
-        </form>
-        <form id="verifyRegistrationForm" class="auth-form hidden">
-          <h2>Vérifiez votre adresse e-mail</h2><p class="muted">Nous avons envoyé un code à 6 chiffres à votre adresse. Saisissez-le pour activer votre compte ISMAGLOBAL.</p>
-          <label>Adresse e-mail<input name="email" type="email" readonly required></label>
-          <label>Code de vérification<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" required autocomplete="one-time-code"></label>
-          <button class="primary full" type="submit">Vérifier et créer mon espace <span>→</span></button>
-          <button class="auth-text-link" type="button" id="resendRegistrationCode">Renvoyer le code</button>
-          <button class="auth-text-link" type="button" data-auth-back>Retour à la connexion</button>
         </form>
         <form id="forgotPasswordForm" class="auth-form hidden">
           <h2>Mot de passe oublié ?</h2><p class="muted">Indiquez l'adresse e-mail de votre compte. Nous vous enverrons un code de réinitialisation.</p>
