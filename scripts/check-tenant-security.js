@@ -21,6 +21,11 @@ const checks = [
   ["permissions d’interface calculées côté serveur", /app\.get\('\/api\/my-permissions'/.test(server) && /COMPANY_UI_PERMISSIONS/.test(server)],
   ["archivage protégé par permission de gestion métier", /app\.post\('\/api\/trash\/:type\/:id\/archive', requireTrashManage/.test(server)],
   ["restauration protégée par permission de gestion métier", /app\.post\('\/api\/trash\/:type\/:id\/restore', requireTrashManage/.test(server)],
+  ["propriétaire de l’entreprise identifié dans la liste des équipes", /\(u\.id=c\.owner_user_id\) AS is_company_owner/.test(server)],
+  ["attribution des rôles Administrateur et Gérant réservée au propriétaire", /Seul le propriétaire de l’entreprise peut attribuer les rôles Administrateur ou Gérant/.test(server)],
+  ["modification d’équipe exclut le compte propriétaire en base", /id<>COALESCE\(\(SELECT owner_user_id FROM companies WHERE id=\$5\),-1\)/.test(server)],
+  ["suppression personnelle du propriétaire bloquée", /Le propriétaire doit d’abord transférer la propriété de l’entreprise avant de supprimer son compte/.test(server)],
+  ["suppression de l’entreprise réservée au propriétaire réel", /Number\(row\.owner_user_id\)!==Number\(req\.session\.user\.id\)/.test(server)],
   ["permissions distinctes pour gérer les rubriques", /invoices\.manage/.test(server) && /customers\.manage/.test(server) && /suppliers\.manage/.test(server) && /expenses\.manage/.test(server)]
 ];
 
