@@ -1027,7 +1027,7 @@ app.get('/api/platform/companies/:id/photo',requirePlatformAdmin,async(req,res)=
  const value=r.rows[0]?.company_photo_url||'';
  if(!value)return res.status(404).end();
  if(/^https:\\/\\//i.test(value))return res.redirect(302,value);
- const match=/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+ const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
  if(!match)return res.status(404).end();
  const bytes=Buffer.from(match[2],'base64');
  res.set('Cache-Control','private, max-age=300');
