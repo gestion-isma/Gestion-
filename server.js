@@ -1923,6 +1923,62 @@ app.post('/api/pharmacy/batches',requirePermission("products.manage"),pharmacySe
 
 
 
+
+app.get('/api/pharmacy/suppliers',requirePermission("products.view"),pharmacySector,async(req,res)=>{
+ const r=await pool.query("SELECT id,name,phone,email,address FROM suppliers WHERE company_id=$1 ORDER BY name",[companyId(req)]);res.json(r.rows);
+});
+app.post('/api/pharmacy/suppliers',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
+ const b=req.body||{},name=String(b.name||'').trim();
+ if(!name||name.length>180)return res.status(400).json({error:"Le nom du fournisseur est obligatoire."});
+ const r=await pool.query("INSERT INTO suppliers(company_id,name,phone,email,address) VALUES($1,$2,$3,$4,$5) RETURNING id,name,phone,email,address",[companyId(req),name,String(b.phone||'').trim(),String(b.email||'').trim(),String(b.address||'').trim()]);
+ res.status(201).json(r.rows[0]);
+});
+app.get('/api/pharmacy/orders',requirePermission("products.view"),pharmacySector,async(req,res)=>{
+ const r=await pool.query(`SELECT pu.id,pu.reference,pu.total,pu.paid,pu.created_at,s.name AS supplier_name,
+  COALESCE(jsonb_agg(jsonb_build_object('product',pi.product_name,'quantity',pi.quantity,'unit_cost',pi.unit_cost,'line_total',pi.line_total)) FILTER(WHERE pi.id IS NOT NULL),'[]'::jsonb) AS items
+  FROM purchases pu LEFT JOIN suppliers s ON s.id=pu.supplier_id AND s.company_id=pu.company_id
+  LEFT JOIN purchase_items pi ON pi.purchase_id=pu.id AND pi.company_id=pu.company_id
+  WHERE pu.company_id=$1 AND EXISTS(SELECT 1 FROM purchase_items x JOIN pharmacy_product_details d ON d.product_id=x.product_id AND d.company_id=x.company_id WHERE x.purchase_id=pu.id AND x.company_id=pu.company_id)
+  GROUP BY pu.id,s.name ORDER BY pu.created_at DESC LIMIT 500`,[companyId(req)]);
+ res.json(r.rows);
+});
+app.post('/api/pharmacy/orders',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
+ const b=req.body||{},supplierId=Number(b.supplierId),reference=String(b.reference||'').trim(),paid=Number(b.paid||0),items=Array.isArray(b.items)?b.items:[];
+ if(!Number.isSafeInteger(supplierId)||supplierId<1||!items.length||items.length>50||!Number.isFinite(paid)||paid<0)return res.status(400).json({error:"Fournisseur, articles et paiement valides obligatoires."});
+ const lines=items.map(x=>({productId:Number(x.productId),quantity:Number(x.quantity),unitCost:Number(x.unitCost),batchNumber:String(x.batchNumber||'').trim(),expiryDate:String(x.expiryDate||'')})).filter(x=>Number.isSafeInteger(x.productId)&&x.productId>0&&Number.isFinite(x.quantity)&&x.quantity>0&&x.quantity<=1000000&&Number.isFinite(x.unitCost)&&x.unitCost>=0&&x.batchNumber&&/^\d{4}-\d{2}-\d{2}$/.test(x.expiryDate));
+ if(lines.length!==items.length)return res.status(400).json({error:"Vérifiez chaque produit, quantité, coût, numéro de lot et date de péremption."});
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const supplier=await client.query("SELECT id,name FROM suppliers WHERE id=$1 AND company_id=$2",[supplierId,companyId(req)]);
+  if(!supplier.rowCount)throw new Error("Ce fournisseur n’appartient pas à cette pharmacie.");
+  const products=[];
+  for(const line of lines){const p=await client.query("SELECT p.id,p.name,p.suggested_price FROM products p JOIN pharmacy_product_details d ON d.product_id=p.id AND d.company_id=p.company_id WHERE p.id=$1 AND p.company_id=$2 FOR UPDATE OF p",[line.productId,companyId(req)]);if(!p.rowCount)throw new Error("Un produit ne fait pas partie du catalogue de cette pharmacie.");products.push(p.rows[0]);}
+  const total=lines.reduce((sum,x)=>sum+x.quantity*x.unitCost,0);
+  if(paid>total)throw new Error("Le montant payé dépasse le montant de la commande.");
+  const purchase=await client.query("INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,reference,total,paid,created_at",[companyId(req),supplierId,reference||null,total,paid,String(b.note||''),req.session.user.id]);
+  for(let i=0;i<lines.length;i++){
+   const line=lines[i],product=products[i];
+   await client.query("INSERT INTO purchase_items(company_id,purchase_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)",[companyId(req),purchase.rows[0].id,line.productId,product.name,line.quantity,line.unitCost,line.quantity*line.unitCost]);
+   const batch=await client.query("INSERT INTO pharmacy_batches(company_id,product_id,batch_number,expiry_date,quantity_received,quantity_remaining,purchase_price,sale_price,supplier_name) VALUES($1,$2,$3,$4,$5,$5,$6,$7,$8) RETURNING id",[companyId(req),line.productId,line.batchNumber,line.expiryDate,line.quantity,line.unitCost,product.suggested_price,supplier.rows[0].name]);
+   await client.query("INSERT INTO pharmacy_batch_movements(company_id,batch_id,movement_type,quantity,note,created_by) VALUES($1,$2,'receipt',$3,$4,$5)",[companyId(req),batch.rows[0].id,line.quantity,'Réception '+(reference||purchase.rows[0].id),req.session.user.id]);
+   await client.query("UPDATE products SET stock=(SELECT COALESCE(SUM(quantity_remaining),0) FROM pharmacy_batches WHERE company_id=$1 AND product_id=$2) WHERE id=$2 AND company_id=$1",[companyId(req),line.productId]);
+  }
+  await client.query('COMMIT');res.status(201).json(purchase.rows[0]);
+ }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.code==='23505'?"Ce numéro de lot existe déjà pour ce produit.":e.message||"Réception impossible."});}
+ finally{client.release();}
+});
+app.get('/api/pharmacy/reports',requirePermission("reports.view"),pharmacySector,async(req,res)=>{
+ const cid=companyId(req);
+ const [sales,stock,expiry,receivables]=await Promise.all([
+  pool.query("SELECT COUNT(*)::int count,COALESCE(SUM(total),0)::numeric(14,2) total,COALESCE(SUM(paid),0)::numeric(14,2) collected FROM pharmacy_sales WHERE company_id=$1 AND created_at>=date_trunc('month',NOW())",[cid]),
+  pool.query("SELECT COUNT(*)::int products,COALESCE(SUM(b.quantity_remaining*b.purchase_price),0)::numeric(14,2) valuation FROM pharmacy_batches b WHERE b.company_id=$1 AND b.expiry_date>=CURRENT_DATE",[cid]),
+  pool.query("SELECT COUNT(*)::int lots,COALESCE(SUM(quantity_remaining),0)::numeric(14,3) units FROM pharmacy_batches WHERE company_id=$1 AND expiry_date BETWEEN CURRENT_DATE AND CURRENT_DATE+INTERVAL '90 days' AND quantity_remaining>0",[cid]),
+  pool.query("SELECT COALESCE(SUM(total-paid),0)::numeric(14,2) total FROM pharmacy_sales WHERE company_id=$1",[cid])
+ ]);
+ res.json({sales:sales.rows[0],stock:stock.rows[0],expiring:expiry.rows[0],receivables:receivables.rows[0].total});
+});
+
 app.get('/api/pharmacy/sales',requirePermission("products.view"),pharmacySector,async(req,res)=>{
  const r=await pool.query(`SELECT s.id,s.receipt_no,s.customer_name,s.prescription_reference,s.total,s.paid,s.payment_method,s.created_at,
   COALESCE(jsonb_agg(jsonb_build_object('product',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FILTER(WHERE i.id IS NOT NULL),'[]'::jsonb) AS items
