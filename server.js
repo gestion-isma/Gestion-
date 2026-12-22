@@ -666,7 +666,7 @@ app.post("/api/school/payments", requirePermission("products.manage"), requireSe
       if(duplicate.rows.length)return res.status(200).json({...duplicate.rows[0],duplicate:true});
     }
     if(error.code==="23503")return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
-    if(error.message&&error.message.startsWith("Ce paiement dépasse"))return res.status(409).json({error:error.message});
+    if(error.message&&(error.message.startsWith("Ce paiement dépasse")||error.message==="Aucun frais scolaire n’est prévu sur cette inscription."||error.message==="Cette clé de demande est déjà utilisée pour une autre inscription."))return res.status(409).json({error:error.message});
     if(error.message==="Cette inscription n'appartient pas à votre établissement.")return res.status(400).json({error:error.message});
     console.error("Paiement scolaire :",error);res.status(500).json({error:"Impossible d'enregistrer le paiement."});
   } finally {client.release();}
