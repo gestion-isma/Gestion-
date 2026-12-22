@@ -330,37 +330,57 @@ document.getElementById('subscriptionPaymentForm')?.addEventListener('submit',as
 const platformCreate=document.getElementById('platformCreateForm');
 if(platformCreate)platformCreate.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/platform/companies',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(platformCreate).entries()))});platformCreate.reset();toast('Espace entreprise créé.');await loadPlatform()}catch(err){toast(err.message,true)}});
 
-// Vente rapide sans facture A4 : tableau de saisie direct, prix issus du catalogue.
-let quickCart=[];
+// Vente rapide sans facture A4 : saisie simple d'un seul produit par vente.
 let quickSaleRequestKey=null;
 let quickSaleRequestFingerprint=null;
-function quickCartTotal(){return quickCart.reduce((sum,x)=>sum+x.price*x.quantity,0)}
-function updateQuickTotal(){const total=quickCartTotal();$('#quickTotal').textContent='Montant total : '+money(total);const paid=$('#quickPaidPreview');if(paid)paid.textContent=money(total);const due=$('#quickDuePreview');if(due)due.textContent=money(0)}
-function renderQuickCart(){const body=$('#quickCartRows');if(!body)return;const available=products.filter(p=>Number(p.stock)>0);body.innerHTML=quickCart.map((x,i)=>`<tr class="quick-sale-line ${x.validated?'line-validated':''}" data-index="${i}"><td><select class="quick-line-product" aria-label="Produit">${available.map(p=>`<option value="${p.id}" ${Number(p.id)===Number(x.productId)?'selected':''}>${esc(p.name)} · stock ${wholeNumber(p.stock)}</option>`).join('')}</select></td><td><input class="quick-line-price" type="number" min="0" step="1" value="${x.price}" aria-label="Prix de vente"></td><td><input class="quick-line-qty" type="number" min="1" step="1" value="${x.quantity}" aria-label="Quantité"></td><td><output class="quick-line-total">${money(x.price*x.quantity)}</output></td><td class="line-actions"><button type="button" class="secondary small validate-quick-line" data-validate-quick="${i}">${x.validated?'✓ Validée':'Valider'}</button><button type="button" class="danger small" data-remove-quick="${i}" aria-label="Supprimer cette ligne">Supprimer</button></td></tr>`).join('');$('#quickEmptyCart')?.classList.toggle('hidden',quickCart.length>0);updateQuickTotal()}
-async function loadQuickSales(){try{if(!products.length)await loadProducts();renderQuickCart();const rows=await api('/api/sales-history');$('#quickSalesBody').innerHTML=rows.map(x=>`<tr><td>${esc(x.sale_type)} · ${esc(x.reference)}</td><td>${new Date(x.created_at).toLocaleString('fr-FR')}</td><td>${esc(x.items||'—')}</td><td>${money(x.total)}</td><td>${esc(x.payment_method)}</td></tr>`).join('')||'<tr><td colspan="5">Aucune vente enregistrée.</td></tr>'}catch(e){toast(e.message,true)}}
-$('#addQuickLine')?.addEventListener('click',()=>{const p=products.find(x=>Number(x.stock)>0&&!quickCart.some(y=>Number(y.productId)===Number(x.id)));if(!p)return toast('Tous les produits en stock sont déjà dans le tableau, ou aucun stock disponible.',true);quickCart.push({productId:p.id,name:p.name,quantity:1,price:Number(p.suggested_price||0),validated:false});renderQuickCart()});
-$('#quickCartList')?.addEventListener('change',e=>{const row=e.target.closest('.quick-sale-line');if(!row)return;const i=Number(row.dataset.index);if(e.target.matches('.quick-line-product')){const id=Number(e.target.value),p=products.find(x=>Number(x.id)===id);if(!p||quickCart.some((x,j)=>j!==i&&Number(x.productId)===id)){toast('Ce produit est déjà présent dans le tableau.',true);renderQuickCart();return}quickCart[i].productId=p.id;quickCart[i].name=p.name;quickCart[i].price=Number(p.suggested_price||0);quickCart[i].validated=false;renderQuickCart()}});
-$('#quickCartList')?.addEventListener('input',e=>{if(!e.target.matches('.quick-line-qty,.quick-line-price'))return;const row=e.target.closest('.quick-sale-line'),i=Number(row.dataset.index),p=products.find(x=>Number(x.id)===Number(quickCart[i]?.productId));if(!p)return;quickCart[i].validated=false;row.classList.remove('line-validated');const validate=row.querySelector('.validate-quick-line');validate.textContent='Valider';if(e.target.matches('.quick-line-qty')){const qty=Number(e.target.value);if(!Number.isInteger(qty)||qty<1){toast('La quantité doit être un nombre entier supérieur à zéro.',true);e.target.value=quickCart[i].quantity;return}if(qty>Number(p.stock)){toast('Stock insuffisant pour '+p.name+'.',true);e.target.value=quickCart[i].quantity;return}quickCart[i].quantity=qty}else{const price=Number(e.target.value);if(!Number.isInteger(price)||price<0){toast('Le prix doit être un montant entier en GNF.',true);e.target.value=quickCart[i].price;return}quickCart[i].price=price}row.querySelector('.quick-line-total').textContent=money(quickCart[i].price*quickCart[i].quantity);updateQuickTotal()});
-$('#quickCartList')?.addEventListener('click',e=>{const validate=e.target.closest('[data-validate-quick]');if(validate){const item=quickCart[Number(validate.dataset.validateQuick)];if(!item)return;item.validated=true;renderQuickCart();return}const b=e.target.closest('[data-remove-quick]');if(!b)return;quickCart.splice(Number(b.dataset.removeQuick),1);renderQuickCart()});
+function selectedQuickProduct(){return products.find(p=>Number(p.id)===Number($('#quickProduct')?.value))}
+function updateQuickTotal(){
+ const price=Number($('#quickPrice')?.value||0),quantity=Number($('#quickQuantity')?.value||0);
+ const total=Number.isInteger(price)&&Number.isInteger(quantity)&&price>=0&&quantity>0?price*quantity:0;
+ const out=$('#quickTotal');if(out)out.textContent=money(total);
+}
+function renderQuickProducts(){
+ const select=$('#quickProduct');if(!select)return;
+ const previous=select.value;
+ select.innerHTML='<option value="">Choisir un produit</option>'+products.filter(p=>Number(p.stock)>0).map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · stock '+wholeNumber(p.stock)+'</option>').join('');
+ if(products.some(p=>String(p.id)===previous&&Number(p.stock)>0))select.value=previous;
+ if(!select.value){const first=products.find(p=>Number(p.stock)>0);if(first)select.value=String(first.id)}
+ const p=selectedQuickProduct(),price=$('#quickPrice');
+ if(p&&price&&!price.value)price.value=String(Math.round(Number(p.suggested_price||0)));
+ updateQuickTotal();
+}
+async function loadQuickSales(){
+ try{
+  if(!products.length)await loadProducts();
+  renderQuickProducts();
+  const rows=await api('/api/sales-history');
+  $('#quickSalesBody').innerHTML=rows.map(x=>'<tr><td>'+esc(x.sale_type)+' · '+esc(x.reference)+'</td><td>'+new Date(x.created_at).toLocaleString('fr-FR')+'</td><td>'+esc(x.items||'—')+'</td><td>'+money(x.total)+'</td><td>'+esc(x.payment_method)+'</td></tr>').join('')||'<tr><td colspan="5">Aucune vente enregistrée.</td></tr>';
+ }catch(e){toast(e.message,true)}
+}
+$('#quickProduct')?.addEventListener('change',()=>{
+ const p=selectedQuickProduct();if(!p)return;
+ $('#quickPrice').value=String(Math.round(Number(p.suggested_price||0)));
+ $('#quickQuantity').value='1';updateQuickTotal();
+});
+$('#quickPrice')?.addEventListener('input',updateQuickTotal);
+$('#quickQuantity')?.addEventListener('input',updateQuickTotal);
 $('#quickSaleForm')?.addEventListener('submit',async e=>{
  e.preventDefault();
- if(!quickCart.length)return toast('Ajoutez au moins un produit au tableau.',true);
- if(quickCart.some(x=>!x.validated))return toast('Validez chaque ligne avant de confirmer la vente.',true);
- if(quickCart.some(x=>!Number.isInteger(x.quantity)||x.quantity<=0||!Number.isInteger(x.price)||x.price<=0))return toast('Les quantités et les prix doivent être des nombres entiers positifs.',true);
- const items=quickCart.map(x=>({productId:x.productId,quantity:x.quantity,unitPrice:x.price}));
- const paymentMethod=$('#quickMethod').value;
+ const p=selectedQuickProduct(),price=Number($('#quickPrice').value),quantity=Number($('#quickQuantity').value);
+ if(!p)return toast('Choisissez un produit disponible en stock.',true);
+ if(!Number.isInteger(price)||price<=0)return toast('Le prix doit être un montant entier positif en GNF.',true);
+ if(!Number.isInteger(quantity)||quantity<=0)return toast('La quantité doit être un nombre entier supérieur à zéro.',true);
+ if(quantity>Number(p.stock))return toast('Stock insuffisant pour '+p.name+'.',true);
+ const items=[{productId:p.id,quantity,unitPrice:price}],paymentMethod=$('#quickMethod').value;
  const fingerprint=JSON.stringify({items,paymentMethod});
- if(!quickSaleRequestKey||quickSaleRequestFingerprint!==fingerprint){
-   quickSaleRequestFingerprint=fingerprint;
-   quickSaleRequestKey=window.crypto?.randomUUID?.()||('qs-'+Date.now()+'-'+Math.random().toString(36).slice(2));
- }
+ if(!quickSaleRequestKey||quickSaleRequestFingerprint!==fingerprint){quickSaleRequestFingerprint=fingerprint;quickSaleRequestKey=window.crypto?.randomUUID?.()||('qs-'+Date.now()+'-'+Math.random().toString(36).slice(2))}
  const form=e.currentTarget,submit=form.querySelector('button[type="submit"]');
  if(submit){submit.disabled=true;submit.dataset.originalText=submit.textContent;submit.textContent='Enregistrement…'}
  try{
-   const result=await api('/api/quick-sales',{method:'POST',body:JSON.stringify({requestKey:quickSaleRequestKey,items,paymentMethod})});
-   toast((result.duplicate?'Vente déjà enregistrée : ':'Vente enregistrée : ')+money(result.sale.total));
-   quickCart=[];quickSaleRequestKey=null;quickSaleRequestFingerprint=null;
-   renderQuickCart();await loadProducts();await loadQuickSales();loadDashboard();
+  const result=await api('/api/quick-sales',{method:'POST',body:JSON.stringify({requestKey:quickSaleRequestKey,items,paymentMethod})});
+  toast((result.duplicate?'Vente déjà enregistrée : ':'Vente enregistrée : ')+money(result.sale.total));
+  quickSaleRequestKey=null;quickSaleRequestFingerprint=null;
+  $('#quickQuantity').value='1';await loadProducts();renderQuickProducts();await loadQuickSales();loadDashboard();
  }catch(err){toast(err.message,true)}
  finally{if(submit){submit.disabled=false;submit.textContent=submit.dataset.originalText||'Valider la vente';delete submit.dataset.originalText}}
 });
