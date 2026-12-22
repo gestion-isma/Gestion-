@@ -627,16 +627,34 @@ app.get("/api/school/payments", requirePermission("products.view"), requireSecto
 });
 
 app.post("/api/school/payments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
-  const b=req.body||{},enrollmentId=Number(b.enrollmentId),amount=Number(b.amount),label=String(b.label||"").trim(),method=String(b.paymentMethod||"Espèces").trim();
+  const b=req.body||{},enrollmentId=Number(b.enrollmentId),amount=Number(b.amount),label=String(b.label||"").trim(),method=String(b.paymentMethod||"Espèces").trim(),requestKey=String(b.requestKey||"").trim(),reference=String(b.reference||"").trim();
   const methods=["Espèces","Orange Money","MTN Mobile Money","Virement","Carte bancaire","Autre"];
-  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!label||label.length>120||!Number.isFinite(amount)||amount<=0||amount>1000000000000||!methods.includes(method)) return res.status(400).json({error:"Vérifiez l'inscription, le motif, le montant et le mode de paiement."});
+  if(!Number.isSafeInteger(enrollmentId)||enrollmentId<=0||!label||label.length>120||!Number.isFinite(amount)||amount<=0||amount>1000000000000||!methods.includes(method)||!/^[A-Za-z0-9_-]{16,100}$/.test(requestKey)||reference.length>120)
+    return res.status(400).json({error:"Vérifiez l'inscription, le motif, le montant, le mode de paiement et la référence de demande."});
+  const client=await pool.connect(),cid=companyId(req);
   try {
-    const result=await pool.query("INSERT INTO school_fee_payments(company_id,enrollment_id,label,amount,payment_method,reference,received_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[companyId(req),enrollmentId,label,amount,method,String(b.reference||"").trim()||null,req.session.user.id]);
+    await client.query("BEGIN");
+    const enrollment=await client.query("SELECT id,amount_due FROM school_enrollments WHERE id=$1 AND company_id=$2 FOR UPDATE",[enrollmentId,cid]);
+    if(!enrollment.rowCount)throw new Error("Cette inscription n'appartient pas à votre établissement.");
+    const duplicate=await client.query("SELECT id,label,amount,payment_method,reference,paid_at FROM school_fee_payments WHERE company_id=$1 AND idempotency_key=$2",[cid,requestKey]);
+    if(duplicate.rowCount){await client.query("COMMIT");return res.status(200).json({...duplicate.rows[0],duplicate:true});}
+    const paid=await client.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) AS total FROM school_fee_payments WHERE company_id=$1 AND enrollment_id=$2",[cid,enrollmentId]);
+    const due=Number(enrollment.rows[0].amount_due),alreadyPaid=Number(paid.rows[0].total);
+    if(due>0&&alreadyPaid+amount>due+0.0001)throw new Error("Ce paiement dépasse le reste à payer de cette inscription ("+Math.max(0,due-alreadyPaid).toLocaleString("fr-FR")+" GNF).");
+    const result=await client.query("INSERT INTO school_fee_payments(company_id,enrollment_id,label,amount,payment_method,reference,received_by,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,label,amount,payment_method,reference,paid_at",[cid,enrollmentId,label,amount,method,reference||null,req.session.user.id,requestKey]);
+    await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   } catch(error) {
-    if(error.code==="23503") return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
-    console.error("Paiement scolaire :",error); res.status(500).json({error:"Impossible d'enregistrer le paiement."});
-  }
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505"){
+      const duplicate=await pool.query("SELECT id,label,amount,payment_method,reference,paid_at FROM school_fee_payments WHERE company_id=$1 AND idempotency_key=$2",[cid,requestKey]).catch(()=>({rows:[]}));
+      if(duplicate.rows.length)return res.status(200).json({...duplicate.rows[0],duplicate:true});
+    }
+    if(error.code==="23503")return res.status(400).json({error:"Cette inscription n'appartient pas à votre établissement."});
+    if(error.message&&error.message.startsWith("Ce paiement dépasse"))return res.status(409).json({error:error.message});
+    if(error.message==="Cette inscription n'appartient pas à votre établissement.")return res.status(400).json({error:error.message});
+    console.error("Paiement scolaire :",error);res.status(500).json({error:"Impossible d'enregistrer le paiement."});
+  } finally {client.release();}
 });
 
 
