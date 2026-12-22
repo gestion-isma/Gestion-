@@ -524,8 +524,8 @@ const ROLE_DEFAULTS = {
   'Administrateur':['*'], 'Gérant':['*'],
   'Caissier':['dashboard.view','products.view','customers.view','customers.manage','invoices.view','invoices.create','invoices.pay','cash.view','cash.manage'],
   'Vendeur':['dashboard.view','products.view','customers.view','customers.manage','invoices.view','invoices.create'],
-  'Magasinier':['dashboard.view','products.view','products.manage','stock.view','stock.manage','suppliers.view','purchases.view','purchases.manage'],
-  'Comptable':['invoices.price_override','dashboard.view','products.view','invoices.view','invoices.pay','customers.view','suppliers.view','purchases.view','purchases.manage','expenses.view','expenses.manage','cash.view','reports.view','audit.view']
+  'Magasinier':['dashboard.view','products.view','products.manage','stock.view','stock.manage','suppliers.view','suppliers.manage','purchases.view','purchases.manage'],
+  'Comptable':['invoices.price_override','dashboard.view','products.view','invoices.view','invoices.pay','customers.view','suppliers.view','suppliers.manage','purchases.view','purchases.manage','expenses.view','expenses.manage','cash.view','reports.view','audit.view']
 };
 async function hasPermission(req, permission) {
   const user=req.session.user; if(!user) return false;
@@ -1212,7 +1212,7 @@ for (const [kind, table] of [['customers','customers'],['suppliers','suppliers']
   app.get(`/api/${kind}`, readGuard, async (req,res) => {
     const r = await pool.query(`SELECT * FROM ${table} WHERE company_id=$1 AND deleted_at IS NULL ORDER BY name`,[companyId(req)]); res.json(r.rows);
   });
-  const writeGuard = kind === 'customers' ? requirePermission('customers.manage') : requirePermission('purchases.manage');
+  const writeGuard = kind === 'customers' ? requirePermission('customers.manage') : requirePermission('suppliers.manage');
   app.post(`/api/${kind}`, writeGuard, async (req,res) => {
     const {name,phone,email,address}=req.body||{};
     if (!String(name||'').trim()) return res.status(400).json({error:'Le nom est obligatoire.'});
