@@ -583,15 +583,29 @@ app.post("/api/school/students", requirePermission("products.manage"), requireSe
 
 app.post("/api/school/enrollments", requirePermission("products.manage"), requireSector("scolaire"), async (req,res) => {
   const b=req.body||{},studentId=Number(b.studentId),classId=Number(b.classId),year=String(b.schoolYear||"").trim(),amountDue=b.amountDue===""||b.amountDue==null?0:Number(b.amountDue);
-  if(!Number.isSafeInteger(studentId)||studentId<=0||!Number.isSafeInteger(classId)||classId<=0||!year||year.length>20||!Number.isFinite(amountDue)||amountDue<0||amountDue>1000000000000) return res.status(400).json({error:"Sélectionnez un élève, une classe, une année et des frais valides."});
+  if(!Number.isSafeInteger(studentId)||studentId<=0||!Number.isSafeInteger(classId)||classId<=0||!year||year.length>20||!Number.isFinite(amountDue)||amountDue<0||amountDue>1000000000000)
+    return res.status(400).json({error:"Sélectionnez un élève, une classe, une année et des frais valides."});
+  const client=await pool.connect(),cid=companyId(req);
   try {
-    const result=await pool.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year,amount_due) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),studentId,classId,year,amountDue]);
+    await client.query("BEGIN");
+    const klass=await client.query("SELECT id,school_year,capacity,active FROM school_classes WHERE id=$1 AND company_id=$2 FOR UPDATE",[classId,cid]);
+    if(!klass.rowCount||!klass.rows[0].active)throw new Error("La classe sélectionnée est introuvable ou inactive.");
+    if(klass.rows[0].school_year!==year)throw new Error("L'année scolaire doit correspondre à celle de la classe sélectionnée.");
+    const student=await client.query("SELECT id,active FROM school_students WHERE id=$1 AND company_id=$2 FOR UPDATE",[studentId,cid]);
+    if(!student.rowCount||!student.rows[0].active)throw new Error("L'élève sélectionné est introuvable ou inactif.");
+    const count=await client.query("SELECT COUNT(*)::int AS total FROM school_enrollments WHERE company_id=$1 AND class_id=$2 AND school_year=$3 AND status='active'",[cid,classId,year]);
+    const capacity=klass.rows[0].capacity;
+    if(capacity!==null&&Number(count.rows[0].total)>=Number(capacity))throw new Error("Cette classe a atteint sa capacité maximale.");
+    const result=await client.query("INSERT INTO school_enrollments(company_id,student_id,class_id,school_year,amount_due) VALUES($1,$2,$3,$4,$5) RETURNING *",[cid,studentId,classId,year,amountDue]);
+    await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   } catch(error) {
-    if(error.code==="23503") return res.status(400).json({error:"L'élève ou la classe sélectionnée n'appartient pas à cet établissement."});
-    if(error.code==="23505") return res.status(409).json({error:"Cet élève est déjà inscrit pour cette année scolaire."});
-    console.error("Inscription scolaire :",error); res.status(500).json({error:"Impossible d'inscrire l'élève."});
-  }
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505")return res.status(409).json({error:"Cet élève est déjà inscrit pour cette année scolaire."});
+    if(error.code==="23503")return res.status(400).json({error:"L'élève ou la classe sélectionnée n'appartient pas à cet établissement."});
+    if(error.message==="La classe sélectionnée est introuvable ou inactive."||error.message==="L'année scolaire doit correspondre à celle de la classe sélectionnée."||error.message==="L'élève sélectionné est introuvable ou inactif."||error.message==="Cette classe a atteint sa capacité maximale.")return res.status(409).json({error:error.message});
+    console.error("Inscription scolaire :",error);res.status(500).json({error:"Impossible d'inscrire l'élève."});
+  } finally {client.release();}
 });
 
 app.get("/api/school/enrollments", requirePermission("products.view"), requireSector("scolaire"), async (req,res) => {
