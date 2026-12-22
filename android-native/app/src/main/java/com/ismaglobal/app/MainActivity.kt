@@ -1300,7 +1300,7 @@ private fun IsmaGlobalApp() {
                                             onPermissions = { showSettingsPanel = false; page = "permissions" },
                                             onData = { showSettingsPanel = false; page = "data" },
                                             onPlatform = { showSettingsPanel = false; page = "platform" },
-                                            canManageCompany = user?.isPlatformAdmin == true ? user?.platformAdminType != "secondary" : user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                            canManageCompany = if (user?.isPlatformAdmin == true) user?.platformAdminType != "secondary" else user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
                                             isPlatformAdmin = user?.isPlatformAdmin == true,
                                             isSecondaryPlatformAdmin = user?.platformAdminType == "secondary"
                                         )
@@ -1348,7 +1348,7 @@ private fun IsmaGlobalApp() {
                                     onPermissions = { page = "permissions" },
                                     onData = { page = "data" },
                                     onPlatform = { page = "platform" },
-                                    canManageCompany = user?.isPlatformAdmin == true ? user?.platformAdminType != "secondary" : user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                    canManageCompany = if (user?.isPlatformAdmin == true) user?.platformAdminType != "secondary" else user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
                                     isPlatformAdmin = user?.isPlatformAdmin == true,
                                     isSecondaryPlatformAdmin = user?.platformAdminType == "secondary"
                                 )
