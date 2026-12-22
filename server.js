@@ -1020,11 +1020,23 @@ app.get('/api/platform/companies/:id/logo',requirePlatformAdmin,async(req,res)=>
  res.type('image/'+match[1]).send(bytes);
 });
 app.patch('/api/platform/companies/:id/status', requirePlatformAdmin, async (req,res) => {
-  const status = String(req.body.status || '');
-  if (!['active','suspended','disabled'].includes(status)) return res.status(400).json({error:'Statut invalide.'});
-  const r = await pool.query(`UPDATE companies SET status=$1 WHERE id=$2 AND plan <> 'platform' RETURNING id,name,status`,[status,Number(req.params.id)]);
-  if (!r.rowCount) return res.status(404).json({error:'Entreprise introuvable.'});
-  res.json(r.rows[0]);
+  const id=Number(req.params.id), status=String(req.body?.status||'');
+  if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:'Identifiant entreprise invalide.'});
+  if(!['active','suspended','disabled'].includes(status))return res.status(400).json({error:'Statut invalide.'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const r=await client.query(`UPDATE companies SET status=$1 WHERE id=$2 AND plan<>'platform' RETURNING id,name,status`,[status,id]);
+    if(!r.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'Entreprise introuvable.'});}
+    await client.query(`INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.company.status_changed',$3)`,
+      [req.session.user.companyId,req.session.user.id,JSON.stringify({companyId:id,companyName:r.rows[0].name,status})]);
+    await client.query('COMMIT');
+    res.json(r.rows[0]);
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('Changement de statut entreprise :',error);
+    res.status(500).json({error:'Impossible de modifier le statut de cette entreprise.'});
+  }finally{client.release();}
 });
 app.get('/api/platform/summary', requirePlatformAdmin, async (req,res) => {
   const r = await pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER(WHERE status='active')::int AS active,
