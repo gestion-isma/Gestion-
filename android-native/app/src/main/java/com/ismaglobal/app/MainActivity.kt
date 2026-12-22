@@ -1346,7 +1346,7 @@ private fun IsmaGlobalApp() {
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
-                                "platform" -> PlatformAdminScreen(onBack = { showSettingsPanel = true })
+                                "platform" -> PlatformAdminScreen(onBack = { showSettingsPanel = true }, secondaryOnly = user?.platformAdminType == "secondary")
                                 "platform-admins" -> PlatformAdministratorsScreen(onBack = { page = "settings-hub" })
                                 else -> DashboardScreen(
                                     onProducts = { page = "products" }, onSales = { page = "sales" }, onCash = { page = "cash" },
@@ -1692,7 +1692,7 @@ private fun RolePermissionsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun PlatformAdminScreen(onBack: () -> Unit) {
+private fun PlatformAdminScreen(onBack: () -> Unit, secondaryOnly: Boolean = false) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var summary by remember { mutableStateOf<JSONObject?>(null) }
@@ -1722,18 +1722,22 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
         scope.launch {
             loading = true; error = null
             try {
-                summary = IsmaApi.platformSummary()
-                val refreshedCompanies = IsmaApi.platformCompanies()
-                companies = refreshedCompanies
-                val logos = mutableMapOf<Int, Bitmap>()
-                val photos = mutableMapOf<Int, Bitmap>()
-                refreshedCompanies.filter { it.optBoolean("has_logo") || it.optBoolean("has_photo") }.take(40).forEach { company ->
-                    val id = company.optInt("id")
-                    if (company.optBoolean("has_logo")) try { IsmaApi.platformCompanyLogo(id)?.let { logos[id] = it } } catch (_: Exception) { }
-                    if (company.optBoolean("has_photo")) try { IsmaApi.platformCompanyPhoto(id)?.let { photos[id] = it } } catch (_: Exception) { }
+                if (secondaryOnly) {
+                    summary = null; companies = emptyList(); companyLogos = emptyMap(); companyPhotos = emptyMap()
+                } else {
+                    summary = IsmaApi.platformSummary()
+                    val refreshedCompanies = IsmaApi.platformCompanies()
+                    companies = refreshedCompanies
+                    val logos = mutableMapOf<Int, Bitmap>()
+                    val photos = mutableMapOf<Int, Bitmap>()
+                    refreshedCompanies.filter { it.optBoolean("has_logo") || it.optBoolean("has_photo") }.take(40).forEach { company ->
+                        val id = company.optInt("id")
+                        if (company.optBoolean("has_logo")) try { IsmaApi.platformCompanyLogo(id)?.let { logos[id] = it } } catch (_: Exception) { }
+                        if (company.optBoolean("has_photo")) try { IsmaApi.platformCompanyPhoto(id)?.let { photos[id] = it } } catch (_: Exception) { }
+                    }
+                    companyLogos = logos
+                    companyPhotos = photos
                 }
-                companyLogos = logos
-                companyPhotos = photos
                 payments = IsmaApi.platformPayments()
             } catch (e: Exception) { error = e.message ?: "Chargement de l'administration centrale impossible." }
             finally { loading = false }
@@ -1799,13 +1803,14 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Administration centrale", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(if (secondaryOnly) "Validation des abonnements" else "Administration centrale", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
-        Text("Vue réservée aux administrateurs de la plateforme ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
+        Text(if (secondaryOnly) "Accès limité à la consultation des justificatifs et à la validation ou au refus des paiements." else "Vue réservée au compte créateur de la plateforme ISMAGLOBAL.", style = MaterialTheme.typography.bodySmall)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        if (!secondaryOnly) {
         summary?.let { data ->
             Text("Vue d'ensemble", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             MetricCard("Entreprises", data.optString("total", "0"), "Actives : ${data.optString("active", "0")} · Suspendues : ${data.optString("suspended", "0")}", Icons.Default.People)
@@ -1834,6 +1839,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
         }, enabled = !saving && !loading && newCompany.isNotBlank() && ownerName.isNotBlank() && ownerEmail.contains("@") && initialPassword.length >= 8, modifier = Modifier.fillMaxWidth()) {
             Text(if (saving) "Création en cours..." else "Créer l'espace entreprise")
         }
+        }
         Spacer(Modifier.height(14.dp))
         Text("Demandes de paiement en attente", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val pending = payments.filter { it.optString("status") == "pending" }
@@ -1861,6 +1867,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                 }
             }
         }
+        if (!secondaryOnly) {
         OutlinedButton(onClick = { showPaymentHistory = !showPaymentHistory }, modifier = Modifier.fillMaxWidth()) {
             val resolvedCount = payments.count { it.optString("status") != "pending" }
             Text(if (showPaymentHistory) "Masquer l’historique des paiements" else "Afficher l’historique des paiements ($resolvedCount)")
@@ -1879,6 +1886,8 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                 }
             }
         }
+        }
+        if (!secondaryOnly) {
         Text("Entreprises clientes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
         OutlinedTextField(companySearch, { companySearch = it }, label = { Text("Rechercher une entreprise") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1947,6 +1956,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
         }
         TextButton(onClick = { refresh() }, enabled = !loading && !saving, modifier = Modifier.fillMaxWidth()) { Text("Actualiser les données") }
     }
