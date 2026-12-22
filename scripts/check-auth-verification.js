@@ -34,7 +34,7 @@ if (loginStart >= 0) {
 assert(migration.includes("users_company_email_uq"), "un e-mail doit être unique par entreprise et non globalement");
 assert(migration.includes("companies_owner_email_sector_uq"), "un même e-mail doit pouvoir créer un espace dans chaque secteur");
 assert(server.includes('UPDATE users SET password_hash=$1 WHERE LOWER(email)=$2'), "la réinitialisation doit synchroniser le mot de passe des quatre espaces");
-assert((html.match(/data-sector-register=/g) || []).length === 4, "les quatre secteurs doivent avoir chacun leur bouton de création");
+assert((html.match(/data-sector-register=/g) || []).length === 3, "les trois secteurs Commerce, Scolaire et Pharmacie doivent avoir chacun leur bouton de création");
 assert(html.includes('name="sectorType" required'), "le formulaire de connexion doit permettre de choisir le secteur");
 assert(app.includes('[data-sector-register]'), "les boutons des secteurs doivent ouvrir le formulaire correspondant");
 assert(app.includes('api("/api/register"') && app.includes('currentUser=d.user;showApp()'), "l'inscription doit créer directement l'espace et ouvrir la session");
