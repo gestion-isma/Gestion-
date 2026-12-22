@@ -594,3 +594,88 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
     if(mobile()&&document.getElementById('settingsSidebar')?.classList.contains('open'))window.ismagPushSubstate('settings-sidebar');
   });
 })();
+
+
+/* Modules scolaires et pharmaceutiques : première couche réellement persistante. */
+(function installSectorBusinessModules(){
+ const oldNavigate=navigate;
+ const schoolPageMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE SCOLAIRE</p><h1>Gestion pédagogique</h1><p class="muted">Gérez les classes, les élèves et les enseignants de votre établissement.</p></div></div>
+  <div class="form-card"><div class="settings-checks" style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary" type="button" data-school-tab="students">Élèves</button><button class="secondary" type="button" data-school-tab="classes">Classes</button><button class="secondary" type="button" data-school-tab="teachers">Enseignants</button></div>
+  <div id="schoolPanel" style="margin-top:18px"></div></div>`;
+ const pharmacyProductsMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Médicaments & produits</h1><p class="muted">Catalogue propre à votre officine : référence, dosage, forme, prix et statut de prescription.</p></div></div>
+  <div class="form-card"><h3>Ajouter un médicament ou produit</h3><form id="pharmacyProductForm" class="form-grid">
+  <label>Référence / code<input name="sku" required maxlength="80"></label><label>Nom commercial<input name="name" required maxlength="180"></label>
+  <label>Principe actif<input name="activeIngredient"></label><label>Dosage<input name="dosage" placeholder="Ex. 500 mg"></label><label>Forme<input name="form" placeholder="Comprimé, sirop…"></label><label>Catégorie<input name="category"></label>
+  <label>Code-barres<input name="barcode"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" value="0"></label><label>Prix de vente (GNF)<input name="salePrice" type="number" min="0" step="1" value="0"></label><label>Stock minimum<input name="minStock" type="number" min="0" step="1" value="0"></label>
+  <label class="checkbox-label"><input name="prescriptionRequired" type="checkbox"> Prescription requise</label><button class="primary" type="submit">Enregistrer le produit</button></form></div>
+  <div class="table-card"><div class="table-toolbar"><h3>Catalogue</h3><button class="secondary small" id="refreshPharmacyProducts">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Référence</th><th>Produit</th><th>Dosage / forme</th><th>Stock valide</th><th>Prix vente</th><th>Prescription</th></tr></thead><tbody id="pharmacyProductRows"></tbody></table></div></div>`;
+ const pharmacyStockMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Stocks, lots & péremptions</h1><p class="muted">Chaque réception est enregistrée par numéro de lot et date de péremption. Les lots expirés ne sont pas comptés dans le stock disponible.</p></div></div>
+  <div class="form-card"><h3>Enregistrer un lot reçu</h3><form id="pharmacyBatchForm" class="form-grid"><label>Médicament<select name="productId" id="pharmacyBatchProduct" required><option value="">Choisir un produit</option></select></label><label>Numéro de lot<input name="batchNumber" required maxlength="100"></label><label>Date de péremption<input name="expiryDate" type="date" required></label><label>Quantité reçue<input name="quantity" type="number" min="1" step="1" required></label><button class="primary" type="submit">Enregistrer le lot</button></form></div>
+  <div class="table-card"><div class="table-toolbar"><h3>Traçabilité des lots</h3><button class="secondary small" id="refreshPharmacyBatches">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Référence</th><th>Lot</th><th>Péremption</th><th>Quantité</th><th>Statut</th></tr></thead><tbody id="pharmacyBatchRows"></tbody></table></div></div>`;
+ const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function ensure(page){
+  let el=document.getElementById(page+'Page');if(el)return el;
+  if(!['school','pharmacy-products','pharmacy-stock'].includes(page))return ensureSectorPage(page);
+  el=document.createElement('section');el.id=page+'Page';el.className='page';
+  el.innerHTML=page==='school'?schoolPageMarkup():page==='pharmacy-products'?pharmacyProductsMarkup():pharmacyStockMarkup();
+  document.querySelector('#appView .content')?.append(el);
+  if(page==='school')wireSchool(el);
+  if(page==='pharmacy-products')wirePharmacyProducts(el);
+  if(page==='pharmacy-stock')wirePharmacyBatches(el);
+  return el;
+ }
+ async function wireSchool(el){
+  let tab='students';
+  const panel=el.querySelector('#schoolPanel');
+  async function render(){
+   el.querySelectorAll('[data-school-tab]').forEach(b=>{const active=b.dataset.schoolTab===tab;b.className=active?'primary':'secondary'});
+   if(tab==='classes'){
+    const rows=await api('/api/school/classes');
+    panel.innerHTML='<h3>Créer une classe</h3><form id="schoolClassForm" class="form-grid"><label>Nom de la classe<input name="name" required placeholder="6e année A"></label><label>Niveau / cycle<input name="level"></label><label>Année scolaire<input name="schoolYear" placeholder="2026-2027"></label><label>Capacité<input name="capacity" type="number" min="0" value="0"></label><button class="primary" type="submit">Ajouter la classe</button></form><div class="table-wrap"><table><thead><tr><th>Classe</th><th>Niveau</th><th>Année</th><th>Effectif</th><th>Capacité</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escHtml(r.name)+'</td><td>'+escHtml(r.level)+'</td><td>'+escHtml(r.school_year)+'</td><td>'+r.student_count+'</td><td>'+r.capacity+'</td></tr>').join('')+'</tbody></table></div>';
+    panel.querySelector('#schoolClassForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/school/classes',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Classe enregistrée.');render()}catch(err){toast(err.message,true)}};
+   }else if(tab==='students'){
+    const [rows,classes]=await Promise.all([api('/api/school/students'),api('/api/school/classes')]);
+    panel.innerHTML='<h3>Inscrire un élève</h3><form id="schoolStudentForm" class="form-grid"><label>Matricule<input name="studentNo" required></label><label>Nom complet<input name="fullName" required></label><label>Date de naissance<input name="birthDate" type="date"></label><label>Sexe<select name="gender"><option value="">Non précisé</option><option>F</option><option>M</option></select></label><label>Parent / tuteur<input name="guardianName"></label><label>Téléphone du parent<input name="guardianPhone"></label><label>Classe<select name="classId"><option value="">Non affecté</option>'+classes.map(c=>'<option value="'+c.id+'">'+escHtml(c.name)+'</option>').join('')+'</select></label><button class="primary" type="submit">Enregistrer l’élève</button></form><div class="table-wrap"><table><thead><tr><th>Matricule</th><th>Élève</th><th>Classe</th><th>Parent / tuteur</th><th>Téléphone</th><th>Statut</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escHtml(r.student_no)+'</td><td>'+escHtml(r.full_name)+'</td><td>'+escHtml(r.class_name||'—')+'</td><td>'+escHtml(r.guardian_name||'—')+'</td><td>'+escHtml(r.guardian_phone||'—')+'</td><td>'+escHtml(r.status)+'</td></tr>').join('')+'</tbody></table></div>';
+    panel.querySelector('#schoolStudentForm').onsubmit=async e=>{e.preventDefault();try{const d=Object.fromEntries(new FormData(e.target));await api('/api/school/students',{method:'POST',body:JSON.stringify(d)});toast('Élève enregistré.');render()}catch(err){toast(err.message,true)}};
+   }else{
+    const rows=await api('/api/school/teachers');
+    panel.innerHTML='<h3>Ajouter un enseignant</h3><form id="schoolTeacherForm" class="form-grid"><label>Nom complet<input name="fullName" required></label><label>Spécialité / matière<input name="specialty"></label><label>Téléphone<input name="phone"></label><label>E-mail<input name="email" type="email"></label><button class="primary" type="submit">Enregistrer l’enseignant</button></form><div class="table-wrap"><table><thead><tr><th>Nom</th><th>Spécialité</th><th>Téléphone</th><th>E-mail</th><th>Statut</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escHtml(r.full_name)+'</td><td>'+escHtml(r.specialty||'—')+'</td><td>'+escHtml(r.phone||'—')+'</td><td>'+escHtml(r.email||'—')+'</td><td>'+escHtml(r.status)+'</td></tr>').join('')+'</tbody></table></div>';
+    panel.querySelector('#schoolTeacherForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/school/teachers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Enseignant enregistré.');render()}catch(err){toast(err.message,true)}};
+   }
+  }
+  el.querySelectorAll('[data-school-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.schoolTab;render().catch(e=>toast(e.message,true))}));
+  try{await render()}catch(e){panel.innerHTML='<p class="muted">'+escHtml(e.message)+'</p>'}
+ }
+ function wirePharmacyProducts(el){
+  async function render(){const rows=await api('/api/pharmacy/products');el.querySelector('#pharmacyProductRows').innerHTML=rows.map(r=>'<tr><td>'+escHtml(r.sku)+'</td><td>'+escHtml(r.name)+(r.active_ingredient?' · '+escHtml(r.active_ingredient):'')+'</td><td>'+escHtml([r.dosage,r.form].filter(Boolean).join(' / ')||'—')+'</td><td>'+r.stock+' / min. '+r.min_stock+'</td><td>'+money(r.sale_price)+'</td><td>'+(r.prescription_required?'Oui':'Non')+'</td></tr>').join('')}
+  el.querySelector('#pharmacyProductForm').onsubmit=async e=>{e.preventDefault();try{const d=Object.fromEntries(new FormData(e.target));d.prescriptionRequired=e.target.elements.prescriptionRequired.checked;await api('/api/pharmacy/products',{method:'POST',body:JSON.stringify(d)});toast('Produit pharmaceutique enregistré.');e.target.reset();await render()}catch(err){toast(err.message,true)}};
+  el.querySelector('#refreshPharmacyProducts').onclick=()=>render().catch(e=>toast(e.message,true));
+  render().catch(e=>toast(e.message,true));
+ }
+ function wirePharmacyBatches(el){
+  async function render(){const [products,batches]=await Promise.all([api('/api/pharmacy/products'),api('/api/pharmacy/batches')]);el.querySelector('#pharmacyBatchProduct').innerHTML='<option value="">Choisir un produit</option>'+products.map(p=>'<option value="'+p.id+'">'+escHtml(p.name)+' ('+escHtml(p.sku)+')</option>').join('');el.querySelector('#pharmacyBatchRows').innerHTML=batches.map(b=>'<tr><td>'+escHtml(b.product_name)+'</td><td>'+escHtml(b.sku)+'</td><td>'+escHtml(b.batch_number)+'</td><td>'+new Date(b.expiry_date).toLocaleDateString('fr-FR')+'</td><td>'+b.quantity+'</td><td>'+escHtml(b.status)+'</td></tr>').join('')}
+  el.querySelector('#pharmacyBatchForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/pharmacy/batches',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Lot enregistré.');e.target.reset();await render()}catch(err){toast(err.message,true)}};
+  el.querySelector('#refreshPharmacyBatches').onclick=()=>render().catch(e=>toast(e.message,true));
+  render().catch(e=>toast(e.message,true));
+ }
+ async function loadSectorDashboard(){
+  if(window.ismagSectorType==='scolaire'){
+   const d=await api('/api/school/summary');const cards=[['Élèves',d.students.total],['Élèves actifs',d.students.active],['Classes',d.classes],['Enseignants actifs',d.teachers]];
+   const root=document.querySelector('#sectorDashboardPage .stats-grid');if(root)root.innerHTML=cards.map(([a,b])=>'<article class="stat-card"><div class="stat-top"><span>'+a+'</span></div><strong>'+b+'</strong><small>Enregistrés dans cet établissement</small></article>').join('');
+  }else if(window.ismagSectorType==='pharmacie'){
+   const d=await api('/api/pharmacy/summary');const cards=[['Médicaments / produits',d.products.total],['Produits actifs',d.products.active],['Unités en stock valide',d.stockUnits],['Lots proches de péremption',d.expiringLots]];
+   const root=document.querySelector('#sectorDashboardPage .stats-grid');if(root)root.innerHTML=cards.map(([a,b])=>'<article class="stat-card"><div class="stat-top"><span>'+a+'</span></div><strong>'+b+'</strong><small>Suivi de votre officine</small></article>').join('');
+  }
+ }
+ navigate=function(page,options={}){
+  if(!document.getElementById(page+'Page')&&['school','pharmacy-products','pharmacy-stock'].includes(page))ensure(page);
+  const result=oldNavigate(page,options);
+  if(page==='sectorDashboard')Promise.resolve(result).then(loadSectorDashboard).catch(e=>toast(e.message,true));
+  return result;
+ };
+ const oldApply=applySectorWorkspace;
+ applySectorWorkspace=function(w){oldApply(w);if(w?.sectorType==='scolaire'){const cfg=window.ismagSectorConfig;cfg.menu=cfg.menu.map(x=>x[0]==='school'?['school','🎓','Élèves, classes & enseignants']:x);const nav=document.querySelector('#sidebar nav');if(nav){nav.innerHTML=cfg.menu.map(([p,i,n])=>'<button class="nav-item" data-page="'+p+'"><span>'+i+'</span> '+n+'</button>').join('');nav.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));}}};
+})();
