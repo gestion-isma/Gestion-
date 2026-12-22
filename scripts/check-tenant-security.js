@@ -14,6 +14,7 @@ const checks = [
   ["administrateur central exclu des opérations d’entreprise", /if \(req\.session\.user\.isPlatformAdmin \|\| !\[.Administrateur.,.Gérant.\]\.includes\(req\.session\.user\.role\)\)/.test(server)],
   ["contrôle central relu en base à chaque requête", /SELECT active,is_platform_admin,platform_admin_type FROM users WHERE id=\$1/.test(server)],
   ["administrateurs secondaires limités aux paiements", /adminType === 'secondary'[\s\S]{0,600}'/ .test(server)],
+  ["administrateur central exclu de la gestion des équipes", /if \(!req\.session\.user\.isPlatformAdmin && \[.Administrateur.,.Gérant.,.Comptable.\]\.includes\(req\.session\.user\.role\)\)/.test(server)],
   ["fonctions du propriétaire central séparées", /const requirePlatformOwner\s*=/.test(server)],
   ["restauration réservée aux administrateurs d'entreprise", /app\.post\('\/api\/data\/restore',requireCompanyAdmin/.test(server)],
   ["export réservé aux administrateurs d'entreprise", /app\.post\('\/api\/data\/export',requireCompanyAdmin/.test(server)]
