@@ -1212,7 +1212,7 @@ app.get('/api/audit', requireCompanyAdmin, async (req,res) => {
 // Modules complémentaires ISMAGLOBAL : achats, fournisseurs, règlements, caisse, équipe et rapports.
 const requireManager = (req,res,next) => {
   if (!req.session.user) return res.status(401).json({error:'Veuillez vous connecter.'});
-  if (req.session.user.isPlatformAdmin || ['Administrateur','Gérant','Comptable'].includes(req.session.user.role)) return next();
+  if (!req.session.user.isPlatformAdmin && ['Administrateur','Gérant','Comptable'].includes(req.session.user.role)) return next();
   return res.status(403).json({error:'Cette opération est réservée à la direction ou à la comptabilité.'});
 };
 
