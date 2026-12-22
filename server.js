@@ -537,6 +537,20 @@ async function hasPermission(req, permission) {
   if(grants && Object.prototype.hasOwnProperty.call(grants,permission)) return grants[permission]===true;
   return (ROLE_DEFAULTS[user.role]||[]).includes('*') || (ROLE_DEFAULTS[user.role]||[]).includes(permission);
 }
+const COMPANY_UI_PERMISSIONS = ['dashboard.view','products.view','stock.view','stock.manage','invoices.view','invoices.create','customers.view','suppliers.view','purchases.view','expenses.view','cash.view','reports.view','audit.view'];
+app.get('/api/my-permissions', async (req,res) => {
+  if (!req.session.user) return res.status(401).json({error:'Veuillez vous connecter.'});
+  if (req.session.user.isPlatformAdmin) return res.status(403).json({error:'Cette route est réservée aux espaces d’entreprise.'});
+  try {
+    const entries = await Promise.all(COMPANY_UI_PERMISSIONS.map(async permission => [permission, await hasPermission(req, permission)]));
+    res.set('Cache-Control','no-store');
+    res.json({permissions:Object.fromEntries(entries), role:req.session.user.role});
+  } catch(error) {
+    console.error('Chargement des permissions utilisateur :',error);
+    res.status(503).json({error:'Impossible de charger vos autorisations.'});
+  }
+});
+
 const requirePermission = permission => async (req,res,next) => {
   if(!req.session.user) return res.status(401).json({error:'Veuillez vous connecter.'});
   try { if(await hasPermission(req,permission)) return next(); return res.status(403).json({error:'Votre rôle ne possède pas cette permission.'}); }
