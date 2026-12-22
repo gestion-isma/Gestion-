@@ -1359,7 +1359,7 @@ private fun IsmaGlobalApp() {
                                 )
                                 "permissions" -> RolePermissionsScreen(onBack = { showSettingsPanel = true })
                                 "data" -> DataManagementScreen(onBack = { showSettingsPanel = true })
-                                "subscription" -> SubscriptionScreen(onBack = { showSettingsPanel = true }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || user?.isPlatformAdmin == true)
+                                "subscription" -> SubscriptionScreen(onBack = { showSettingsPanel = true }, canManage = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant" || (user?.isPlatformAdmin == true && user?.platformAdminType != "secondary"))
                                 "inventory" -> InventoryScreen(onBack = { page = "dashboard" })
                                 "trash" -> TrashScreen(onBack = { page = "dashboard" }, canDelete = user?.role == "Administrateur")
                                 "guide" -> GuideScreen(onBack = { page = "dashboard" })
