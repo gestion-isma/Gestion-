@@ -696,15 +696,15 @@ private fun tableToCsv(rows: org.json.JSONArray): String {
         val keys = row.keys()
         while (keys.hasNext()) columns.add(keys.next())
     }
-    if (columns.isEmpty()) return "\uFEFFAucun enregistrement\\r\\n"
+    if (columns.isEmpty()) return "\uFEFFAucun enregistrement\r\n"
     val output = StringBuilder("\uFEFF")
-    output.append(columns.joinToString(";") { csvField(it) }).append("\\r\\n")
+    output.append(columns.joinToString(";") { csvField(it) }).append("\r\n")
     for (i in 0 until rows.length()) {
         val row = rows.optJSONObject(i) ?: JSONObject()
         output.append(columns.joinToString(";") { key ->
             val value = row.opt(key)
             csvField(if (value == null || value === JSONObject.NULL) "" else if (value is JSONObject || value is org.json.JSONArray) value.toString() else value.toString())
-        }).append("\\r\\n")
+        }).append("\r\n")
     }
     return output.toString()
 }
