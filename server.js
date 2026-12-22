@@ -1047,7 +1047,7 @@ app.get('/api/platform/companies/:id/photo',requirePlatformAdmin,async(req,res)=
  const r=await pool.query(`SELECT cs.company_photo_url FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1 AND c.plan<>'platform'`,[id]);
  const value=r.rows[0]?.company_photo_url||'';
  if(!value)return res.status(404).end();
- if(/^https:\\/\\//i.test(value))return res.redirect(302,value);
+ if(value.startsWith('https://'))return res.redirect(302,value);
  const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
  if(!match)return res.status(404).end();
  const bytes=Buffer.from(match[2],'base64');
