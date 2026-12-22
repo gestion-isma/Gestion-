@@ -1228,14 +1228,6 @@ private fun IsmaGlobalApp() {
                                 }
                                 Spacer(Modifier.height(16.dp))
                                 HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        loading = true
-                                        try { IsmaApi.logout() } finally { user = null; dashboard = null; page = "dashboard"; loading = false }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                                    Text("Déconnexion", color = androidx.compose.ui.graphics.Color.White)
-                                }
                             }
                         }
                     }
@@ -1275,6 +1267,7 @@ private fun IsmaGlobalApp() {
                                     ) {
                                         SettingsHubScreen(
                                             onBack = { showSettingsPanel = false },
+                                            onLogout = { scope.launch { loading = true; try { IsmaApi.logout() } finally { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard"; showSettingsPanel = false; loading = false } } },
                                             onProfile = { section -> profileSection = section; showSettingsPanel = false; page = "profile" },
                                             onSubscription = { showSettingsPanel = false; page = "subscription" },
                                             onCompanySettings = { section -> settingsSection = section; showSettingsPanel = false; page = "settings" },
@@ -1321,6 +1314,7 @@ private fun IsmaGlobalApp() {
                                 )
                                 "settings-hub" -> SettingsHubScreen(
                                     onBack = { page = "dashboard" },
+                                    onLogout = { scope.launch { loading = true; try { IsmaApi.logout() } finally { SessionCookies.clear(); user = null; dashboard = null; page = "dashboard"; loading = false } } },
                                     onProfile = { page = "profile" },
                                     onSubscription = { page = "subscription" },
                                     onCompanySettings = { section -> settingsSection = section; page = "settings" },
@@ -2931,7 +2925,6 @@ private fun DashboardScreen(
                 Text(user.company.ifBlank { user.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             IconButton(onClick = onRefresh, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualiser") }
-            IconButton(onClick = onLogout, enabled = !loading) { Icon(Icons.Default.Logout, "Déconnexion") }
         }
         Spacer(Modifier.height(22.dp))
         Text("Bonjour, ${user.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -4136,6 +4129,7 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
 @Composable
 private fun SettingsHubScreen(
     onBack: () -> Unit,
+    onLogout: () -> Unit,
     onProfile: (String) -> Unit,
     onSubscription: () -> Unit,
     onCompanySettings: (String) -> Unit,
@@ -4161,6 +4155,7 @@ private fun SettingsHubScreen(
         SettingsHubEntry("Mon profil", "Informations personnelles, photo et coordonnées du compte.", { onProfile("profile") })
         SettingsHubEntry("Apparence et personnalisation", "Thème clair, sombre ou automatique, couleurs, taille et police du texte, densité et menu.", { onProfile("appearance") })
         SettingsHubEntry("Sécurité et confidentialité", "Mot de passe, sessions actives, révocation des autres appareils et suppression du compte personnel.", { onProfile("security") })
+        SettingsHubEntry("Déconnexion", "Fermer votre session ISMAGLOBAL sur cet appareil.", onLogout)
         Spacer(Modifier.height(12.dp))
         if (canManageCompany) {
             Text("CONFIGURATION DE L'ENTREPRISE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
