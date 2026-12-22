@@ -213,6 +213,26 @@ app.use('/api', (req, res, next) => {
   if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || requestPath.startsWith('/api/platform/')) return next();
   return requireAuth(req, res, next);
 });
+
+ // Cloisonnement des API par secteur : les modules commerciaux ne sont pas appelables
+ // depuis un espace scolaire ou pharmacie, même en contournant les menus de l'interface.
+ app.use('/api',(req,res,next)=>{
+   const user=req.session.user;
+   if(!user || user.isPlatformAdmin) return next();
+   const p=String(req.path||'');
+   const common=[
+     '/register','/login','/logout','/me','/password/forgot','/password/reset',
+     '/workspace','/profile','/appearance','/settings','/company','/audit'
+   ];
+   const commonPrefixes=['/subscription','/settings/','/team','/security/','/data/'];
+   if(common.includes(p)||commonPrefixes.some(prefix=>p.startsWith(prefix))) return next();
+   const sector=String(user.sectorType||'commerce').toLowerCase();
+   if(sector==='scolaire'&&p.startsWith('/school/')) return next();
+   if(sector==='pharmacie'&&p.startsWith('/pharmacy/')) return next();
+   if(sector==='commerce') return next();
+   return res.status(403).json({error:"Cette fonctionnalité n’est pas disponible dans votre secteur."});
+ });
+
 const companyId = (req) => req.session.user.companyId;
 const cleanNumber = (value) => {
   const n = Number(value);
