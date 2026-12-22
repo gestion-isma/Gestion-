@@ -1300,8 +1300,9 @@ private fun IsmaGlobalApp() {
                                             onPermissions = { showSettingsPanel = false; page = "permissions" },
                                             onData = { showSettingsPanel = false; page = "data" },
                                             onPlatform = { showSettingsPanel = false; page = "platform" },
-                                            canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
-                                            isPlatformAdmin = user?.isPlatformAdmin == true
+                                            canManageCompany = user?.isPlatformAdmin == true ? user?.platformAdminType != "secondary" : user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                            isPlatformAdmin = user?.isPlatformAdmin == true,
+                                            isSecondaryPlatformAdmin = user?.platformAdminType == "secondary"
                                         )
                                     }
                                 }
@@ -1347,8 +1348,9 @@ private fun IsmaGlobalApp() {
                                     onPermissions = { page = "permissions" },
                                     onData = { page = "data" },
                                     onPlatform = { page = "platform" },
-                                    canManageCompany = user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
-                                    isPlatformAdmin = user?.isPlatformAdmin == true
+                                    canManageCompany = user?.isPlatformAdmin == true ? user?.platformAdminType != "secondary" : user?.isCompanyOwner == true || user?.role == "Administrateur" || user?.role == "Gérant",
+                                    isPlatformAdmin = user?.isPlatformAdmin == true,
+                                    isSecondaryPlatformAdmin = user?.platformAdminType == "secondary"
                                 )
                                 "settings" -> CompanySettingsScreen(
                                     initialSection = settingsSection,
@@ -4182,7 +4184,8 @@ private fun SettingsHubScreen(
     onData: () -> Unit,
     onPlatform: () -> Unit,
     canManageCompany: Boolean,
-    isPlatformAdmin: Boolean
+    isPlatformAdmin: Boolean,
+    isSecondaryPlatformAdmin: Boolean = false
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4215,7 +4218,7 @@ private fun SettingsHubScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text("ABONNEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        SettingsHubEntry("Abonnement et facturation", "Formule active, période d'essai, échéances et demandes de paiement.", onSubscription)
+        if (!isSecondaryPlatformAdmin) SettingsHubEntry("Abonnement et facturation", "Formule active, période d'essai, échéances et demandes de paiement.", onSubscription)
         if (isPlatformAdmin) {
             Spacer(Modifier.height(12.dp))
             Text("ADMINISTRATION ISMAGLOBAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
