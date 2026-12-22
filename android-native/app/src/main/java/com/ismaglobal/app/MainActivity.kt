@@ -391,10 +391,8 @@ object IsmaApi {
         }
     }
 
-    suspend fun locations(): List<JSONObject> = jsonArray("/api/settings/locations")
-    suspend fun createTeamMember(name: String, email: String, password: String, role: String, locationId: String): JSONObject {
+    suspend fun createTeamMember(name: String, email: String, password: String, role: String): JSONObject {
         val payload = JSONObject().put("name", name.trim()).put("email", email.trim()).put("password", password).put("role", role)
-        payload.put("locationId", locationId.toIntOrNull() ?: JSONObject.NULL)
         return request("/api/team", "POST", payload)
     }
 
@@ -600,10 +598,6 @@ object IsmaApi {
 
     suspend fun savePaymentMethods(items: org.json.JSONArray): JSONObject =
         request("/api/settings/payment-methods", "PUT", JSONObject().put("methods", items))
-    suspend fun createLocation(name: String, type: String, address: String, phone: String): JSONObject =
-        request("/api/settings/locations", "POST", JSONObject().put("name", name.trim()).put("type", type).put("address", address.trim()).put("phone", phone.trim()))
-    suspend fun updateLocation(id: Int, active: Boolean): JSONObject =
-        request("/api/settings/locations/$id", "PATCH", JSONObject().put("active", active))
     suspend fun subscription(): JSONObject = request("/api/subscription")
     suspend fun subscriptionPayments(): List<JSONObject> = jsonArray("/api/subscription/payments")
     suspend fun requestSubscriptionPayment(planCode: String, cycle: String, senderPhone: String, reference: String, note: String, proofData: String): JSONObject =
@@ -3919,7 +3913,7 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
                 saving = true; error = null; message = null
                 try {
                     if (name.isBlank() || !email.contains("@") || password.length < 8) throw IOException("Vérifiez le nom, l'adresse e-mail et le mot de passe (8 caractères minimum).")
-                    IsmaApi.createTeamMember(name, email, password, role, "")
+                    IsmaApi.createTeamMember(name, email, password, role)
                     name = ""; email = ""; password = ""; role = "Vendeur"; locationId = ""
                     message = "Compte employé créé."
                     refresh()
