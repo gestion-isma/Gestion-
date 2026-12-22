@@ -11,6 +11,10 @@ assert(server.includes("const pharmacySector = requireSector('pharmacie')"), "le
 assert(server.includes("ORDER BY expiry_date ASC,id ASC FOR UPDATE"), "les délivrances doivent verrouiller et consommer les lots selon FEFO");
 assert(server.includes("pharmacy_batch_movements") && server.includes("pharmacy_sale_items"), "les délivrances doivent tracer les mouvements et les lots");
 assert(server.includes("Cloisonnement des API par secteur"), "les API doivent être cloisonnées selon le secteur");
+assert(server.includes("school_fee_payments_company_request_uidx") || server.includes("idempotency_key"), "les paiements scolaires doivent avoir une clé anti-doublon");
+assert(server.includes("FOR UPDATE") && server.includes("Ce paiement dépasse le reste à payer"), "les paiements scolaires doivent verrouiller l'inscription et contrôler le solde");
+assert(app.includes('name="requestKey"') && app.includes('data.requestKey=keyField?.value'), "le formulaire scolaire doit envoyer une clé anti-doublon");
+
 assert(pharmacySchema.includes("FOREIGN KEY(product_id, company_id) REFERENCES products(id, company_id)"), "les fiches médicaments doivent être liées aux produits de la même entreprise");
 assert(salesSchema.includes("FOREIGN KEY(batch_id,company_id) REFERENCES pharmacy_batches(id,company_id)"), "les ventes doivent référencer les lots de la même entreprise");
 assert(app.includes("schoolClassForm") && app.includes("schoolGradeForm") && app.includes("schoolReportCardRows"), "l'interface scolaire complète doit rester raccordée");
