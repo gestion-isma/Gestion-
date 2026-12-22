@@ -1853,6 +1853,94 @@ app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`S
 app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});let safeLogoUrl;try{safeLogoUrl=validateImageDataUrl(logoUrl,{allowHttps:true,maxBytes:1024*1024});}catch(e){return res.status(400).json({error:e.message})}try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,safeLogoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
 app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);const owner=await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('UPDATE companies SET owner_user_id=$1 WHERE id=$2',[owner.rows[0].id,co.rows[0].id]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
 
+
+function requireSectorType(expected) {
+  return (req,res,next) => {
+    if (String(req.session.user?.sectorType || 'commerce').toLowerCase() !== expected)
+      return res.status(403).json({error:"Cette rubrique n’appartient pas à votre espace."});
+    next();
+  };
+}
+const schoolSector = requireSectorType('scolaire');
+const pharmacySector = requireSectorType('pharmacie');
+const requireSectorManager = (req,res,next) => {
+  if (!['Administrateur','Gérant','Directeur','Pharmacien responsable'].includes(String(req.session.user?.role||'')))
+    return res.status(403).json({error:"Droits administrateur requis pour cette opération."});
+  next();
+};
+
+// ESPACE SCOLAIRE : classes, élèves et enseignants.
+app.get('/api/school/summary',schoolSector,async(req,res)=>{
+  const cid=companyId(req);
+  const [students,classes,teachers]=await Promise.all([
+    pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status='active')::int active FROM school_students WHERE company_id=$1",[cid]),
+    pool.query("SELECT COUNT(*)::int total FROM school_classes WHERE company_id=$1",[cid]),
+    pool.query("SELECT COUNT(*)::int total FROM school_teachers WHERE company_id=$1 AND status='active'",[cid])
+  ]);
+  res.json({students:students.rows[0],classes:classes.rows[0].total,teachers:teachers.rows[0].total});
+});
+app.get('/api/school/classes',schoolSector,async(req,res)=>{
+  const r=await pool.query("SELECT c.*,COUNT(s.id)::int student_count FROM school_classes c LEFT JOIN school_students s ON s.class_id=c.id AND s.company_id=c.company_id AND s.status='active' WHERE c.company_id=$1 GROUP BY c.id ORDER BY c.name",[companyId(req)]);
+  res.json(r.rows);
+});
+app.post('/api/school/classes',schoolSector,requireSectorManager,async(req,res)=>{
+  const b=req.body||{},name=String(b.name||'').trim(),level=String(b.level||'').trim(),year=String(b.schoolYear||'').trim(),capacity=Number(b.capacity||0);
+  if(!name||name.length>120||!Number.isInteger(capacity)||capacity<0||capacity>10000)return res.status(400).json({error:"Nom de classe et capacité valide obligatoires."});
+  try{const r=await pool.query("INSERT INTO school_classes(company_id,name,level,school_year,capacity) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),name,level,year,capacity]);res.status(201).json(r.rows[0]);}
+  catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?"Cette classe existe déjà pour cette année scolaire.":"Enregistrement de la classe impossible."});}
+});
+app.get('/api/school/students',schoolSector,async(req,res)=>{
+  const r=await pool.query("SELECT s.*,c.name AS class_name FROM school_students s LEFT JOIN school_classes c ON c.id=s.class_id AND c.company_id=s.company_id WHERE s.company_id=$1 ORDER BY s.full_name",[companyId(req)]);
+  res.json(r.rows);
+});
+app.post('/api/school/students',schoolSector,requireSectorManager,async(req,res)=>{
+  const b=req.body||{},no=String(b.studentNo||'').trim(),name=String(b.fullName||'').trim(),guardian=String(b.guardianName||'').trim(),phone=String(b.guardianPhone||'').trim(),classId=b.classId?Number(b.classId):null;
+  if(!no||!name||no.length>60||name.length>180)return res.status(400).json({error:"Matricule et nom complet de l’élève obligatoires."});
+  if(classId&&!Number.isSafeInteger(classId))return res.status(400).json({error:"Classe invalide."});
+  try{const r=await pool.query("INSERT INTO school_students(company_id,student_no,full_name,birth_date,gender,guardian_name,guardian_phone,class_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[companyId(req),no,name,b.birthDate||null,String(b.gender||''),guardian,phone,classId]);res.status(201).json(r.rows[0]);}
+  catch(e){res.status(e.code==='23505'?409:e.code==='23503'?400:500).json({error:e.code==='23505'?"Ce matricule est déjà utilisé.":e.code==='23503'?"La classe sélectionnée n’existe pas dans cet espace.":"Enregistrement de l’élève impossible."});}
+});
+app.get('/api/school/teachers',schoolSector,async(req,res)=>{
+  const r=await pool.query("SELECT * FROM school_teachers WHERE company_id=$1 ORDER BY full_name",[companyId(req)]);res.json(r.rows);
+});
+app.post('/api/school/teachers',schoolSector,requireSectorManager,async(req,res)=>{
+  const b=req.body||{},name=String(b.fullName||'').trim();
+  if(!name||name.length>180)return res.status(400).json({error:"Le nom complet de l’enseignant est obligatoire."});
+  const r=await pool.query("INSERT INTO school_teachers(company_id,full_name,email,phone,specialty) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),name,String(b.email||'').trim().toLowerCase(),String(b.phone||'').trim(),String(b.specialty||'').trim()]);
+  res.status(201).json(r.rows[0]);
+});
+
+// ESPACE PHARMACIE : catalogue, lots, traçabilité et alertes de péremption.
+app.get('/api/pharmacy/summary',pharmacySector,async(req,res)=>{
+  const cid=companyId(req);
+  const [products,batches,expiry]=await Promise.all([
+    pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status='active')::int active FROM pharmacy_products WHERE company_id=$1",[cid]),
+    pool.query("SELECT COALESCE(SUM(quantity),0)::int units FROM pharmacy_batches WHERE company_id=$1 AND status='available' AND expiry_date>=CURRENT_DATE",[cid]),
+    pool.query("SELECT COUNT(*)::int total FROM pharmacy_batches WHERE company_id=$1 AND status='available' AND expiry_date BETWEEN CURRENT_DATE AND CURRENT_DATE+INTERVAL '90 days'",[cid])
+  ]);
+  res.json({products:products.rows[0],stockUnits:batches.rows[0].units,expiringLots:expiry.rows[0].total});
+});
+app.get('/api/pharmacy/products',pharmacySector,async(req,res)=>{
+  const r=await pool.query("SELECT p.*,COALESCE(SUM(b.quantity) FILTER(WHERE b.status='available' AND b.expiry_date>=CURRENT_DATE),0)::int stock FROM pharmacy_products p LEFT JOIN pharmacy_batches b ON b.product_id=p.id AND b.company_id=p.company_id WHERE p.company_id=$1 GROUP BY p.id ORDER BY p.name",[companyId(req)]);
+  res.json(r.rows);
+});
+app.post('/api/pharmacy/products',pharmacySector,requireSectorManager,async(req,res)=>{
+  const b=req.body||{},sku=String(b.sku||'').trim(),name=String(b.name||'').trim(),sale=Number(b.salePrice||0),purchase=Number(b.purchasePrice||0),min=Number(b.minStock||0);
+  if(!sku||!name||sku.length>80||name.length>180||![sale,purchase,min].every(Number.isFinite)||sale<0||purchase<0||!Number.isInteger(min)||min<0)return res.status(400).json({error:"Référence, nom et prix/stock valides obligatoires."});
+  try{const r=await pool.query("INSERT INTO pharmacy_products(company_id,sku,name,active_ingredient,dosage,form,category,barcode,purchase_price,sale_price,min_stock,prescription_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *",[companyId(req),sku,name,String(b.activeIngredient||''),String(b.dosage||''),String(b.form||''),String(b.category||''),String(b.barcode||''),purchase,sale,min,!!b.prescriptionRequired]);res.status(201).json(r.rows[0]);}
+  catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?"Cette référence existe déjà.":"Enregistrement du médicament impossible."});}
+});
+app.get('/api/pharmacy/batches',pharmacySector,async(req,res)=>{
+  const r=await pool.query("SELECT b.*,p.name AS product_name,p.sku FROM pharmacy_batches b JOIN pharmacy_products p ON p.id=b.product_id AND p.company_id=b.company_id WHERE b.company_id=$1 ORDER BY b.expiry_date,b.id",[companyId(req)]);
+  res.json(r.rows);
+});
+app.post('/api/pharmacy/batches',pharmacySector,requireSectorManager,async(req,res)=>{
+  const b=req.body||{},productId=Number(b.productId),batch=String(b.batchNumber||'').trim(),expiry=String(b.expiryDate||''),quantity=Number(b.quantity);
+  if(!Number.isSafeInteger(productId)||productId<1||!batch||batch.length>100||!/^\d{4}-\d{2}-\d{2}$/.test(expiry)||!Number.isInteger(quantity)||quantity<1||quantity>100000000)return res.status(400).json({error:"Médicament, numéro de lot, date de péremption et quantité valides obligatoires."});
+  try{const r=await pool.query("INSERT INTO pharmacy_batches(company_id,product_id,batch_number,expiry_date,quantity) VALUES($1,$2,$3,$4,$5) RETURNING *",[companyId(req),productId,batch,expiry,quantity]);res.status(201).json(r.rows[0]);}
+  catch(e){res.status(e.code==='23505'?409:e.code==='23503'?400:500).json({error:e.code==='23505'?"Ce numéro de lot existe déjà pour ce médicament.":e.code==='23503'?"Le médicament n’appartient pas à cette pharmacie.":"Enregistrement du lot impossible."});}
+});
+
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
 
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
