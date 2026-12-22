@@ -81,7 +81,8 @@
       <div class="company-chip"><span class="company-dot"></span><span id="companyLabel">Mon entreprise</span></div>
       <nav>
         <button class="nav-item active" data-page="dashboard"><span>▦</span> Tableau de bord</button>
-        <button class="nav-item" data-page="products"><span>▤</span> Produits & stocks</button>
+        <button class="nav-item" data-page="products"><span>▤</span> Produits</button>
+        <button class="nav-item" data-page="stock"><span>▣</span> Gestion du stock</button>
         <button class="nav-item" data-page="inventory"><span>⇄</span> Inventaire & mouvements</button>
         <button class="nav-item" data-page="sales"><span>＋</span> Ventes rapides</button>
         <button class="nav-item" data-page="invoices"><span>▧</span> Facturier</button>
@@ -115,13 +116,19 @@
         </section>
 
         <section id="productsPage" class="page hidden">
-          <div class="section-heading"><div><p class="eyebrow blue">CATALOGUE</p><h1>Produits & stocks</h1><p class="muted">Gérez les articles et leurs quantités disponibles.</p></div><button class="primary" id="showProductForm">＋ Nouveau produit</button></div>
+          <div class="section-heading"><div><p class="eyebrow blue">CATALOGUE</p><h1>Catalogue des produits</h1><p class="muted">Créez et gérez les fiches produits indépendamment des livraisons.</p></div><button class="primary" id="showProductForm">＋ Nouveau produit</button></div>
           <form id="productForm" class="form-card hidden">
             <h3 id="productFormTitle">Ajouter un produit</h3><input type="hidden" name="id">
-            <div class="form-grid"><label>Nom du produit<input name="name" required placeholder="Ex. Riz 50 kg"></label><label>Référence / code<input name="sku" placeholder="Facultatif"></label><label>Catégorie<input name="category" placeholder="Ex. Boissons"></label><label>Code-barres<input name="barcode" placeholder="EAN / code-barres"></label><label>Seuil d'alerte stock<input name="minStock" type="number" min="0" step="0.001" value="5"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" required></label><label>Prix de vente conseillé (GNF)<input name="suggestedPrice" type="number" min="0" step="1" required></label><label id="productStockFieldLabel">Stock initial<input name="stock" type="number" min="0" step="0.01" required></label></div>
+            <div class="form-grid"><label>Nom du produit<input name="name" required placeholder="Ex. Riz 50 kg"></label><label>Référence / code<input name="sku" placeholder="Facultatif"></label><label>Catégorie<input name="category" placeholder="Ex. Boissons"></label><label>Code-barres<input name="barcode" placeholder="EAN / code-barres"></label><label>Seuil d'alerte stock<input name="minStock" type="number" min="0" step="0.001" value="5"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" required></label><label>Prix de vente conseillé (GNF)<input name="suggestedPrice" type="number" min="0" step="1" required></label><input type="hidden" name="stock" value="0"></div>
             <div class="form-actions"><button type="button" class="secondary" id="cancelProduct">Annuler</button><button class="primary" type="submit">Enregistrer</button></div>
           </form>
           <div class="table-card"><div class="table-toolbar"><h3>Votre catalogue</h3><input id="productSearch" class="search" placeholder="Rechercher un produit…"></div><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Référence</th><th>Prix d'achat</th><th>Prix conseillé</th><th>Stock</th><th>Actions</th></tr></thead><tbody id="productsBody"></tbody></table></div><div id="emptyProducts" class="empty-state">Aucun produit pour le moment. Ajoutez votre premier article.</div></div>
+        </section>
+
+        <section id="stockPage" class="page hidden">
+          <div class="section-heading"><div><p class="eyebrow blue">INVENTAIRE</p><h1>Gestion du stock</h1><p class="muted">Enregistrez chaque livraison comme un lot indépendant avec sa date d’expiration.</p></div><button class="primary" id="showStockLotForm">＋ Nouvelle réception</button></div>
+          <form id="stockLotForm" class="form-card hidden"><h3>Nouvelle réception</h3><div class="form-grid"><label>Produit<select name="productId" id="stockLotProduct" required></select></label><label>Quantité reçue<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Prix d’achat unitaire (GNF)<input name="unitCost" type="number" min="0" step="1" value="0" required></label><label>Date d’expiration<input name="expiryDate" type="date"></label><label>Référence de livraison<input name="reference" placeholder="Facultatif"></label></div><div class="form-actions"><button type="button" class="secondary" id="cancelStockLot">Annuler</button><button class="primary" type="submit">Enregistrer la réception</button></div></form>
+          <div class="table-card"><div class="table-toolbar"><h3>Lots de stock</h3><input id="stockLotSearch" class="search" placeholder="Rechercher un produit…"></div><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Réception</th><th>Référence</th><th>Quantité reçue</th><th>Restant</th><th>Expiration</th><th>État</th></tr></thead><tbody id="stockLotsBody"></tbody></table></div><div id="emptyStockLots" class="empty-state">Aucun lot enregistré.</div></div>
         </section>
 
         <section id="salesPage" class="page hidden">
