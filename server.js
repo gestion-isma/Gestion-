@@ -1922,6 +1922,57 @@ app.post('/api/pharmacy/batches',requirePermission("products.manage"),pharmacySe
 });
 
 
+
+app.get('/api/pharmacy/sales',requirePermission("products.view"),pharmacySector,async(req,res)=>{
+ const r=await pool.query(`SELECT s.id,s.receipt_no,s.customer_name,s.prescription_reference,s.total,s.paid,s.payment_method,s.created_at,
+  COALESCE(jsonb_agg(jsonb_build_object('product',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FILTER(WHERE i.id IS NOT NULL),'[]'::jsonb) AS items
+  FROM pharmacy_sales s LEFT JOIN pharmacy_sale_items i ON i.sale_id=s.id AND i.company_id=s.company_id
+  WHERE s.company_id=$1 GROUP BY s.id ORDER BY s.created_at DESC LIMIT 500`,[companyId(req)]);
+ res.json(r.rows);
+});
+app.post('/api/pharmacy/sales',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
+ const b=req.body||{},items=Array.isArray(b.items)?b.items:[],customer=String(b.customerName||'').trim(),prescription=String(b.prescriptionReference||'').trim(),method=String(b.paymentMethod||'Espèces');
+ const methods=['Espèces','Orange Money','MTN Mobile Money','Virement','Carte bancaire','Autre'];
+ if(!items.length||items.length>50||!methods.includes(method)||customer.length>180||prescription.length>120)return res.status(400).json({error:"Vérifiez les articles, le client et le mode de paiement."});
+ const normalized=[];
+ for(const item of items){const productId=Number(item.productId),quantity=Number(item.quantity);if(!Number.isSafeInteger(productId)||productId<1||!Number.isFinite(quantity)||quantity<=0||quantity>100000)return res.status(400).json({error:"Un médicament ou une quantité est invalide."});normalized.push({productId,quantity});}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const allocations=[];let total=0;
+  for(const item of normalized){
+   const p=await client.query(`SELECT p.id,p.name,p.suggested_price,d.prescription_required,d.status
+    FROM products p JOIN pharmacy_product_details d ON d.product_id=p.id AND d.company_id=p.company_id
+    WHERE p.id=$1 AND p.company_id=$2 FOR UPDATE OF p,d`,[item.productId,companyId(req)]);
+   if(!p.rowCount||p.rows[0].status!=='active')throw new Error("Un médicament est absent, inactif ou rappelé.");
+   if(p.rows[0].prescription_required&&!prescription)throw new Error("Une référence d’ordonnance est obligatoire pour cet article.");
+   let remaining=item.quantity;
+   const batches=await client.query(`SELECT id,batch_number,expiry_date,quantity_remaining,purchase_price
+    FROM pharmacy_batches WHERE company_id=$1 AND product_id=$2 AND expiry_date>=CURRENT_DATE AND quantity_remaining>0
+    ORDER BY expiry_date ASC,id ASC FOR UPDATE`,[companyId(req),item.productId]);
+   for(const batch of batches.rows){
+    if(remaining<=0)break;
+    const take=Math.min(remaining,Number(batch.quantity_remaining));
+    if(take>0){allocations.push({productId:item.productId,productName:p.rows[0].name,batchId:batch.id,batchNumber:batch.batch_number,quantity:take,unitPrice:Number(p.rows[0].suggested_price),purchasePrice:Number(batch.purchase_price)});remaining-=take;}
+   }
+   if(remaining>0)throw new Error("Stock valide insuffisant pour : "+p.rows[0].name+". Les lots expirés sont exclus.");
+  }
+  total=allocations.reduce((sum,x)=>sum+x.quantity*x.unitPrice,0);
+  const paid=b.paid===''||b.paid==null?total:Number(b.paid);
+  if(!Number.isFinite(paid)||paid<0||paid>total)throw new Error("Le montant payé doit être compris entre zéro et le total.");
+  const receipt='PH-'+Date.now()+'-'+randomInt(1000,10000);
+  const sale=await client.query("INSERT INTO pharmacy_sales(company_id,receipt_no,customer_name,prescription_reference,total,paid,payment_method,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,receipt_no,total,paid,created_at",[companyId(req),receipt,customer,prescription||null,total,paid,method,req.session.user.id]);
+  for(const line of allocations){
+   await client.query("UPDATE pharmacy_batches SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3",[line.quantity,line.batchId,companyId(req)]);
+   await client.query("INSERT INTO pharmacy_sale_items(company_id,sale_id,product_id,batch_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",[companyId(req),sale.rows[0].id,line.productId,line.batchId,line.productName,line.quantity,line.unitPrice,line.purchasePrice,line.quantity*line.unitPrice]);
+   await client.query("INSERT INTO pharmacy_batch_movements(company_id,batch_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)",[companyId(req),line.batchId,line.quantity,'Délivrance '+receipt,req.session.user.id]);
+  }
+  for(const id of [...new Set(allocations.map(x=>x.productId))])await client.query("UPDATE products SET stock=(SELECT COALESCE(SUM(quantity_remaining),0) FROM pharmacy_batches WHERE company_id=$1 AND product_id=$2) WHERE id=$2 AND company_id=$1",[companyId(req),id]);
+  await client.query('COMMIT');res.status(201).json(sale.rows[0]);
+ }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.message||"Vente pharmaceutique impossible."});}
+ finally{client.release();}
+});
+
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
 
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
