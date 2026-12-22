@@ -1797,11 +1797,6 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
     var paymentMethods by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var appNotifications by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var showNotificationHistory by remember { mutableStateOf(false) }
-    var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var locationName by remember { mutableStateOf("") }
-    var locationAddress by remember { mutableStateOf("") }
-    var locationPhone by remember { mutableStateOf("") }
-    var locationType by remember { mutableStateOf("Boutique") }
     var minStock by remember { mutableStateOf("5") }
     var taxRate by remember { mutableStateOf("0") }
     var taxEnabled by remember { mutableStateOf(false) }
@@ -1844,8 +1839,6 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 defaultPaymentMethod = company.optString("default_invoice_payment_method", "Espèces")
                 val methodArray = data.optJSONArray("methods") ?: org.json.JSONArray()
                 paymentMethods = (0 until methodArray.length()).map { methodArray.getJSONObject(it) }
-                val locationArray = data.optJSONArray("locations") ?: org.json.JSONArray()
-                locations = (0 until locationArray.length()).map { locationArray.getJSONObject(it) }
                 minStock = company.optString("default_min_stock", "5")
                 taxRate = company.optString("tax_rate", "0")
                 taxEnabled = company.optBoolean("tax_enabled")
@@ -3876,8 +3869,6 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("Vendeur") }
-    var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var locationId by remember { mutableStateOf("") }
     var roleMenu by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
@@ -3889,7 +3880,6 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
             loading = true; error = null
             try {
                 members = IsmaApi.team()
-                locations = try { IsmaApi.locations() } catch (_: Exception) { emptyList() }
             } catch (e: Exception) { error = e.message ?: "Impossible de charger l'équipe." }
             finally { loading = false }
         }
@@ -3916,11 +3906,6 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
         OutlinedTextField(name, { name = it }, label = { Text("Nom complet *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(email, { email = it }, label = { Text("Adresse e-mail *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Mot de passe (8 caractères minimum) *") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        PreferenceDropdown(
-            "Établissement",
-            locationId,
-            listOf("" to "Aucun établissement affecté") + locations.map { it.optInt("id").toString() to it.optString("name") }
-        ) { locationId = it }
         Box {
             OutlinedButton(onClick = { roleMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Rôle : $role") }
             DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
@@ -3934,7 +3919,7 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
                 saving = true; error = null; message = null
                 try {
                     if (name.isBlank() || !email.contains("@") || password.length < 8) throw IOException("Vérifiez le nom, l'adresse e-mail et le mot de passe (8 caractères minimum).")
-                    IsmaApi.createTeamMember(name, email, password, role, locationId)
+                    IsmaApi.createTeamMember(name, email, password, role, "")
                     name = ""; email = ""; password = ""; role = "Vendeur"; locationId = ""
                     message = "Compte employé créé."
                     refresh()
@@ -3958,7 +3943,7 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
                 Column(Modifier.padding(12.dp)) {
                     Text(member.optString("full_name"), fontWeight = FontWeight.SemiBold)
                     Text(memberEmail, style = MaterialTheme.typography.bodySmall)
-                    Text("${member.optString("role")} · ${member.optString("location_name").ifBlank { "Sans établissement" }}")
+                    Text(member.optString("role"))
                     Text(if (active) "Compte actif" else "Compte suspendu", color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                     if (!memberEmail.equals(currentUserEmail, ignoreCase = true)) {
                         TextButton(onClick = {
