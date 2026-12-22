@@ -604,8 +604,6 @@ object IsmaApi {
         request("/api/subscription/payment-requests", "POST", JSONObject()
             .put("planCode", planCode).put("billingCycle", cycle).put("senderPhone", senderPhone.trim())
             .put("transactionReference", reference.trim()).put("note", note.trim()).put("proofData", proofData))
-    suspend fun redeemActivationCode(code: String): JSONObject =
-        request("/api/subscription/redeem-code", "POST", JSONObject().put("code", code.trim().uppercase()))
     suspend fun dataSummary(): JSONObject = request("/api/data/summary")
     suspend fun backupHistory(): List<JSONObject> = jsonArray("/api/data/backups")
 
@@ -3914,7 +3912,7 @@ private fun TeamScreen(onBack: () -> Unit, onPermissions: () -> Unit, currentUse
                 try {
                     if (name.isBlank() || !email.contains("@") || password.length < 8) throw IOException("Vérifiez le nom, l'adresse e-mail et le mot de passe (8 caractères minimum).")
                     IsmaApi.createTeamMember(name, email, password, role)
-                    name = ""; email = ""; password = ""; role = "Vendeur"; locationId = ""
+                    name = ""; email = ""; password = ""; role = "Vendeur"
                     message = "Compte employé créé."
                     refresh()
                 } catch (e: Exception) { error = e.message ?: "Création impossible." }
