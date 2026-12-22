@@ -651,6 +651,15 @@ object IsmaApi {
             BitmapFactory.decodeStream(stream)
         }
     }
+    suspend fun platformCompanyPhoto(id: Int): Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/platform/companies/$id/photo").header("Accept", "image/*").get().build()
+        client.newCall(req).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            if (!response.isSuccessful) throw IOException("Impossible de charger la photo de l'entreprise.")
+            val stream = response.body?.byteStream() ?: return@withContext null
+            BitmapFactory.decodeStream(stream)
+        }
+    }
     suspend fun platformPaymentProof(id: Int): JSONObject = request("/api/platform/payments/$id/proof")
     suspend fun approvePlatformPayment(id: Int): JSONObject = request("/api/platform/payments/$id/approve", "POST")
     suspend fun rejectPlatformPayment(id: Int, reason: String): JSONObject =
@@ -1699,6 +1708,7 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var subscriptionMenuFor by remember { mutableStateOf<Int?>(null) }
     var proofDialog by remember { mutableStateOf<String?>(null) }
     var companyLogos by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var companyPhotos by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var companyFilter by remember { mutableStateOf("all") }
     var companySearch by remember { mutableStateOf("") }
     var newCompany by remember { mutableStateOf("") }
@@ -1716,11 +1726,14 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
                 val refreshedCompanies = IsmaApi.platformCompanies()
                 companies = refreshedCompanies
                 val logos = mutableMapOf<Int, Bitmap>()
-                refreshedCompanies.filter { it.optBoolean("has_logo") }.take(60).forEach { company ->
-                    try { IsmaApi.platformCompanyLogo(company.optInt("id"))?.let { logos[company.optInt("id")] = it } }
-                    catch (_: Exception) { }
+                val photos = mutableMapOf<Int, Bitmap>()
+                refreshedCompanies.filter { it.optBoolean("has_logo") || it.optBoolean("has_photo") }.take(40).forEach { company ->
+                    val id = company.optInt("id")
+                    if (company.optBoolean("has_logo")) try { IsmaApi.platformCompanyLogo(id)?.let { logos[id] = it } } catch (_: Exception) { }
+                    if (company.optBoolean("has_photo")) try { IsmaApi.platformCompanyPhoto(id)?.let { photos[id] = it } } catch (_: Exception) { }
                 }
                 companyLogos = logos
+                companyPhotos = photos
                 payments = IsmaApi.platformPayments()
             } catch (e: Exception) { error = e.message ?: "Chargement de l'administration centrale impossible." }
             finally { loading = false }
@@ -1888,11 +1901,16 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val logo = companyLogos[c.optInt("id")]
-                        if (logo != null) {
-                            Image(bitmap = logo.asImageBitmap(), contentDescription = "Logo de ${c.optString("name")}", modifier = Modifier.size(58.dp), contentScale = ContentScale.Fit)
-                        } else {
+                        val companyId = c.optInt("id")
+                        val photo = companyPhotos[companyId]
+                        val logo = companyLogos[companyId]
+                        if (photo != null) {
+                            Image(bitmap = photo.asImageBitmap(), contentDescription = "Photo du commerce ${c.optString("name")}", modifier = Modifier.size(width = 86.dp, height = 58.dp), contentScale = ContentScale.Crop)
+                        } else if (logo == null) {
                             Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) { Text("🏪", style = MaterialTheme.typography.headlineSmall) }
+                        }
+                        if (logo != null) {
+                            Image(bitmap = logo.asImageBitmap(), contentDescription = "Logo de ${c.optString("name")}", modifier = Modifier.size(54.dp), contentScale = ContentScale.Fit)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
