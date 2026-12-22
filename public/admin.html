@@ -106,7 +106,7 @@ $('#refresh').onclick=load;$('#companySearch').addEventListener('input',renderCo
 function csvDownload(filename,rows){const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
 $('#exportCompanies').addEventListener('click',()=>csvDownload('ismaglobal-entreprises.csv',[['Entreprise','Responsable','E-mail','Téléphone','Statut','Abonnement','Fin abonnement','Utilisateurs'],...companyCache.map(c=>[c.name,c.owner_name,c.email,c.phone,c.status,c.subscription_status,c.current_period_end||c.trial_ends_at,c.users_count])]));$('#exportPayments').addEventListener('click',()=>csvDownload('ismaglobal-paiements.csv',[['Date','Entreprise','Responsable','E-mail','Téléphone payeur','Montant GNF','Référence','Référence OCR','Statut','Motif refus'],...paymentCache.map(p=>[p.created_at,p.company_name,p.owner_name,p.company_email,p.sender_phone,p.amount_gnf,p.provider_reference,p.detected_reference,p.status,p.rejection_reason])]));
 function pdfPrint(filename,title,headers,rows){
- const w=window.open('','_blank','noopener,noreferrer');
+ const w=window.open('','_blank');
  if(!w){alert('Autorisez les fenêtres contextuelles pour exporter le PDF.');return}
  const escHtml=v=>String(v??'—').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
  const body=rows.map(row=>'<tr>'+row.map(v=>'<td>'+escHtml(v)+'</td>').join('')+'</tr>').join('');
