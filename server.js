@@ -1373,7 +1373,7 @@ app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{
  finally{client.release();}
 });
 app.get('/api/cash/history',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query('SELECT * FROM cash_sessions WHERE company_id=$1 ORDER BY id DESC LIMIT 100',[companyId(req)]);res.json(r.rows)});
-app.get('/api/team',requireManager,async(req,res)=>{const r=await pool.query('SELECT u.id,u.full_name,u.email,u.role,u.active,u.location_id,l.name AS location_name,u.created_at FROM users u LEFT JOIN company_locations l ON l.id=u.location_id AND l.company_id=u.company_id WHERE u.company_id=$1 AND u.is_platform_admin=FALSE ORDER BY u.id',[companyId(req)]);res.json(r.rows)});
+app.get('/api/team',requireManager,async(req,res)=>{const r=await pool.query('SELECT u.id,u.full_name,u.email,u.role,u.active,u.location_id,l.name AS location_name,u.created_at,(u.id=c.owner_user_id) AS is_company_owner FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN company_locations l ON l.id=u.location_id AND l.company_id=u.company_id WHERE u.company_id=$1 AND u.is_platform_admin=FALSE ORDER BY u.id',[companyId(req)]);res.json(r.rows)});
 app.post('/api/team',requireCompanyAdmin,async(req,res)=>{
  const {name,email,password,role,locationId}=req.body||{};
  const normalized=normalizeEmail(email);
