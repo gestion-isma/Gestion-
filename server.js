@@ -1935,7 +1935,7 @@ app.post('/api/pharmacy/sales',requirePermission("products.manage"),pharmacySect
  const methods=['Espèces','Orange Money','MTN Mobile Money','Virement','Carte bancaire','Autre'];
  if(!items.length||items.length>50||!methods.includes(method)||customer.length>180||prescription.length>120)return res.status(400).json({error:"Vérifiez les articles, le client et le mode de paiement."});
  const normalized=[];
- for(const item of items){const productId=Number(item.productId),quantity=Number(item.quantity);if(!Number.isSafeInteger(productId)||productId<1||!Number.isFinite(quantity)||quantity<=0||quantity>100000)return res.status(400).json({error:"Un médicament ou une quantité est invalide."});normalized.push({productId,quantity});}
+ for(const item of items){const productId=Number(item.productId),quantity=Number(item.quantity);if(!Number.isSafeInteger(productId)||productId<1||!Number.isFinite(quantity)||quantity<=0||quantity>100000)return res.status(400).json({error:"Un médicament ou une quantité est invalide."});if(normalized.some(x=>x.productId===productId))return res.status(400).json({error:"Ne répétez pas le même produit dans plusieurs lignes."});normalized.push({productId,quantity});}
  const client=await pool.connect();
  try{
   await client.query('BEGIN');
