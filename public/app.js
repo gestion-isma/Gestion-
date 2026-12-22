@@ -671,7 +671,7 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   }
  }
  navigate=function(page,options={}){
-  if(!document.getElementById(page+'Page')&&['school','pharmacy-products','pharmacy-stock'].includes(page))ensure(page);
+  if(!document.getElementById(page+'Page')&&!moduleMarkup[page]&&['pharmacy-products','pharmacy-stock'].includes(page))ensure(page);
   const result=oldNavigate(page,options);
   if(page==='sectorDashboard')Promise.resolve(result).then(loadSectorDashboard).catch(e=>toast(e.message,true));
   return result;
