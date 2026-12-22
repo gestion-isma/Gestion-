@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS school_classes (
   capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE(company_id, name, school_year)
+  UNIQUE(company_id, name, school_year),
+  UNIQUE(company_id, id)
 );
 CREATE TABLE IF NOT EXISTS school_students (
   id BIGSERIAL PRIMARY KEY,
@@ -25,7 +26,7 @@ CREATE TABLE IF NOT EXISTS school_students (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(company_id, student_no),
-  CONSTRAINT school_students_class_company_fk FOREIGN KEY(class_id, company_id) REFERENCES school_classes(id, company_id) ON DELETE SET NULL
+  CONSTRAINT school_students_class_company_fk FOREIGN KEY(class_id, company_id) REFERENCES school_classes(id, company_id) ON DELETE RESTRICT
 );
 CREATE TABLE IF NOT EXISTS school_teachers (
   id BIGSERIAL PRIMARY KEY,
@@ -58,7 +59,8 @@ CREATE TABLE IF NOT EXISTS pharmacy_products (
   status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive','recalled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE(company_id, sku)
+  UNIQUE(company_id, sku),
+  UNIQUE(company_id, id)
 );
 CREATE TABLE IF NOT EXISTS pharmacy_batches (
   id BIGSERIAL PRIMARY KEY,
