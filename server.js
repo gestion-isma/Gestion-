@@ -537,7 +537,7 @@ async function hasPermission(req, permission) {
   if(grants && Object.prototype.hasOwnProperty.call(grants,permission)) return grants[permission]===true;
   return (ROLE_DEFAULTS[user.role]||[]).includes('*') || (ROLE_DEFAULTS[user.role]||[]).includes(permission);
 }
-const COMPANY_UI_PERMISSIONS = ['dashboard.view','products.view','stock.view','stock.manage','invoices.view','invoices.create','customers.view','suppliers.view','purchases.view','expenses.view','cash.view','reports.view','audit.view'];
+const COMPANY_UI_PERMISSIONS = ['dashboard.view','products.view','products.manage','stock.view','stock.manage','invoices.view','invoices.create','invoices.pay','invoices.price_override','invoices.manage','customers.view','customers.manage','suppliers.view','suppliers.manage','purchases.view','purchases.manage','expenses.view','expenses.manage','cash.view','cash.manage','reports.view','audit.view'];
 app.get('/api/my-permissions', async (req,res) => {
   if (!req.session.user) return res.status(401).json({error:'Veuillez vous connecter.'});
   if (req.session.user.isPlatformAdmin) return res.status(403).json({error:'Cette route est réservée aux espaces d’entreprise.'});
@@ -752,7 +752,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
 });
 
 // Corbeille multi-modules : archivage réversible et isolation stricte par entreprise.
-app.post('/api/trash/:type/:id/archive', requirePermission('audit.view'), async(req,res)=>{const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})});
+app.post('/api/trash/:type/:id/archive', requireTrashManage('archive'), async(req,res)=>{const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})});
 app.get('/api/trash', requirePermission('audit.view'), async (req,res)=>{
   const cid=companyId(req);
   try {
@@ -768,7 +768,19 @@ app.get('/api/trash', requirePermission('audit.view'), async (req,res)=>{
   } catch(e){console.error('Corbeille:',e);res.status(500).json({error:'Impossible de charger la corbeille.'})}
 });
 const trashTables={'Facture':'invoices','Produit':'products','Client':'customers','Fournisseur':'suppliers','Achat':'purchases','Dépense':'expenses'};
-app.post('/api/trash/:type/:id/restore', requirePermission('audit.view'), async(req,res)=>{
+const trashManagePermissions={'Facture':'invoices.manage','Produit':'products.manage','Client':'customers.manage','Fournisseur':'suppliers.manage','Achat':'purchases.manage','Dépense':'expenses.manage'};
+const requireTrashManage = action => async(req,res,next) => {
+  const permission=trashManagePermissions[req.params.type];
+  if(!permission)return res.status(400).json({error:'Type de document invalide.'});
+  try{
+    if(await hasPermission(req,permission))return next();
+    return res.status(403).json({error:'Votre rôle ne peut pas effectuer cette opération sur cet élément.'});
+  }catch(error){
+    console.error('Permission corbeille :',error);
+    return res.status(503).json({error:'Vérification des permissions indisponible.'});
+  }
+};
+app.post('/api/trash/:type/:id/restore', requireTrashManage('restore'), async(req,res)=>{
   const table=trashTables[req.params.type]; if(!table)return res.status(400).json({error:'Type de document invalide.'});
   const r=await pool.query(`UPDATE ${table} SET deleted_at=NULL,deleted_by=NULL WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL RETURNING id`,[Number(req.params.id),companyId(req)]);
   if(!r.rowCount)return res.status(404).json({error:'Élément introuvable dans la corbeille.'});res.json({ok:true});
