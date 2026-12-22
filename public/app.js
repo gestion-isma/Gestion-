@@ -611,6 +611,17 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   <label>Code-barres<input name="barcode"></label><label>Prix d'achat (GNF)<input name="purchasePrice" type="number" min="0" step="1" value="0"></label><label>Prix de vente (GNF)<input name="salePrice" type="number" min="0" step="1" value="0"></label><label>Stock minimum<input name="minStock" type="number" min="0" step="1" value="0"></label>
   <label class="checkbox-label"><input name="prescriptionRequired" type="checkbox"> Prescription requise</label><button class="primary" type="submit">Enregistrer le produit</button></form></div>
   <div class="table-card"><div class="table-toolbar"><h3>Catalogue</h3><button class="secondary small" id="refreshPharmacyProducts">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Référence</th><th>Produit</th><th>Dosage / forme</th><th>Stock valide</th><th>Prix vente</th><th>Prescription</th></tr></thead><tbody id="pharmacyProductRows"></tbody></table></div></div>`;
+ const pharmacySuppliersMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Fournisseurs</h1><p class="muted">Gérez les grossistes et fournisseurs de votre officine.</p></div></div>
+  <div class="form-card"><h3>Ajouter un fournisseur</h3><form id="pharmacySupplierForm" class="form-grid"><label>Nom / raison sociale<input name="name" required maxlength="180"></label><label>Téléphone<input name="phone"></label><label>E-mail<input name="email" type="email"></label><label>Adresse<input name="address"></label><button class="primary" type="submit">Enregistrer le fournisseur</button></form></div>
+  <div class="table-card"><div class="table-toolbar"><h3>Répertoire des fournisseurs</h3><button class="secondary small" id="refreshPharmacySuppliers">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th>Téléphone</th><th>E-mail</th><th>Adresse</th></tr></thead><tbody id="pharmacySupplierRows"></tbody></table></div></div>`;
+ const pharmacyOrdersMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Commandes & approvisionnements</h1><p class="muted">Enregistrez les réceptions par lot. Chaque lot entre dans le stock avec sa date de péremption.</p></div></div>
+  <div class="form-card"><h3>Réception d'une commande</h3><form id="pharmacyOrderForm" class="form-grid"><label>Fournisseur<select name="supplierId" id="pharmacyOrderSupplier" required><option value="">Choisir</option></select></label><label>Référence de commande<input name="reference"></label><label>Médicament<select name="productId" id="pharmacyOrderProduct" required><option value="">Choisir</option></select></label><label>Numéro de lot<input name="batchNumber" required></label><label>Date de péremption<input name="expiryDate" type="date" required></label><label>Quantité reçue<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Coût unitaire (GNF)<input name="unitCost" type="number" min="0" step="0.01" required></label><label>Montant payé (GNF)<input name="paid" type="number" min="0" step="0.01" value="0"></label><label>Note<input name="note"></label><button class="primary" type="submit">Valider la réception</button></form></div>
+  <div class="table-card"><div class="table-toolbar"><h3>Historique des approvisionnements</h3><button class="secondary small" id="refreshPharmacyOrders">Actualiser</button></div><div class="table-wrap"><table><thead><tr><th>Référence</th><th>Date</th><th>Fournisseur</th><th>Articles</th><th>Total</th><th>Payé</th></tr></thead><tbody id="pharmacyOrderRows"></tbody></table></div></div>`;
+ const pharmacyReportsMarkup=()=>`
+  <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Rapports pharmaceutiques</h1><p class="muted">Synthèse du mois, valeur du stock valide, péremptions à surveiller et créances.</p></div><button class="secondary" id="refreshPharmacyReports">Actualiser</button></div>
+  <div class="stats-grid" id="pharmacyReportCards"></div>`;
  const pharmacySalesMarkup=()=>`
   <div class="section-heading"><div><p class="eyebrow blue">ESPACE PHARMACIE</p><h1>Ventes & délivrances</h1><p class="muted">La délivrance prélève automatiquement les lots valides selon la règle FEFO : date de péremption la plus proche en premier.</p></div></div>
   <div class="form-card"><h3>Enregistrer une délivrance</h3><form id="pharmacySaleForm" class="form-grid"><label>Médicament / produit<select name="productId" id="pharmacySaleProduct" required><option value="">Choisir un produit</option></select></label><label>Quantité<input name="quantity" type="number" min="0.001" step="0.001" required></label><label>Nom du client / patient<input name="customerName" maxlength="180"></label><label>Référence d’ordonnance<input name="prescriptionReference" maxlength="120" placeholder="Obligatoire si prescription requise"></label><label>Montant encaissé (GNF)<input name="paid" type="number" min="0" step="1" placeholder="Laisser vide pour paiement intégral"></label><label>Mode de paiement<select name="paymentMethod"><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Virement</option><option>Carte bancaire</option><option>Autre</option></select></label><button class="primary" type="submit">Valider la délivrance</button></form><p class="muted">Les lots expirés ou sans quantité disponible ne sont jamais utilisés.</p></div>
@@ -622,14 +633,17 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
  const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function ensure(page){
   let el=document.getElementById(page+'Page');if(el)return el;
-  if(!['pharmacy-products','pharmacy-stock','pharmacy-sales'].includes(page))return ensureSectorPage(page);
+  if(!['pharmacy-products','pharmacy-stock','pharmacy-sales','pharmacy-suppliers','pharmacy-orders','pharmacy-reports'].includes(page))return ensureSectorPage(page);
   el=document.createElement('section');el.id=page+'Page';el.className='page';
-  el.innerHTML=page==='pharmacy-products'?pharmacyProductsMarkup():page==='pharmacy-stock'?pharmacyStockMarkup():pharmacySalesMarkup();
+  el.innerHTML=page==='pharmacy-products'?pharmacyProductsMarkup():page==='pharmacy-stock'?pharmacyStockMarkup():page==='pharmacy-sales'?pharmacySalesMarkup():page==='pharmacy-suppliers'?pharmacySuppliersMarkup():page==='pharmacy-orders'?pharmacyOrdersMarkup():pharmacyReportsMarkup();
   document.querySelector('#appView .content')?.append(el);
   if(page==='school')wireSchool(el);
   if(page==='pharmacy-products')wirePharmacyProducts(el);
   if(page==='pharmacy-stock')wirePharmacyBatches(el);
   if(page==='pharmacy-sales')wirePharmacySales(el);
+  if(page==='pharmacy-suppliers')wirePharmacySuppliers(el);
+  if(page==='pharmacy-orders')wirePharmacyOrders(el);
+  if(page==='pharmacy-reports')wirePharmacyReports(el);
   return el;
  }
  async function wireSchool(el){
@@ -666,6 +680,20 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   el.querySelector('#refreshPharmacyBatches').onclick=()=>render().catch(e=>toast(e.message,true));
   render().catch(e=>toast(e.message,true));
  }
+ function wirePharmacySuppliers(el){
+  async function render(){const rows=await api('/api/pharmacy/suppliers');el.querySelector('#pharmacySupplierRows').innerHTML=rows.map(x=>'<tr><td>'+escHtml(x.name)+'</td><td>'+escHtml(x.phone||'—')+'</td><td>'+escHtml(x.email||'—')+'</td><td>'+escHtml(x.address||'—')+'</td></tr>').join('')}
+  el.querySelector('#pharmacySupplierForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/pharmacy/suppliers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Fournisseur enregistré.');e.target.reset();await render()}catch(err){toast(err.message,true)}};
+  el.querySelector('#refreshPharmacySuppliers').onclick=()=>render().catch(e=>toast(e.message,true));render().catch(e=>toast(e.message,true));
+ }
+ function wirePharmacyOrders(el){
+  async function render(){const [suppliers,products,orders]=await Promise.all([api('/api/pharmacy/suppliers'),api('/api/pharmacy/products'),api('/api/pharmacy/orders')]);el.querySelector('#pharmacyOrderSupplier').innerHTML='<option value="">Choisir</option>'+suppliers.map(x=>'<option value="'+x.id+'">'+escHtml(x.name)+'</option>').join('');el.querySelector('#pharmacyOrderProduct').innerHTML='<option value="">Choisir</option>'+products.filter(x=>x.status==='active').map(x=>'<option value="'+x.id+'">'+escHtml(x.name)+' · '+escHtml(x.sku)+'</option>').join('');el.querySelector('#pharmacyOrderRows').innerHTML=orders.map(x=>'<tr><td>'+escHtml(x.reference||('Achat #'+x.id))+'</td><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+escHtml(x.supplier_name||'—')+'</td><td>'+x.items.map(i=>escHtml(i.product)+' × '+i.quantity).join('<br>')+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td></tr>').join('')}
+  el.querySelector('#pharmacyOrderForm').onsubmit=async e=>{e.preventDefault();try{const d=Object.fromEntries(new FormData(e.target));const result=await api('/api/pharmacy/orders',{method:'POST',body:JSON.stringify({supplierId:d.supplierId,reference:d.reference,paid:d.paid,note:d.note,items:[{productId:d.productId,batchNumber:d.batchNumber,expiryDate:d.expiryDate,quantity:d.quantity,unitCost:d.unitCost}]})});toast('Réception enregistrée.');e.target.reset();await render()}catch(err){toast(err.message,true)}};
+  el.querySelector('#refreshPharmacyOrders').onclick=()=>render().catch(e=>toast(e.message,true));render().catch(e=>toast(e.message,true));
+ }
+ function wirePharmacyReports(el){
+  async function render(){const d=await api('/api/pharmacy/reports');const cards=[['Ventes du mois',money(d.sales.total)],['Montant encaissé',money(d.sales.collected)],['Stock valide (valeur achat)',money(d.stock.valuation)],['Lots à surveiller (90 jours)',d.expiring.lots+' · '+d.expiring.units+' unité(s)'],['Créances clients',money(d.receivables)]];el.querySelector('#pharmacyReportCards').innerHTML=cards.map(([a,b])=>'<article class="stat-card"><div class="stat-top"><span>'+a+'</span></div><strong>'+b+'</strong></article>').join('')}
+  el.querySelector('#refreshPharmacyReports').onclick=()=>render().catch(e=>toast(e.message,true));render().catch(e=>toast(e.message,true));
+ }
  function wirePharmacySales(el){
   async function render(){
    const [products,sales]=await Promise.all([api('/api/pharmacy/products'),api('/api/pharmacy/sales')]);
@@ -689,7 +717,7 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   }
  }
  navigate=function(page,options={}){
-  if(!document.getElementById(page+'Page')&&!moduleMarkup[page]&&['pharmacy-products','pharmacy-stock','pharmacy-sales'].includes(page))ensure(page);
+  if(!document.getElementById(page+'Page')&&!moduleMarkup[page]&&['pharmacy-products','pharmacy-stock','pharmacy-sales','pharmacy-suppliers','pharmacy-orders','pharmacy-reports'].includes(page))ensure(page);
   const result=oldNavigate(page,options);
   if(page==='sectorDashboard')Promise.resolve(result).then(loadSectorDashboard).catch(e=>toast(e.message,true));
   return result;
