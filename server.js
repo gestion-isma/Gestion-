@@ -1968,6 +1968,25 @@ app.post('/api/pharmacy/orders',requirePermission("products.manage"),pharmacySec
  }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.code==='23505'?"Ce numéro de lot existe déjà pour ce produit.":e.message||"Réception impossible."});}
  finally{client.release();}
 });
+
+app.get('/api/pharmacy/cash',requirePermission("products.view"),pharmacySector,async(req,res)=>{
+ const cid=companyId(req);
+ const [sales,expenses]=await Promise.all([
+  pool.query("SELECT COALESCE(SUM(total),0)::numeric(14,2) sales_total,COALESCE(SUM(paid),0)::numeric(14,2) collected,COALESCE(SUM(total-paid),0)::numeric(14,2) receivables FROM pharmacy_sales WHERE company_id=$1 AND created_at::date=CURRENT_DATE",[cid]),
+  pool.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) total FROM expenses WHERE company_id=$1 AND created_at::date=CURRENT_DATE",[cid])
+ ]);
+ res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,net: Number(sales.rows[0].collected)-Number(expenses.rows[0].total)});
+});
+app.get('/api/pharmacy/cash/expenses',requirePermission("products.view"),pharmacySector,async(req,res)=>{
+ const r=await pool.query("SELECT id,label,amount,category,note,created_at FROM expenses WHERE company_id=$1 ORDER BY created_at DESC LIMIT 300",[companyId(req)]);res.json(r.rows);
+});
+app.post('/api/pharmacy/cash/expenses',requirePermission("products.manage"),pharmacySector,async(req,res)=>{
+ const b=req.body||{},label=String(b.label||'').trim(),amount=Number(b.amount),category=String(b.category||'').trim(),note=String(b.note||'').trim();
+ if(!label||label.length>180||!Number.isFinite(amount)||amount<=0||amount>1000000000000)return res.status(400).json({error:"Libellé et montant de dépense valides obligatoires."});
+ const r=await pool.query("INSERT INTO expenses(company_id,label,amount,category,note,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,label,amount,category,note,created_at",[companyId(req),label,amount,category||null,note||null,req.session.user.id]);
+ res.status(201).json(r.rows[0]);
+});
+
 app.get('/api/pharmacy/reports',requirePermission("reports.view"),pharmacySector,async(req,res)=>{
  const cid=companyId(req);
  const [sales,stock,expiry,receivables]=await Promise.all([
