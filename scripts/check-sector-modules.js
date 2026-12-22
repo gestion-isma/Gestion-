@@ -6,7 +6,7 @@ const salesSchema = fs.readFileSync("migrations/029_pharmacy_sales_fefo.sql", "u
 function assert(ok, message) {
   if (!ok) { console.error("Contrôle des secteurs échoué :", message); process.exitCode = 1; }
 }
-assert(server.includes('app.get("/api/school/overview"') && server.includes('app.post("/api/school/report-cards"') === false, "les API scolaires existantes doivent rester présentes");
+assert(server.includes('app.get("/api/school/overview"') && server.includes('app.get("/api/school/report-cards"'), "les API scolaires existantes doivent rester présentes");
 assert(server.includes("const pharmacySector = requireSector('pharmacie')"), "les API pharmacie doivent être protégées par le secteur");
 assert(server.includes("ORDER BY expiry_date ASC,id ASC FOR UPDATE"), "les délivrances doivent verrouiller et consommer les lots selon FEFO");
 assert(server.includes("pharmacy_batch_movements") && server.includes("pharmacy_sale_items"), "les délivrances doivent tracer les mouvements et les lots");
@@ -15,4 +15,6 @@ assert(pharmacySchema.includes("FOREIGN KEY(product_id, company_id) REFERENCES p
 assert(salesSchema.includes("FOREIGN KEY(batch_id,company_id) REFERENCES pharmacy_batches(id,company_id)"), "les ventes doivent référencer les lots de la même entreprise");
 assert(app.includes("schoolClassForm") && app.includes("schoolGradeForm") && app.includes("schoolReportCardRows"), "l'interface scolaire complète doit rester raccordée");
 assert(app.includes("pharmacySaleForm") && app.includes("pharmacyBatchForm") && app.includes("pharmacyProductForm"), "les écrans pharmacie doivent être raccordés");
+assert(["/api/pharmacy/suppliers","/api/pharmacy/orders","/api/pharmacy/reports","/api/pharmacy/sales"].every(route=>server.includes(route)), "les API pharmacie doivent couvrir fournisseurs, réceptions, ventes et rapports");
+assert(["pharmacySuppliersMarkup","pharmacyOrdersMarkup","pharmacyReportsMarkup"].every(markup=>app.includes(markup)), "les interfaces fournisseurs, approvisionnements et rapports doivent être présentes");
 if (!process.exitCode) console.log("Contrôles des secteurs scolaire et pharmacie : OK");
