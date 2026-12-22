@@ -20,6 +20,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.graphics.pdf.PdfRenderer
+import android.graphics.pdf.PdfDocument
 import java.io.File
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
@@ -77,6 +78,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.TimeUnit
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private const val API_BASE = "https://gestion-p5z4.onrender.com"
 
@@ -609,6 +612,7 @@ object IsmaApi {
 
     suspend fun auditLog(): List<JSONObject> = jsonArray("/api/audit")
     suspend fun restoreData(payload: JSONObject): JSONObject = request("/api/data/restore", "POST", payload)
+    suspend fun exportDataPayload(): JSONObject = request("/api/data/export", "POST", JSONObject())
     suspend fun exportData(context: Context, destination: android.net.Uri) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/data/export").post(JSONObject().toString().toRequestBody(jsonType)).header("Accept", "application/json").build()
         client.newCall(req).execute().use { response ->
@@ -638,6 +642,15 @@ object IsmaApi {
         request("/api/platform/companies/$id/subscription", "PATCH", JSONObject().put("plan", "pro").put("status", status))
     suspend fun platformCompanies(): List<JSONObject> = jsonArray("/api/platform/companies")
     suspend fun platformPayments(): List<JSONObject> = jsonArray("/api/platform/payments")
+    suspend fun platformCompanyLogo(id: Int): Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val req = Request.Builder().url(API_BASE + "/api/platform/companies/$id/logo").header("Accept", "image/*").get().build()
+        client.newCall(req).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            if (!response.isSuccessful) throw IOException("Impossible de charger le logo de l'entreprise.")
+            val stream = response.body?.byteStream() ?: return@withContext null
+            BitmapFactory.decodeStream(stream)
+        }
+    }
     suspend fun platformPaymentProof(id: Int): JSONObject = request("/api/platform/payments/$id/proof")
     suspend fun approvePlatformPayment(id: Int): JSONObject = request("/api/platform/payments/$id/approve", "POST")
     suspend fun rejectPlatformPayment(id: Int, reason: String): JSONObject =
@@ -672,6 +685,99 @@ object IsmaApi {
         isPlatformAdmin = user.optBoolean("isPlatformAdmin"),
         platformAdminType = user.optString("platformAdminType", "owner")
     )
+}
+
+private fun csvField(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+
+private fun tableToCsv(rows: org.json.JSONArray): String {
+    val columns = linkedSetOf<String>()
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        val keys = row.keys()
+        while (keys.hasNext()) columns.add(keys.next())
+    }
+    if (columns.isEmpty()) return "\uFEFFAucun enregistrement\\r\\n"
+    val output = StringBuilder("\uFEFF")
+    output.append(columns.joinToString(";") { csvField(it) }).append("\\r\\n")
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: JSONObject()
+        output.append(columns.joinToString(";") { key ->
+            val value = row.opt(key)
+            csvField(if (value == null || value === JSONObject.NULL) "" else if (value is JSONObject || value is org.json.JSONArray) value.toString() else value.toString())
+        }).append("\\r\\n")
+    }
+    return output.toString()
+}
+
+private fun writeCsvArchive(context: Context, destination: android.net.Uri, payload: JSONObject) {
+    val tables = payload.optJSONObject("tables") ?: throw IOException("L'archive ne contient aucune table.")
+    val output = context.contentResolver.openOutputStream(destination) ?: throw IOException("Impossible d'enregistrer le fichier CSV.")
+    ZipOutputStream(output).use { zip ->
+        val keys = tables.keys()
+        var written = 0
+        while (keys.hasNext()) {
+            val tableName = keys.next()
+            val rows = tables.optJSONArray(tableName) ?: org.json.JSONArray()
+            val safeName = tableName.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            zip.putNextEntry(ZipEntry("$safeName.csv"))
+            zip.write(tableToCsv(rows).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            written++
+        }
+        if (written == 0) throw IOException("Aucune donnée à exporter.")
+    }
+}
+
+private fun writeDataSummaryPdf(context: Context, destination: android.net.Uri, payload: JSONObject) {
+    val tables = payload.optJSONObject("tables") ?: throw IOException("L'archive ne contient aucune table.")
+    val lines = mutableListOf<String>()
+    lines.add("Rapport de sauvegarde ISMAGLOBAL")
+    lines.add("Date : " + payload.optString("exported_at").replace("T", " ").take(16))
+    lines.add("Entreprise ID : " + payload.optString("company_id"))
+    lines.add("")
+    lines.add("Volumes par rubrique")
+    var total = 0
+    val keys = tables.keys()
+    while (keys.hasNext()) {
+        val name = keys.next()
+        val count = tables.optJSONArray(name)?.length() ?: 0
+        total += count
+        lines.add("$name : $count enregistrement(s)")
+    }
+    lines.add("")
+    lines.add("Total : $total enregistrement(s)")
+    val document = PdfDocument()
+    try {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 19f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD) }
+        val pageHeight = 842
+        val pageWidth = 595
+        val linesPerPage = 48
+        val pageCount = maxOf(1, (lines.size + linesPerPage - 1) / linesPerPage)
+        for (pageIndex in 0 until pageCount) {
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+            val page = document.startPage(info)
+            val canvas = page.canvas
+            var y = 54f
+            val start = pageIndex * linesPerPage
+            val end = minOf(lines.size, start + linesPerPage)
+            for (index in start until end) {
+                val line = lines[index]
+                if (index == 0) {
+                    canvas.drawText(line, 40f, y, titlePaint)
+                    y += 34f
+                } else {
+                    canvas.drawText(line.take(95), 40f, y, paint)
+                    y += 16f
+                }
+            }
+            document.finishPage(page)
+        }
+        val output = context.contentResolver.openOutputStream(destination) ?: throw IOException("Impossible d'enregistrer le PDF.")
+        output.use { document.writeTo(it) }
+    } finally {
+        document.close()
+    }
 }
 
 private class InvoicePrintAdapter(
@@ -1360,6 +1466,30 @@ private fun DataManagementScreen(onBack: () -> Unit) {
             finally { working = false }
         }
     }
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            working = true; error = null; message = null
+            try {
+                val payload = IsmaApi.exportDataPayload()
+                writeCsvArchive(context, uri, payload)
+                message = "Export CSV terminé. Chaque rubrique est disponible dans un fichier séparé."
+                refreshData()
+            } catch (e: Exception) { error = e.message ?: "Export CSV impossible." }
+            finally { working = false }
+        }
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            working = true; error = null; message = null
+            try {
+                val payload = IsmaApi.exportDataPayload()
+                writeDataSummaryPdf(context, uri, payload)
+                message = "Rapport PDF enregistré."
+                refreshData()
+            } catch (e: Exception) { error = e.message ?: "Export PDF impossible." }
+            finally { working = false }
+        }
+    }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             working = true; error = null; message = null
@@ -1397,6 +1527,12 @@ private fun DataManagementScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Button(onClick = { exportPicker.launch("ismaglobal-sauvegarde.json") }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
             Text("Exporter toutes les données (JSON)")
+        }
+        OutlinedButton(onClick = { csvPicker.launch("ismaglobal-donnees-csv.zip") }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
+            Text("Exporter les données en CSV (ZIP)")
+        }
+        OutlinedButton(onClick = { pdfPicker.launch("ismaglobal-rapport-sauvegarde.pdf") }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
+            Text("Créer un rapport PDF")
         }
         OutlinedButton(onClick = { restorePicker.launch(arrayOf("application/json", "text/json", "application/octet-stream")) }, enabled = !working && !loading, modifier = Modifier.fillMaxWidth()) {
             Text("Restaurer depuis une archive JSON")
@@ -1568,6 +1704,9 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
     var action by remember { mutableStateOf("") }
     var subscriptionMenuFor by remember { mutableStateOf<Int?>(null) }
     var proofDialog by remember { mutableStateOf<String?>(null) }
+    var companyLogos by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var companyFilter by remember { mutableStateOf("all") }
+    var companySearch by remember { mutableStateOf("") }
     var newCompany by remember { mutableStateOf("") }
     var ownerName by remember { mutableStateOf("") }
     var ownerEmail by remember { mutableStateOf("") }
@@ -1580,7 +1719,14 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
             loading = true; error = null
             try {
                 summary = IsmaApi.platformSummary()
-                companies = IsmaApi.platformCompanies()
+                val refreshedCompanies = IsmaApi.platformCompanies()
+                companies = refreshedCompanies
+                val logos = mutableMapOf<Int, Bitmap>()
+                refreshedCompanies.filter { it.optBoolean("has_logo") }.take(60).forEach { company ->
+                    try { IsmaApi.platformCompanyLogo(company.optInt("id"))?.let { logos[company.optInt("id")] = it } }
+                    catch (_: Exception) { }
+                }
+                companyLogos = logos
                 payments = IsmaApi.platformPayments()
             } catch (e: Exception) { error = e.message ?: "Chargement de l'administration centrale impossible." }
             finally { loading = false }
@@ -1727,11 +1873,40 @@ private fun PlatformAdminScreen(onBack: () -> Unit) {
             }
         }
         Text("Entreprises clientes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
-        companies.forEach { c ->
+        OutlinedTextField(companySearch, { companySearch = it }, label = { Text("Rechercher une entreprise") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("all" to "Toutes", "active" to "Actives", "trialing" to "En essai", "suspended" to "Suspendues", "disabled" to "Désactivées").forEach { (key, label) ->
+                FilterChip(selected = companyFilter == key, onClick = { companyFilter = key }, label = { Text(label) })
+            }
+        }
+        val filteredCompanies = companies.filter { company ->
+            val matchesFilter = when (companyFilter) {
+                "active" -> company.optString("status") == "active" && company.optString("subscription_status") == "active"
+                "trialing" -> company.optString("subscription_status") == "trialing"
+                "suspended" -> company.optString("status") == "suspended" || company.optString("subscription_status") == "suspended"
+                "disabled" -> company.optString("status") == "disabled"
+                else -> true
+            }
+            matchesFilter && listOf(company.optString("name"), company.optString("owner_name"), company.optString("email"), company.optString("phone")).any { it.contains(companySearch, ignoreCase = true) }
+        }
+        if (filteredCompanies.isEmpty()) Text("Aucune entreprise ne correspond à ce filtre.")
+        filteredCompanies.forEach { c ->
             ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(c.optString("name"), fontWeight = FontWeight.Bold)
-                    Text("ID ${c.optInt("id")} · ${c.optString("owner_name")} · ${c.optString("email")}")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val logo = companyLogos[c.optInt("id")]
+                        if (logo != null) {
+                            Image(bitmap = logo.asImageBitmap(), contentDescription = "Logo de ${c.optString("name")}", modifier = Modifier.size(58.dp), contentScale = ContentScale.Fit)
+                        } else {
+                            Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) { Text("🏪", style = MaterialTheme.typography.headlineSmall) }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.optString("name"), fontWeight = FontWeight.Bold)
+                            Text("ID ${c.optInt("id")} · ${c.optString("owner_name")}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(c.optString("email"))
                     Text("État : ${c.optString("status")} · Abonnement : ${c.optString("subscription_status")}")
                     Text("Utilisateurs : ${c.optInt("users_count")} · Formule : ${c.optString("plan")}")
                     Box {
@@ -2099,7 +2274,6 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
     var subscription by remember { mutableStateOf<JSONObject?>(null) }
     var payments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var showPaymentHistory by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf("") }
     var senderPhone by remember { mutableStateOf("") }
     var transactionReference by remember { mutableStateOf("") }
     var paymentNote by remember { mutableStateOf("") }
@@ -4001,7 +4175,7 @@ private fun SettingsHubScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text("ABONNEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        SettingsHubEntry("Abonnement et facturation", "Formule active, période d'essai, échéances, demandes de paiement et code d'activation.", onSubscription)
+        SettingsHubEntry("Abonnement et facturation", "Formule active, période d'essai, échéances et demandes de paiement.", onSubscription)
         if (isPlatformAdmin) {
             Spacer(Modifier.height(12.dp))
             Text("ADMINISTRATION ISMAGLOBAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
