@@ -650,11 +650,12 @@ app.post("/api/school/payments", requirePermission("products.manage"), requireSe
     await client.query("BEGIN");
     const enrollment=await client.query("SELECT id,amount_due FROM school_enrollments WHERE id=$1 AND company_id=$2 FOR UPDATE",[enrollmentId,cid]);
     if(!enrollment.rowCount)throw new Error("Cette inscription n'appartient pas à votre établissement.");
-    const duplicate=await client.query("SELECT id,label,amount,payment_method,reference,paid_at FROM school_fee_payments WHERE company_id=$1 AND idempotency_key=$2",[cid,requestKey]);
-    if(duplicate.rowCount){await client.query("COMMIT");return res.status(200).json({...duplicate.rows[0],duplicate:true});}
+    const duplicate=await client.query("SELECT id,enrollment_id,label,amount,payment_method,reference,paid_at FROM school_fee_payments WHERE company_id=$1 AND idempotency_key=$2",[cid,requestKey]);
+    if(duplicate.rowCount){if(Number(duplicate.rows[0].enrollment_id)!==enrollmentId)throw new Error("Cette clé de demande est déjà utilisée pour une autre inscription.");await client.query("COMMIT");return res.status(200).json({...duplicate.rows[0],duplicate:true});}
     const paid=await client.query("SELECT COALESCE(SUM(amount),0)::numeric(14,2) AS total FROM school_fee_payments WHERE company_id=$1 AND enrollment_id=$2",[cid,enrollmentId]);
     const due=Number(enrollment.rows[0].amount_due),alreadyPaid=Number(paid.rows[0].total);
-    if(due>0&&alreadyPaid+amount>due+0.0001)throw new Error("Ce paiement dépasse le reste à payer de cette inscription ("+Math.max(0,due-alreadyPaid).toLocaleString("fr-FR")+" GNF).");
+    if(due<=0)throw new Error("Aucun frais scolaire n’est prévu sur cette inscription.");
+    if(alreadyPaid+amount>due+0.0001)throw new Error("Ce paiement dépasse le reste à payer de cette inscription ("+Math.max(0,due-alreadyPaid).toLocaleString("fr-FR")+" GNF).");
     const result=await client.query("INSERT INTO school_fee_payments(company_id,enrollment_id,label,amount,payment_method,reference,received_by,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,label,amount,payment_method,reference,paid_at",[cid,enrollmentId,label,amount,method,reference||null,req.session.user.id,requestKey]);
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
