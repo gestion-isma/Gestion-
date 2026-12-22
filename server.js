@@ -529,7 +529,9 @@ const ROLE_DEFAULTS = {
 };
 async function hasPermission(req, permission) {
   const user=req.session.user; if(!user) return false;
-  if(user.isPlatformAdmin || user.role==='Administrateur' || user.role==='Gérant') return true;
+  // L'administration centrale est séparée des espaces d'entreprise : aucun accès implicite aux données commerciales.
+  if(user.isPlatformAdmin) return false;
+  if(user.role==='Administrateur' || user.role==='Gérant') return true;
   const r=await pool.query('SELECT permissions FROM role_permissions WHERE company_id=$1 AND role=$2',[user.companyId,user.role]);
   const grants=r.rowCount ? r.rows[0].permissions : null;
   if(grants && Object.prototype.hasOwnProperty.call(grants,permission)) return grants[permission]===true;
