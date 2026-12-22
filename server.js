@@ -1024,7 +1024,7 @@ app.get('/api/platform/companies', requirePlatformAdmin, async (req,res) => {
     COUNT(u.id)::int AS users_count FROM companies c
     LEFT JOIN company_settings cs ON cs.company_id=c.id
     LEFT JOIN users u ON u.company_id=c.id AND u.is_platform_admin=FALSE
-    WHERE c.plan <> 'platform' GROUP BY c.id,cs.logo_url ORDER BY c.created_at DESC`);
+    WHERE c.plan <> 'platform' GROUP BY c.id,cs.logo_url,cs.company_photo_url ORDER BY c.created_at DESC`);
   res.json(r.rows);
 });
 app.get('/api/platform/companies/:id/logo',requirePlatformAdmin,async(req,res)=>{
