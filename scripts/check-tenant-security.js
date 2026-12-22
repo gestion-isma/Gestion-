@@ -17,7 +17,8 @@ const checks = [
   ["administrateur central exclu de la gestion des équipes", /if \(!req\.session\.user\.isPlatformAdmin && \[.Administrateur.,.Gérant.,.Comptable.\]\.includes\(req\.session\.user\.role\)\)/.test(server)],
   ["fonctions du propriétaire central séparées", /const requirePlatformOwner\s*=/.test(server)],
   ["restauration réservée aux administrateurs d'entreprise", /app\.post\('\/api\/data\/restore',requireCompanyAdmin/.test(server)],
-  ["export réservé aux administrateurs d'entreprise", /app\.post\('\/api\/data\/export',requireCompanyAdmin/.test(server)]
+  ["export réservé aux administrateurs d'entreprise", /app\.post\('\/api\/data\/export',requireCompanyAdmin/.test(server)],
+  ["permissions d’interface calculées côté serveur", /app\.get\('\/api\/my-permissions'/.test(server) && /COMPANY_UI_PERMISSIONS/.test(server)]
 ];
 
 let failed = false;
