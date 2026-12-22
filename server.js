@@ -324,54 +324,28 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 app.post("/api/register", async (req,res) => {
   const { company,name,email,phone,address,password }=req.body||{};
   const cleanEmail=normalizeEmail(email);
-  const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
-  const [ipLimit,emailLimit]=await Promise.all([
-    consumeAuthRateLimit('register-ip',registrationIp,10,3600),
-    validEmail(cleanEmail)?consumeAuthRateLimit('register-email',cleanEmail,3,3600):Promise.resolve({allowed:true,retryAfter:0})
-  ]);
-  if(!ipLimit.allowed||!emailLimit.allowed){
-    res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
-    return res.status(429).json({error:'Trop de demandes de création de compte. Réessayez plus tard.'});
-  }
-  if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
-  if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
-  if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
-    return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
-  if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
-  const client=await pool.connect();
-  let committed=false;
+  const registrationIp=String(req.ip||req.socket?.remoteAddress||"unknown");
   try {
+    const [ipLimit,emailLimit]=await Promise.all([
+      consumeAuthRateLimit("register-ip",registrationIp,10,3600),
+      validEmail(cleanEmail)?consumeAuthRateLimit("register-email",cleanEmail,3,3600):Promise.resolve({allowed:true,retryAfter:0})
+    ]);
+    if(!ipLimit.allowed||!emailLimit.allowed){
+      res.set("Retry-After",String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));
+      return res.status(429).json({error:"Trop de demandes de création de compte. Réessayez plus tard."});
+    }
+    if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
+    if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+    if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240) return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
+    if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
+    const existing=await pool.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
+    if(existing.rowCount)return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});
     const passwordHash=await bcrypt.hash(password,12);
-    await client.query("BEGIN");
-    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});}
-    const companyResult=await client.query(
-      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
-      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim()]
-    );
-    const userResult=await client.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL) RETURNING id",
-      [companyResult.rows[0].id,name.trim(),cleanEmail,passwordHash]
-    );
-    await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
-    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
-    await client.query("COMMIT");committed=true;
-    req.session.regenerate(error=>{
-      if(error)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-      req.session.user=safeUser(full.rows[0]);
-      req.session.save(saveError=>{
-        if(saveError)return res.status(500).json({error:"Votre espace est créé. Connectez-vous avec votre e-mail et votre mot de passe."});
-        res.status(201).json({user:req.session.user,redirect:"/",message:"Votre compte et votre espace ISMAGLOBAL ont été créés."});
-      });
-    });
-  } catch(error) {
-    if(!committed)await client.query("ROLLBACK").catch(()=>{});
-    if(error.code==="23505")return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL."});
-    console.error("Erreur création compte :",error);
-    res.status(500).json({error:"Impossible de créer le compte. Réessayez."});
-  } finally { client.release(); }
+    const sent=await createAndSendOtp({email:cleanEmail,purpose:"register",ip:registrationIp,payload:{company:company.trim(),name:name.trim(),phone:String(phone||"").trim(),address:String(address||"").trim(),passwordHash}});
+    if(sent.limited)return res.status(429).json({error:"Trop de codes demandés pour cette adresse. Réessayez dans quelques minutes."});
+    return res.status(202).json({verificationRequired:true,email:cleanEmail,message:"Un code de vérification vient d’être envoyé à votre adresse e-mail. Saisissez-le pour terminer votre inscription."});
+  } catch(error) { return authDeliveryError(error,res); }
 });
-
 app.post("/api/register/verify",async(req,res)=>{
   const email=normalizeEmail(req.body?.email),code=String(req.body?.code||"").trim();
   if(!validEmail(email)||!/^[0-9]{6}$/.test(code))return res.status(400).json({error:"Adresse e-mail ou code invalide."});
