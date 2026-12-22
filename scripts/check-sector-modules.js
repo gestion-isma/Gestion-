@@ -13,6 +13,7 @@ assert(server.includes("pharmacy_batch_movements") && server.includes("pharmacy_
 assert(server.includes("Cloisonnement des API par secteur"), "les API doivent être cloisonnées selon le secteur");
 assert(server.includes("school_fee_payments_company_request_uidx") || server.includes("idempotency_key"), "les paiements scolaires doivent avoir une clé anti-doublon");
 assert(server.includes("FOR UPDATE") && server.includes("Ce paiement dépasse le reste à payer"), "les paiements scolaires doivent verrouiller l'inscription et contrôler le solde");
+assert(server.includes("Aucun frais scolaire n’est prévu") && server.includes("idempotency_key"), "les paiements sans frais prévus et les clés réutilisées doivent être refusés");
 assert(server.includes("Cette classe a atteint sa capacité maximale") && server.includes("school_year!==year"), "les inscriptions doivent respecter la capacité et l’année de la classe");
 assert(app.includes('name="requestKey"') && app.includes('data.requestKey=keyField?.value'), "le formulaire scolaire doit envoyer une clé anti-doublon");
 
