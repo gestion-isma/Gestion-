@@ -1029,15 +1029,18 @@ private fun IsmaGlobalApp() {
         try {
             user = IsmaApi.currentUser()
             if (user != null) {
-                val navigationPrefs = context.getSharedPreferences("ismaglobal_navigation", Context.MODE_PRIVATE)
-                val savedPageKey = "last_page_${user!!.email.lowercase()}_${user!!.company}"
-                val savedPage = navigationPrefs.getString(savedPageKey, "dashboard") ?: "dashboard"
-                val allowedPages = setOf("dashboard", "products", "inventory", "sales", "invoices", "trash", "customers", "suppliers", "purchases", "expenses", "cash", "team", "reports", "guide", "profile", "settings-hub", "settings", "permissions", "data", "subscription", "platform", "platform-admins")
-                val roleCanManageCompany = user!!.isCompanyOwner || user!!.role in listOf("Administrateur", "Gérant") || user!!.isPlatformAdmin
-                page = savedPage.takeIf { it in allowedPages &&
-                    (it !in setOf("settings", "permissions", "data") || roleCanManageCompany) &&
-                    (it !in setOf("platform", "platform-admins") || user!!.isPlatformAdmin) } ?: "dashboard"
-                dashboard = IsmaApi.dashboard()
+                if (user!!.isPlatformAdmin) {
+                    page = "platform"
+                } else {
+                    val navigationPrefs = context.getSharedPreferences("ismaglobal_navigation", Context.MODE_PRIVATE)
+                    val savedPageKey = "last_page_${user!!.email.lowercase()}_${user!!.company}"
+                    val savedPage = navigationPrefs.getString(savedPageKey, "dashboard") ?: "dashboard"
+                    val allowedPages = setOf("dashboard", "products", "inventory", "sales", "invoices", "trash", "customers", "suppliers", "purchases", "expenses", "cash", "team", "reports", "guide", "profile", "settings-hub", "settings", "permissions", "data", "subscription")
+                    val roleCanManageCompany = user!!.isCompanyOwner || user!!.role in listOf("Administrateur", "Gérant")
+                    page = savedPage.takeIf { it in allowedPages &&
+                        (it !in setOf("settings", "permissions", "data") || roleCanManageCompany) } ?: "dashboard"
+                    dashboard = IsmaApi.dashboard()
+                }
                 appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
             }
         } catch (e: Exception) {
@@ -1150,31 +1153,45 @@ private fun IsmaGlobalApp() {
                 else LoginScreen(loading = loading, error = error, onBackHome = { showPublicHome = true }, onLogin = { email, password ->
                     scope.launch {
                         loading = true; error = null
-                        try { user = IsmaApi.login(email.trim(), password); dashboard = IsmaApi.dashboard(); appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject(); page = "dashboard" }
+                        try {
+                            val loggedIn = IsmaApi.login(email.trim(), password)
+                            user = loggedIn
+                            if (loggedIn.isPlatformAdmin) {
+                                page = "platform"
+                            } else {
+                                dashboard = IsmaApi.dashboard()
+                                page = "dashboard"
+                            }
+                            appearance = IsmaApi.appearance().optJSONObject("preferences") ?: JSONObject()
+                        }
                         catch (e: Exception) { error = e.message ?: "Connexion impossible." }
                         finally { loading = false }
                     }
                 })
             } else {
                 val navigation = buildList {
-                    addAll(listOf(
-                        "dashboard" to "Tableau de bord",
-                        "products" to "Produits & stocks",
-                        "inventory" to "Inventaire & mouvements",
-                        "sales" to "Ventes rapides",
-                        "invoices" to "Facturier",
-                        "trash" to "Corbeille",
-                        "customers" to "Clients",
-                        "suppliers" to "Fournisseurs",
-                        "purchases" to "Achats & livraisons",
-                        "expenses" to "Dépenses",
-                        "cash" to "Gestion de caisse",
-                        "team" to "Équipe & accès",
-                        "reports" to "Rapports",
-                        "guide" to "Guide d'utilisation",
-                    ))
-                    if (user?.isPlatformAdmin == true) add("platform" to "Administration centrale")
-                    if (user?.isPlatformAdmin == true && user?.platformAdminType != "secondary") add("platform-admins" to "Administrateurs plateforme")
+                    if (user?.isPlatformAdmin == true) {
+                        add("platform" to if (user?.platformAdminType == "secondary") "Validation des abonnements" else "Administration centrale")
+                        if (user?.platformAdminType != "secondary") add("platform-admins" to "Administrateurs plateforme")
+                        add("guide" to "Guide d'utilisation")
+                    } else {
+                        addAll(listOf(
+                            "dashboard" to "Tableau de bord",
+                            "products" to "Produits & stocks",
+                            "inventory" to "Inventaire & mouvements",
+                            "sales" to "Ventes rapides",
+                            "invoices" to "Facturier",
+                            "trash" to "Corbeille",
+                            "customers" to "Clients",
+                            "suppliers" to "Fournisseurs",
+                            "purchases" to "Achats & livraisons",
+                            "expenses" to "Dépenses",
+                            "cash" to "Gestion de caisse",
+                            "team" to "Équipe & accès",
+                            "reports" to "Rapports",
+                            "guide" to "Guide d'utilisation",
+                        ))
+                    }
                 }
 
                 ModalNavigationDrawer(
