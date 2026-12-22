@@ -337,7 +337,7 @@ app.post("/api/register", async (req,res) => {
     if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
     if(company.length>160||name.length>120||phone.length>40||address.length>240)return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
     if(password.length<8||password.length>128)return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
-    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez un secteur valide."});
+    if(!["commerce","scolaire","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez un secteur valide."});
     const existingSpace=await pool.query("SELECT c.id FROM companies c JOIN users u ON u.id=c.owner_user_id AND u.company_id=c.id WHERE LOWER(c.email)=$1 AND c.sector_type=$2 LIMIT 1",[email,sectorType]);
     if(existingSpace.rowCount)return res.status(409).json({error:"Vous possédez déjà un espace dans ce secteur. Choisissez Connexion pour y accéder."});
     const identity=await pool.query("SELECT u.id,u.password_hash FROM users u JOIN companies c ON c.id=u.company_id AND c.owner_user_id=u.id WHERE LOWER(u.email)=$1 AND u.active=TRUE ORDER BY u.created_at ASC LIMIT 1",[email]);
@@ -432,7 +432,7 @@ app.post("/api/login",async(req,res)=>{
     if(!validEmail(email)||password.length<1||password.length>128)
       return res.status(401).json({error:"E-mail, mot de passe ou secteur incorrect."});
     const sectorType=String(req.body?.sectorType||"commerce");
-    if(!["commerce","scolaire","immobilier","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez le secteur auquel vous souhaitez accéder."});
+    if(!["commerce","scolaire","pharmacie"].includes(sectorType))return res.status(400).json({error:"Choisissez le secteur auquel vous souhaitez accéder."});
     const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1 AND c.sector_type=$2 ORDER BY u.is_platform_admin DESC,u.id ASC LIMIT 1",[email,sectorType]);
     const user=result.rows[0];
     const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
