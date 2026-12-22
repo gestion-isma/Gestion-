@@ -2735,14 +2735,14 @@ private fun PublicHomeScreen(onStart: () -> Unit) {
             Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(52.dp))
             Column(Modifier.weight(1f)) {
                 Text("ISMAGLOBAL", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodySmall)
+                Text("Votre gestion, notre vision globale.", style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onStart) { Text("Connexion") }
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("PILOTEZ VOTRE ACTIVITÉ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Votre gestion, notre vision globale.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("Gérez vos ventes, vos stocks, vos clients, votre équipe et vos finances depuis un seul espace.")
                 Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Créer mon espace gratuitement") }
                 OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("J'ai déjà un compte") }
@@ -2835,7 +2835,7 @@ private fun LoginScreen(
         Image(painterResource(R.drawable.ismaglobal_mark), contentDescription = "Logo ISMAGLOBAL", modifier = Modifier.size(88.dp), contentScale = ContentScale.Fit)
         Spacer(Modifier.height(12.dp))
         Text("ISMAGLOBAL", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Votre entreprise, votre gestion.", style = MaterialTheme.typography.bodyLarge)
+        Text("Votre gestion, notre vision globale.", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(28.dp))
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(14.dp))
