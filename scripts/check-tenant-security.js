@@ -10,6 +10,8 @@ const checks = [
   ["désactivation des sessions des comptes suspendus", /req\.session\.destroy\(\(\)\s*=>\s*\{\}\)/.test(server)],
   ["permissions personnalisées liées à company_id", /FROM role_permissions WHERE company_id=\$1 AND role=\$2/.test(server)],
   ["permissions refusées par défaut", /return res\.status\(403\)\.json\(\{error:'Votre rôle ne possède pas cette permission\.'/ .test(server)],
+  ["administrateur central exclu des permissions commerciales", /if\(user\.isPlatformAdmin\) return false/.test(server)],
+  ["administrateur central exclu des opérations d’entreprise", /if \(req\.session\.user\.isPlatformAdmin \|\| !\[.Administrateur.,.Gérant.\]\.includes\(req\.session\.user\.role\)\)/.test(server)],
   ["contrôle central relu en base à chaque requête", /SELECT active,is_platform_admin,platform_admin_type FROM users WHERE id=\$1/.test(server)],
   ["administrateurs secondaires limités aux paiements", /adminType === 'secondary'[\s\S]{0,600}'/ .test(server)],
   ["fonctions du propriétaire central séparées", /const requirePlatformOwner\s*=/.test(server)],
