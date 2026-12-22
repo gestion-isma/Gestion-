@@ -1882,7 +1882,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
                 if (mime !in listOf("image/png", "image/jpeg", "image/webp")) throw IOException("Choisissez une image PNG, JPEG ou WebP.")
                 companyPhotoUrl = encodeImageDataUrl(context, uri, 1200 * 1024)
-                companyPhotoName = uri.lastPathSegment ?: "Photo de l'établissement"
+                companyPhotoName = uri.lastPathSegment ?: "Photo du commerce"
                 error = null
             } catch (e: Exception) { error = e.message ?: "Chargement de la photo impossible." }
         }
@@ -1930,7 +1930,7 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(when (initialSection) { "modules" -> "Fonctionnement des modules"; "locale" -> "Langue et région"; "payments" -> "Paiement"; "locations" -> "Magasin et établissement"; "notifications" -> "Notifications"; "deletion" -> "Suppression définitive"; else -> "Entreprise et documents" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(when (initialSection) { "modules" -> "Fonctionnement des modules"; "locale" -> "Langue et région"; "payments" -> "Paiement"; "notifications" -> "Notifications"; "deletion" -> "Suppression définitive"; else -> "Entreprise et documents" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Retour") }
         }
         Text("Ces réglages sont enregistrés sur le compte de votre entreprise.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1944,13 +1944,13 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
         OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(if (logoName.isBlank() && logoUrl.isBlank()) "Ajouter le logo de l'entreprise" else if (logoName.isNotBlank()) "Logo sélectionné : $logoName" else "Remplacer le logo de l'entreprise") }
         if (logoUrl.isNotBlank()) TextButton(onClick = { logoUrl = ""; logoName = "" }) { Text("Retirer le logo de l'entreprise") }
         Spacer(Modifier.height(12.dp))
-        Text("Photo de l'établissement", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text("Photo facultative de la boutique, agence, pharmacie ou établissement. Elle est distincte du logo utilisé sur les documents.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        companyPhotoPreview?.let { Image(it, contentDescription = "Photo de l'établissement", modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp), contentScale = ContentScale.Crop) }
+        Text("Photo de l'entreprise ou de la boutique", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Ajoutez une photo représentative de votre commerce. Elle est distincte du logo utilisé sur les factures et documents.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        companyPhotoPreview?.let { Image(it, contentDescription = "Photo de l'entreprise", modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp), contentScale = ContentScale.Crop) }
         OutlinedButton(onClick = { companyPhotoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (companyPhotoName.isBlank() && companyPhotoUrl.isBlank()) "Ajouter une photo de l'établissement" else if (companyPhotoName.isNotBlank()) "Photo sélectionnée : $companyPhotoName" else "Remplacer la photo de l'établissement")
+            Text(if (companyPhotoName.isBlank() && companyPhotoUrl.isBlank()) "Ajouter une photo du commerce" else if (companyPhotoName.isNotBlank()) "Photo sélectionnée : $companyPhotoName" else "Remplacer la photo du commerce")
         }
-        if (companyPhotoUrl.isNotBlank()) TextButton(onClick = { companyPhotoUrl = ""; companyPhotoName = "" }) { Text("Retirer la photo de l'établissement") }
+        if (companyPhotoUrl.isNotBlank()) TextButton(onClick = { companyPhotoUrl = ""; companyPhotoName = "" }) { Text("Retirer la photo du commerce") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(showPlatformBranding, { showPlatformBranding = it })
             Text("Afficher la marque ISMAGLOBAL sur les documents")
@@ -2016,25 +2016,6 @@ private fun CompanySettingsScreen(initialSection: String = "company", onBack: ()
                 }
             }
         }
-        }
-        if (initialSection == "locations") {
-        Text("Établissements", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        locations.forEach { location ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(location.optString("name"), fontWeight = FontWeight.Medium)
-                    Text("${location.optString("location_type")} · ${location.optString("address")}", style = MaterialTheme.typography.bodySmall)
-                }
-                Checkbox(location.optBoolean("active"), { active ->
-                    scope.launch { try { IsmaApi.updateLocation(location.optInt("id"), active); refresh() } catch (e: Exception) { error = e.message } }
-                })
-            }
-        }
-        OutlinedTextField(locationName, { locationName = it }, label = { Text("Nom du nouvel établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(locationAddress, { locationAddress = it }, label = { Text("Adresse de l'établissement") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(locationPhone, { locationPhone = it }, label = { Text("Téléphone de l'établissement") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(locationType, { locationType = it }, label = { Text("Type : Boutique, Agence, Entrepôt ou Succursale") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedButton(onClick = { scope.launch { try { IsmaApi.createLocation(locationName, locationType, locationAddress, locationPhone); locationName = ""; locationAddress = ""; locationPhone = ""; refresh() } catch (e: Exception) { error = e.message } } }, enabled = locationName.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth()) { Text("Ajouter l'établissement") }
         }
         if (initialSection == "notifications") {
         Text("Notifications de l'entreprise", modifier = Modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -2236,24 +2217,8 @@ private fun SubscriptionScreen(onBack: () -> Unit, canManage: Boolean) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Envoyer la demande de paiement")
         }
         Spacer(Modifier.height(16.dp))
-        Text("Activer avec un code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Si l'administration vous a transmis un code d'activation, saisissez-le ici.")
-        OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Code d'activation") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(onClick = {
-            scope.launch {
-                saving = true; error = null; message = null
-                try {
-                    val result = IsmaApi.redeemActivationCode(code)
-                    message = result.optString("message", "Code accepté.")
-                    code = ""; refresh()
-                } catch (e: Exception) { error = e.message ?: "Activation impossible." }
-                finally { saving = false }
-            }
-        }, enabled = !saving && !loading && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Valider le code")
-        }
         } else {
-            Text("Seul le propriétaire ou un administrateur de l'entreprise peut envoyer une demande de renouvellement ou saisir un code d'activation.", style = MaterialTheme.typography.bodySmall)
+            Text("Seul le propriétaire ou un administrateur de l'entreprise peut envoyer une demande de renouvellement. Après vérification du dépôt par l'administration ISMAGLOBAL, l'abonnement est activé automatiquement.", style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(18.dp))
         OutlinedButton(onClick = { showPaymentHistory = !showPaymentHistory }, modifier = Modifier.fillMaxWidth()) { Text(if (showPaymentHistory) "Masquer l’historique des paiements" else "Afficher l’historique des paiements (${payments.size})") }
@@ -4048,10 +4013,9 @@ private fun SettingsHubScreen(
         Spacer(Modifier.height(12.dp))
         if (canManageCompany) {
             Text("CONFIGURATION DE L'ENTREPRISE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            SettingsHubEntry("Entreprise et documents", "Identité, coordonnées, logo, devise, préfixe et pied de page des factures.", { onCompanySettings("company") })
+            SettingsHubEntry("Entreprise et documents", "Identité, coordonnées, logo, photo du commerce, devise et documents.", { onCompanySettings("company") })
             SettingsHubEntry("Langue et région", "Langue de l'interface et fuseau horaire de l'entreprise.", { onCompanySettings("locale") })
             SettingsHubEntry("Utilisateurs et permissions", "Comptes de l'équipe, rôles et autorisations d'accès.", onPermissions)
-            SettingsHubEntry("Magasin et établissement", "Boutiques, agences, entrepôts et succursales.", { onCompanySettings("locations") })
             SettingsHubEntry("Fonctionnement des modules", "Règles de facturation, achats, taxes et seuils de stock.", { onCompanySettings("modules") })
             SettingsHubEntry("Paiement", "Moyen de paiement par défaut, moyens acceptés et instructions.", { onCompanySettings("payments") })
             SettingsHubEntry("Notifications", "Alertes de stock, ventes, paiements, sécurité et centre de notifications.", { onCompanySettings("notifications") })
@@ -4077,7 +4041,6 @@ private fun SettingsHubEntry(title: String, description: String, onClick: () -> 
         "Entreprise et documents" -> "▣"
         "Langue et région" -> "文"
         "Utilisateurs et permissions" -> "♧"
-        "Magasin et établissement" -> "⌂"
         "Fonctionnement des modules" -> "⚙"
         "Paiement" -> "₣"
         "Notifications" -> "♢"
