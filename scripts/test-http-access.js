@@ -82,6 +82,7 @@ async function main() {
   const expiredTrialOwner = await createUser(expiredTrialCompany.id, "owner-expired-trial", "Administrateur");
   const expiredPaidOwner = await createUser(expiredPaidCompany.id, "owner-expired-paid", "Administrateur");
   const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
+  const creator = await createUser(platformCompany.id, "creator-admin", "Administrateur central", { platform: true, type: "owner" });
 
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerB.id, companyB.id]);
@@ -132,6 +133,7 @@ async function main() {
   const vendorCookie = await login(vendor.email);
   const disabledCookie = await login(disabledUser.email);
   const secondaryCookie = await login(secondary.email);
+  const creatorCookie = await login(creator.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
   const expiredPaidCookie = await login(expiredPaidOwner.email);
 
@@ -194,6 +196,9 @@ async function main() {
   await pool.query("UPDATE users SET active=FALSE WHERE id=$1", [disabledUser.id]);
   check("un compte désactivé perd immédiatement sa session", (await request("/api/products", { cookie: disabledCookie })).status, 403);
   check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/administrators", { cookie: secondaryCookie })).status, 403);
+  check("le compte créateur conserve l’accès à l’administration centrale", (await request("/api/platform/summary", { cookie: creatorCookie })).status, 200);
+  check("le compte créateur ne peut pas accéder aux données commerciales d’une entreprise", (await request("/api/products", { cookie: creatorCookie })).status, 403);
+  check("le compte créateur ne peut pas administrer les équipes des entreprises", (await request("/api/team", { cookie: creatorCookie })).status, 403);
 
   check("un magasinier ne peut pas consulter l'achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id, { cookie: warehouseCookie })).status, 404);
   check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
