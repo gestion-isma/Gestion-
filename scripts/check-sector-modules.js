@@ -15,6 +15,6 @@ assert(pharmacySchema.includes("FOREIGN KEY(product_id, company_id) REFERENCES p
 assert(salesSchema.includes("FOREIGN KEY(batch_id,company_id) REFERENCES pharmacy_batches(id,company_id)"), "les ventes doivent référencer les lots de la même entreprise");
 assert(app.includes("schoolClassForm") && app.includes("schoolGradeForm") && app.includes("schoolReportCardRows"), "l'interface scolaire complète doit rester raccordée");
 assert(app.includes("pharmacySaleForm") && app.includes("pharmacyBatchForm") && app.includes("pharmacyProductForm"), "les écrans pharmacie doivent être raccordés");
-assert(["/api/pharmacy/suppliers","/api/pharmacy/orders","/api/pharmacy/reports","/api/pharmacy/sales"].every(route=>server.includes(route)), "les API pharmacie doivent couvrir fournisseurs, réceptions, ventes et rapports");
-assert(["pharmacySuppliersMarkup","pharmacyOrdersMarkup","pharmacyReportsMarkup"].every(markup=>app.includes(markup)), "les interfaces fournisseurs, approvisionnements et rapports doivent être présentes");
+assert(["/api/pharmacy/suppliers","/api/pharmacy/orders","/api/pharmacy/reports","/api/pharmacy/sales","/api/pharmacy/cash"].every(route=>server.includes(route)), "les API pharmacie doivent couvrir fournisseurs, réceptions, ventes et rapports");
+assert(["pharmacySuppliersMarkup","pharmacyOrdersMarkup","pharmacyReportsMarkup","pharmacyCashMarkup"].every(markup=>app.includes(markup)), "les interfaces fournisseurs, approvisionnements et rapports doivent être présentes");
 if (!process.exitCode) console.log("Contrôles des secteurs scolaire et pharmacie : OK");
