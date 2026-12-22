@@ -14,7 +14,7 @@ function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function showAuth(tab="login",showForm=false){$("#publicHome")?.classList.remove("hidden");$("#authView")?.classList.toggle("hidden",!showForm);$("#appView")?.classList.add("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["loginForm","registerForm","forgotPasswordForm","resetPasswordForm"].forEach(id=>$("#"+id)?.classList.add("hidden"));if(showForm)$("#"+(tab==="register"?"registerForm":"loginForm"))?.classList.remove("hidden")}
 function showAuthForm(id){$("#publicHome")?.classList.remove("hidden");$("#authView")?.classList.remove("hidden");$("#appView")?.classList.add("hidden");["loginForm","registerForm","registerVerifyForm","forgotPasswordForm","resetPasswordForm"].forEach(formId=>$("#"+formId)?.classList.toggle("hidden",formId!==id));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===(id==="registerForm"?"register":"login")))}
 let pendingResetEmail="",selectedSector="commerce";
-function viewStorageKey(){const identity=currentUser?.companyId||currentUser?.company_id||currentUser?.company?.id||currentUser?.id||currentUser?.email||"session";return "ismaglobal:last-view:"+String(identity)}
+function viewStorageKey(){const identity=currentUser?.companyId||currentUser?.company_id||currentUser?.company?.id||currentUser?.id||currentUser?.email||"session";const sector=String(currentUser?.sectorType||window.ismagSectorType||"commerce").toLowerCase();return "ismaglobal:last-view:"+String(identity)+":sector:"+sector}
 let currentVisiblePage="dashboard",viewRestoreInProgress=false,viewSaveQueued=false;
 function collectScrollState(){const target=document.getElementById(currentVisiblePage+"Page");const containers={};if(target)target.querySelectorAll("[id]").forEach(el=>{if(el.scrollHeight>el.clientHeight+8&&el.clientHeight>0)containers[el.id]=el.scrollTop});return {page:currentVisiblePage||"dashboard",windowY:Math.max(0,window.scrollY||0),containers,savedAt:Date.now()}}
 function saveCurrentView(){if(!currentUser||viewRestoreInProgress)return;try{const key=viewStorageKey(),all=JSON.parse(localStorage.getItem(key)||"{}");all.pages=all.pages||{};all.page=currentVisiblePage||"dashboard";all.pages[all.page]=collectScrollState();all.savedAt=Date.now();localStorage.setItem(key,JSON.stringify(all))}catch(e){}}
@@ -26,20 +26,20 @@ function applySectorWorkspace(w){
  const sector=String(w?.sectorType||'commerce').toLowerCase();
  const configs={
   commerce:{name:'Commerce',dashboard:'Tableau de bord commercial',menu:[['dashboard','▦','Tableau de bord'],['products','▤','Produits & stocks'],['inventory','⇄','Inventaire & mouvements'],['sales','＋','Ventes rapides'],['invoices','▧','Facturier'],['trash','♲','Corbeille'],['customers','♙','Clients'],['suppliers','♧','Fournisseurs'],['purchases','⇧','Achats & livraisons'],['expenses','−','Dépenses'],['cash','▣','Gestion de caisse'],['team','♙','Équipe & accès'],['reports','▥','Rapports'],['guide','ⓘ','Guide d’utilisation']]},
-  scolaire:{name:'Scolaire',dashboard:'Tableau de bord scolaire',menu:[['sectorDashboard','▦','Tableau de bord scolaire'],['school','🎓','Gestion pédagogique'],['sectorSettings','⚙','Paramètres scolaires'],['guide','ⓘ','Guide d’utilisation']]},
+  scolaire:{name:'Établissement',dashboard:'Tableau de bord de l’établissement',menu:[['sectorDashboard','▦','Tableau de bord'],['school','♙','Élèves','schoolStudentForm'],['school','▦','Classes','schoolClassForm'],['school','📝','Inscriptions','schoolEnrollmentForm'],['school','💳','Frais scolaires & paiements','schoolPaymentForm'],['school','👩‍🏫','Personnel & enseignants','schoolStaffForm'],['school','📚','Matières','schoolSubjectForm'],['school','✓','Présences & absences','schoolAttendanceForm'],['school','🗓','Emplois du temps','schoolTimetableForm'],['school','📋','Examens & évaluations','schoolExamForm'],['school','✎','Notes','schoolGradeForm'],['school','📄','Bulletins scolaires','schoolReportCardRows'],['sectorSettings','⚙','Paramètres scolaires'],['guide','ⓘ','Guide d’utilisation']]},
   pharmacie:{name:'Pharmacie',dashboard:'Tableau de bord pharmacie',menu:[['sectorDashboard','▦','Tableau de bord pharmacie'],['pharmacy-products','✚','Médicaments & produits'],['pharmacy-stock','▤','Stocks, lots & péremptions'],['pharmacy-suppliers','♧','Fournisseurs'],['pharmacy-orders','⇧','Commandes & approvisionnements'],['pharmacy-sales','＋','Ventes & délivrances'],['pharmacy-cash','▣','Caisse'],['pharmacy-reports','▥','Rapports pharmaceutiques'],['sectorSettings','⚙','Paramètres pharmacie'],['guide','ⓘ','Guide d’utilisation']]}
  };
  const cfg=configs[sector]||configs.commerce;
  window.ismagSectorType=sector;
  window.ismagSectorConfig=cfg;
  const allowed=new Set(cfg.menu.map(x=>x[0]));
- if(sector!=='commerce'){allowed.add('profile');allowed.add('subscription');allowed.add('settings');}
+ if(sector!=='commerce'){allowed.add('profile');allowed.add('subscription');}
  window.ismagAllowedPages=allowed;
  const app=document.getElementById('appView');app?.setAttribute('data-sector',sector);
  const nav=document.querySelector('#sidebar nav');
  if(nav){
-  nav.innerHTML=cfg.menu.map(([page,icon,label])=>'<button class="nav-item'+(page==='sectorDashboard'?' active':'')+'" data-page="'+page+'"><span>'+icon+'</span> '+label+'</button>').join('');
-  nav.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
+  nav.innerHTML=cfg.menu.map(([page,icon,label,focus])=>'<button class="nav-item'+(page==='sectorDashboard'?' active':'')+'" data-page="'+page+'"'+(focus?' data-school-focus="'+focus+'"':'')+'><span>'+icon+'</span> '+label+'</button>').join('');
+  nav.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>{const focus=b.dataset.schoolFocus;if(focus&&window.ismagSectorType==='scolaire'){navigate('school').then(()=>{const target=document.getElementById(focus);const block=target?.closest('.form-card,.table-card')||target;if(block){block.scrollIntoView({behavior:'smooth',block:'start'});block.classList.add('school-focus-highlight');setTimeout(()=>block.classList.remove('school-focus-highlight'),1400);}});return;}navigate(b.dataset.page);}));
  }
  const kicker=document.querySelector('.top-kicker');if(kicker)kicker.textContent='ESPACE '+cfg.name.toUpperCase();
  const label=document.getElementById('companyLabel');if(label)label.textContent=(w?.companyName||currentUser?.companyName||'Mon espace')+' · '+cfg.name;
@@ -734,5 +734,5 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   return result;
  };
  const oldApply=applySectorWorkspace;
- applySectorWorkspace=function(w){oldApply(w);if(w?.sectorType==='scolaire'){const cfg=window.ismagSectorConfig;cfg.menu=cfg.menu.map(x=>x[0]==='school'?['school','🎓','Élèves, classes & enseignants']:x);const nav=document.querySelector('#sidebar nav');if(nav){nav.innerHTML=cfg.menu.map(([p,i,n])=>'<button class="nav-item" data-page="'+p+'"><span>'+i+'</span> '+n+'</button>').join('');nav.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));}}};
+ applySectorWorkspace=function(w){oldApply(w);};
 })();
