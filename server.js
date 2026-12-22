@@ -642,6 +642,25 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
   }
 });
 
+async function consumeStockLots(client, companyIdValue, productId, quantity, productName) {
+  const lots = await client.query(
+    `SELECT id, quantity_remaining FROM stock_lots
+     WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
+       AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
+     ORDER BY expires_at ASC NULLS LAST, received_at ASC, id ASC
+     FOR UPDATE`,
+    [companyIdValue, productId]
+  );
+  let remaining = Number(quantity);
+  for (const lot of lots.rows) {
+    if (remaining <= 0.000001) break;
+    const used = Math.min(Number(lot.quantity_remaining), remaining);
+    await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
+    remaining -= used;
+  }
+  if (remaining > 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et leurs dates d’expiration.');
+}
+
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
   const { customerName, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
   const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
@@ -718,6 +737,8 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       );
     }
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
+      const product = prepared.find(x => x.product.id === productId).product;
+      await consumeStockLots(client, cid, productId, totalQty, product.name);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
@@ -1188,6 +1209,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        [sale.rows[0].id,cid,x.p.id,x.p.name,x.qty,x.price,Number(x.p.purchase_price||0),x.qty*x.price]);
    }
    for(const [id,qty] of quantitiesByProduct){
+     const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
+     await consumeStockLots(client,cid,id,qty,product.name);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
