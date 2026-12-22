@@ -628,7 +628,8 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
   document.querySelector('#appView .content')?.append(el);
   if(page==='school')wireSchool(el);
   if(page==='pharmacy-products')wirePharmacyProducts(el);
-  if(page==='pharmacy-stock')wirePharmacyBatches(el);\n  if(page==='pharmacy-sales')wirePharmacySales(el);
+  if(page==='pharmacy-stock')wirePharmacyBatches(el);
+  if(page==='pharmacy-sales')wirePharmacySales(el);
   return el;
  }
  async function wireSchool(el){
