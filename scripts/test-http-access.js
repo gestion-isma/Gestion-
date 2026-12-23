@@ -99,6 +99,8 @@ async function main() {
   const supplierA = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-supplier-a"]);
   const supplierB = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyB.id, base + "-supplier-b"]);
   const purchaseB = await pool.query("INSERT INTO purchases(company_id,supplier_id,reference,total,paid) VALUES($1,$2,$3,50,0) RETURNING id", [companyB.id, supplierB.rows[0].id, base + "-PUR-B"]);
+  const purchaseA = await pool.query("INSERT INTO purchases(company_id,supplier_id,reference,total,paid) VALUES($1,$2,$3,25,0) RETURNING id", [companyA.id, supplierA.rows[0].id, base + "-PUR-A"]);
+  const purchaseItemA = await pool.query("INSERT INTO purchase_items(company_id,purchase_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,5,5,25) RETURNING id", [companyA.id, purchaseA.rows[0].id, productA.rows[0].id, base + "-product-a"]);
 
   httpServer = app.listen(0, "127.0.0.1");
   await new Promise(resolve => httpServer.once("listening", resolve));
@@ -197,6 +199,23 @@ async function main() {
 
   check("un magasinier ne peut pas consulter l'achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id, { cookie: warehouseCookie })).status, 404);
   check("un magasinier ne peut pas réceptionner un achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-receipt", items: [{ purchaseItemId: 1, quantity: 1 }] } })).status, 404);
+  const stockBeforeReceipt = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
+  const partialReceipt = await request("/api/purchases/" + purchaseA.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-partial-receipt-1", reference: "BL-TEST-1", items: [{ purchaseItemId: purchaseItemA.rows[0].id, quantity: 2 }] } });
+  check("une réception partielle ajoute seulement les quantités livrées", partialReceipt.status, 201);
+  assert.equal(partialReceipt.data.pendingQuantity, 3);
+  const duplicateReceipt = await request("/api/purchases/" + purchaseA.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-partial-receipt-1", reference: "BL-TEST-1", items: [{ purchaseItemId: purchaseItemA.rows[0].id, quantity: 2 }] } });
+  check("une double requête de réception ne double pas le stock", duplicateReceipt.status, 200);
+  const stockAfterDuplicate = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
+  assert.equal(Number(stockAfterDuplicate.rows[0].stock), Number(stockBeforeReceipt.rows[0].stock) + 2);
+  const finalReceipt = await request("/api/purchases/" + purchaseA.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-partial-receipt-2", reference: "BL-TEST-2", items: [{ purchaseItemId: purchaseItemA.rows[0].id, quantity: 3 }] } });
+  check("la réception du solde termine l'achat sans dépasser la quantité commandée", finalReceipt.status, 201);
+  assert.equal(finalReceipt.data.pendingQuantity, 0);
+  const overReceipt = await request("/api/purchases/" + purchaseA.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-partial-receipt-3", items: [{ purchaseItemId: purchaseItemA.rows[0].id, quantity: 1 }] } });
+  check("une quantité supérieure au reste à recevoir est rejetée", overReceipt.status, 400);
+  const finalStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
+  assert.equal(Number(finalStock.rows[0].stock), Number(stockBeforeReceipt.rows[0].stock) + 5);
+  const lotCount = await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND purchase_id=$2", [companyA.id, purchaseA.rows[0].id]);
+  assert.equal(lotCount.rows[0].n, 2, "Chaque réception partielle doit créer son propre lot.");
   check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas enregistrer un achat avec un produit étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, items: [{ productId: productB.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas régler un fournisseur étranger", (await request("/api/supplier-payments", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, amount: 5 } })).status, 404);
@@ -244,6 +263,8 @@ main()
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
         await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM stock_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM stock_lots WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]);
       }
