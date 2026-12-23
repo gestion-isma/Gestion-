@@ -1303,14 +1303,59 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
     await client.query('COMMIT'); await audit(req,'purchase.create',{id:pur.rows[0].id,total}); res.status(201).json(pur.rows[0]);
   }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.message||'Impossible d’enregistrer cet achat.'});}finally{client.release();}
 });
-app.get('/api/purchases', requirePermission('purchases.view'), async(req,res)=>{const r=await pool.query(`SELECT p.*,s.name supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.company_id=$1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
+app.get('/api/purchases', requirePermission('purchases.view'), async(req,res)=>{const r=await pool.query(`SELECT p.*,s.name supplier_name,COALESCE((SELECT SUM(pi.quantity-pi.quantity_received) FROM purchase_items pi WHERE pi.purchase_id=p.id AND pi.company_id=p.company_id),0)::int AS pending_quantity FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.company_id=$1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 app.get('/api/purchases/:id', requirePermission('purchases.view'), async(req,res)=>{
  const id=Number(req.params.id);if(!Number.isInteger(id)||id<=0)return res.status(400).json({error:'Référence d’achat invalide.'});
  const cid=companyId(req);
  const purchase=await pool.query(`SELECT p.*,s.name supplier_name,s.phone supplier_phone,s.email supplier_email,s.address supplier_address FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=$1 AND p.company_id=$2 AND p.deleted_at IS NULL`,[id,cid]);
  if(!purchase.rowCount)return res.status(404).json({error:'Achat introuvable.'});
- const items=await pool.query('SELECT product_name,quantity,unit_cost,line_total FROM purchase_items WHERE purchase_id=$1 ORDER BY id',[id]);
+ const items=await pool.query('SELECT id,product_id,product_name,quantity,quantity_received,(quantity-quantity_received)::int AS remaining_quantity,unit_cost,line_total FROM purchase_items WHERE purchase_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
  res.json({...purchase.rows[0],items:items.rows});
+});
+app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(req,res)=>{
+ const purchaseId=Number(req.params.id),cid=companyId(req),items=req.body?.items,requestKey=String(req.body?.requestKey||'').trim(),reference=String(req.body?.reference||'').trim().slice(0,160);
+ if(!Number.isInteger(purchaseId)||purchaseId<=0||!Array.isArray(items)||!items.length||items.length>100||requestKey.length<8||requestKey.length>120)
+   return res.status(400).json({error:'Achat, articles et clé de réception invalides.'});
+ const c=await pool.connect();
+ try{
+   await c.query('BEGIN');
+   const claim=await c.query(`INSERT INTO purchase_receipt_requests(company_id,purchase_id,request_key) VALUES($1,$2,$3) ON CONFLICT(company_id,request_key) DO NOTHING RETURNING id`,[cid,purchaseId,requestKey]);
+   if(!claim.rowCount){
+     const prior=await c.query('SELECT result FROM purchase_receipt_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);
+     if(!prior.rowCount||!prior.rows[0].result)throw new Error('Cette réception est déjà en cours. Actualisez la page avant de recommencer.');
+     await c.query('COMMIT');
+     return res.json(prior.rows[0].result);
+   }
+   const purchase=await c.query('SELECT id,reference FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[purchaseId,cid]);
+   if(!purchase.rowCount)throw new Error('Achat introuvable dans votre entreprise.');
+   let receivedLines=0,totalReceived=0;
+   for(const entry of items){
+     const itemId=Number(entry.purchaseItemId),quantity=Number(entry.quantity),expiry=entry.expiryDate?String(entry.expiryDate):null;
+     if(!Number.isInteger(itemId)||itemId<=0||!Number.isInteger(quantity)||quantity<=0)throw new Error('Chaque article doit avoir une quantité entière positive.');
+     if(expiry&&(!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry)||expiry<new Date().toISOString().slice(0,10)))throw new Error('Une date d’expiration est invalide ou déjà dépassée.');
+     const item=await c.query(`SELECT pi.id,pi.product_id,pi.product_name,pi.quantity,pi.quantity_received,pi.unit_cost,p.name AS current_product_name
+       FROM purchase_items pi JOIN products p ON p.id=pi.product_id AND p.company_id=pi.company_id
+       WHERE pi.id=$1 AND pi.purchase_id=$2 AND pi.company_id=$3 AND p.deleted_at IS NULL FOR UPDATE OF pi,p`,[itemId,purchaseId,cid]);
+     if(!item.rowCount)throw new Error('Un article de cet achat est introuvable ou n’est plus actif.');
+     const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received);
+     if(quantity>remaining)throw new Error(`Quantité trop élevée pour ${line.product_name}. Il reste ${remaining} unité(s) à réceptionner.`);
+     const lotReference=reference||purchase.rows[0].reference||('Achat #'+purchaseId);
+     await c.query(`INSERT INTO stock_lots(company_id,product_id,purchase_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by)
+       VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8)`,[cid,line.product_id,purchaseId,quantity,line.unit_cost,expiry,lotReference,req.session.user.id]);
+     await c.query('UPDATE purchase_items SET quantity_received=quantity_received+$1 WHERE id=$2 AND company_id=$3',[quantity,itemId,cid]);
+     await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4',[quantity,line.unit_cost,line.product_id,cid]);
+     await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
+       VALUES($1,$2,'receipt',$3,$4,$5)`,[cid,line.product_id,quantity,'Réception achat #'+purchaseId+' · '+lotReference+(expiry?' · expiration '+expiry:''),req.session.user.id]);
+     receivedLines++;totalReceived+=quantity;
+   }
+   const pending=await c.query('SELECT COALESCE(SUM(quantity-quantity_received),0)::int AS pending_quantity FROM purchase_items WHERE purchase_id=$1 AND company_id=$2',[purchaseId,cid]);
+   const result={ok:true,purchaseId,receivedLines,totalReceived,pendingQuantity:pending.rows[0].pending_quantity,message:pending.rows[0].pending_quantity===0?'Achat entièrement réceptionné.':'Réception enregistrée. Il reste '+pending.rows[0].pending_quantity+' unité(s) à recevoir.'};
+   await c.query('UPDATE purchase_receipt_requests SET result=$1::jsonb WHERE id=$2',[JSON.stringify(result),claim.rows[0].id]);
+   await c.query('COMMIT');
+   await audit(req,'purchase.receive',{purchaseId,receivedLines,totalReceived,pendingQuantity:result.pendingQuantity});
+   res.status(201).json(result);
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Impossible d’enregistrer cette réception.'});}
+ finally{c.release();}
 });
 app.post('/api/supplier-payments', requirePermission('purchases.manage'), async(req,res)=>{const {supplierId,amount,note}=req.body||{};const n=Number(amount);if(!supplierId||!Number.isFinite(n)||n<=0)return res.status(400).json({error:'Fournisseur et montant positif obligatoires.'});const r=await pool.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by) SELECT $1,id,$3,$4,$5 FROM suppliers WHERE id=$2 AND company_id=$1 RETURNING *',[companyId(req),Number(supplierId),n,note||'',req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Fournisseur introuvable.'});res.status(201).json(r.rows[0]);});
 app.get('/api/supplier-payments',requirePermission('suppliers.view'),async(req,res)=>{const r=await pool.query(`SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE sp.company_id=$1 ORDER BY sp.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
