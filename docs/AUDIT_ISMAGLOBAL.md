@@ -449,3 +449,49 @@ Les données de test sont créées dans la base PostgreSQL éphémère de GitHub
 - La liste des journaux d'erreur consultée contient des erreurs historiques des déploiements antérieurs (18–19 décembre). Aucune conclusion n'est tirée de ces anciennes entrées sur l'état du dernier déploiement ; les vérifications de production doivent être datées et filtrées après chaque mise en ligne.
 - Une amélioration de test ajoute un contrôle HTTP explicite de `/health` dans `scripts/test-http-access.js`. Elle sera validée par GitHub Actions sur la branche d'amélioration avant toute fusion.
 - Le point de continuité reste inchangé : la base PostgreSQL Free est annoncée comme expirant le 16 janvier 2027 à 02:43 UTC. Aucun dump complet hors site ni test de restauration isolée n'est confirmé à ce stade. Ne pas attendre le 17 janvier ; réaliser la sauvegarde et la migration ou le renouvellement au plus tard le 15 janvier, sans opération destructive sur la base actuelle.
+
+
+## 4.27 — Mise à jour des flux de stock, caisse et sauvegarde (23 décembre 2026)
+
+Cette section complète les constats historiques du 19 au 21 décembre. Les éléments ci-dessous ont été ajoutés sur `main`, les migrations ont été observées comme appliquées sur PostgreSQL Render et le service web a été confirmé `Live`. Cela ne remplace pas une recette manuelle de l'interface sur téléphone.
+
+### Réceptions et coûts de stock
+- Migration 023 : ajout de `purchase_items.quantity_received` et d'une table de clés d'idempotence pour les réceptions.
+- Un achat reste distinct de l'entrée en stock. La route de réception relie les quantités au bon achat, autorise les livraisons partielles, refuse les quantités supérieures au solde à recevoir et crée un lot séparé par réception.
+- Les réceptions répétées avec la même clé de requête ne doublent pas le stock. Les lots enregistrent le coût, la référence de livraison et la date d'expiration éventuelle.
+- Les ventes rapides et les factures consomment les lots selon FEFO et enregistrent désormais un coût unitaire moyen pondéré issu des lots réellement consommés. Les anciennes ventes conservent leur coût historique enregistré ; elles ne sont pas recalculées rétroactivement.
+- La valorisation du stock s'appuie sur les quantités restantes et coûts des lots, avec un repli sur le coût produit pour les produits historiques sans lot.
+- L'écran Inventaire permet de saisir une date d'expiration lors d'un ajustement positif et affiche les types de mouvements en français.
+- Les tests CI vérifient une réception partielle, la répétition idempotente, la réception du solde, le refus d'un sur-reçu et l'isolation d'un achat appartenant à une autre entreprise.
+
+### Sauvegarde et restauration
+- Les exports JSON d'entreprise incluent maintenant `stock_lots`.
+- La restauration tient compte des dépendances produit, achat, utilisateur et lot, et réinitialise la séquence des identifiants de lots.
+- Le test HTTP CI vérifie la présence de `stock_lots` dans l'archive exportée.
+- Les clés temporaires de réception ne sont pas restaurées : elles servent à empêcher les doublons de requêtes, pas à reconstituer l'historique métier.
+
+### Caisse, paiements fournisseurs et dépenses
+- Migration 024 : ajout du mode de paiement et du lien facultatif à une session de caisse pour les dépenses et les règlements fournisseurs.
+- Les paiements espèces lors d'un achat, les règlements fournisseurs en espèces et les dépenses en espèces créent une sortie de caisse dans la session ouverte.
+- Les paiements non espèces restent identifiés par leur mode de règlement et ne diminuent pas le solde espèces.
+- Un paiement ou une dépense en espèces est refusé lorsqu'aucune caisse n'est ouverte.
+- Les avances fournisseurs sont séparées de la dette restante dans l'affichage des soldes.
+- Les tests CI vérifient les sorties espèces, l'absence de sortie pour Orange Money et l'affichage d'une avance fournisseur.
+
+### Autres corrections
+- La numérotation des nouvelles références produits commence à `002` pour les entreprises existantes et nouvelles, sans renuméroter les références déjà attribuées.
+- Les principaux montants saisis (factures, achats, paiements, dépenses et caisse) sont validés comme nombres entiers ; les dépassements de total ne sont plus silencieusement plafonnés.
+- Le lien « Mot de passe oublié ? » ouvre maintenant le parcours de récupération existant. L'inscription directe sans code e-mail est conservée conformément à la décision produit ; la récupération du mot de passe continue d'utiliser un OTP.
+- L'option de réinitialisation des données opérationnelles de l'entreprise est distincte de la suppression de l'espace entreprise. Elle reste réservée au propriétaire, demande le nom exact, le mot de passe actuel et `REINITIALISER`, et conserve les comptes, paramètres, abonnement, sauvegardes et journaux d'audit. Aucune réinitialisation de la base de production n'a été exécutée pendant ces travaux.
+
+### Validation observée
+- GitHub Actions : les exécutions 327, 328 et 334 ont terminé avec succès. Elles couvrent les contrôles syntaxiques, le schéma PostgreSQL temporaire, l'isolation inter-entreprises, les permissions HTTP, les réceptions partielles/idempotentes, les paiements espèces et les avances fournisseurs.
+- Render : le service web a été confirmé `Live` après application des migrations 023 et 024 ainsi que de la migration de démarrage des références produits à 002.
+- Aucun test destructif n'a été exécuté sur les données réelles de l'entreprise. Aucun export ou dump n'a été restauré sur la base de production.
+
+### Risques de production toujours ouverts
+- La base Render Free affiche toujours une expiration au **16 janvier 2027 à 02 h 43 UTC**. La migration ou le changement de plan et une sauvegarde indépendante vérifiée restent urgents.
+- La liste IP PostgreSQL est toujours `0.0.0.0/0`. Elle doit être restreinte après confirmation de l'utilisation de l'URL interne par l'application et des besoins d'accès externe.
+- Le champ Render `healthCheckPath` reste vide alors que `/health` fonctionne. Le renseigner dans le Dashboard Render.
+- La configuration Brevo et la réception réelle des e-mails de récupération n'ont pas été vérifiées dans cette série.
+- Les parcours de navigateur et la recette visuelle sur Samsung A16 restent à tester avec le propriétaire connecté.
