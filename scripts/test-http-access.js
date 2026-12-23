@@ -196,6 +196,7 @@ async function main() {
   check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/administrators", { cookie: secondaryCookie })).status, 403);
 
   check("un magasinier ne peut pas consulter l'achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id, { cookie: warehouseCookie })).status, 404);
+  check("un magasinier ne peut pas réceptionner un achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-receipt", items: [{ purchaseItemId: 1, quantity: 1 }] } })).status, 404);
   check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas enregistrer un achat avec un produit étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, items: [{ productId: productB.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas régler un fournisseur étranger", (await request("/api/supplier-payments", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, amount: 5 } })).status, 404);
