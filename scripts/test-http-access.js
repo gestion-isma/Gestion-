@@ -265,7 +265,7 @@ async function main() {
   check("l'export propriétaire fonctionne", (await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
   const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
-  console.log("Tests HTTP d'accès : 19 scénarios réussis.");
+  console.log("Tests HTTP d'accès : tous les scénarios réussis.");
 }
 
 main()
