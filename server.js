@@ -1321,8 +1321,9 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
    await c.query('BEGIN');
    const claim=await c.query(`INSERT INTO purchase_receipt_requests(company_id,purchase_id,request_key) VALUES($1,$2,$3) ON CONFLICT(company_id,request_key) DO NOTHING RETURNING id`,[cid,purchaseId,requestKey]);
    if(!claim.rowCount){
-     const prior=await c.query('SELECT result FROM purchase_receipt_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);
+     const prior=await c.query('SELECT purchase_id,result FROM purchase_receipt_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);
      if(!prior.rowCount||!prior.rows[0].result)throw new Error('Cette réception est déjà en cours. Actualisez la page avant de recommencer.');
+     if(Number(prior.rows[0].purchase_id)!==purchaseId)throw new Error('Cette clé de réception a déjà été utilisée pour un autre achat.');
      await c.query('COMMIT');
      return res.json(prior.rows[0].result);
    }
