@@ -1537,7 +1537,7 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
    } finally { client.release(); }
  });
 
-const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales'];
+const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_lots','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales'];
 app.get('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,name,location_type,address,phone,active,created_at FROM company_locations WHERE company_id=$1 ORDER BY name',[companyId(req)]);res.json(r.rows)});
 app.post('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const {name,type='Boutique',address='',phone=''}=req.body||{};if(!String(name||'').trim()||!['Boutique','Agence','Entrepôt','Succursale'].includes(type))return res.status(400).json({error:'Nom et type d’établissement valides obligatoires.'});try{const r=await pool.query('INSERT INTO company_locations(company_id,name,location_type,address,phone) VALUES($1,$2,$3,$4,$5) RETURNING *',[companyId(req),name.trim(),type,address,phone]);await audit(req,'settings.location.create',{id:r.rows[0].id});res.status(201).json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Ce nom d’établissement existe déjà.':'Création impossible.'})}});
 app.patch('/api/settings/locations/:id',requireCompanyAdmin,async(req,res)=>{const {name,type,address,phone,active}=req.body||{};const r=await pool.query('UPDATE company_locations SET name=COALESCE($1,name),location_type=COALESCE($2,location_type),address=COALESCE($3,address),phone=COALESCE($4,phone),active=COALESCE($5,active) WHERE id=$6 AND company_id=$7 RETURNING *',[name??null,type??null,address??null,phone??null,typeof active==='boolean'?active:null,Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Établissement introuvable.'});res.json(r.rows[0])});
@@ -1673,13 +1673,14 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
   const payload=req.body||{},cid=companyId(req);
   if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object'||Array.isArray(payload.tables))
     return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});
-  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','quick_sale_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','role_permissions','notification_preferences','app_notifications'];
+  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','stock_lots','quick_sale_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','role_permissions','notification_preferences','app_notifications'];
   const child={
     invoice_items:{invoice_id:'invoices',product_id:'products'},
     purchase_items:{purchase_id:'purchases',product_id:'products'},
     quick_sale_items:{sale_id:'quick_sales',product_id:'products'},
     invoice_payments:{invoice_id:'invoices',cash_session_id:'cash_sessions',created_by:'users'},
     supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users'},
+    stock_lots:{product_id:'products',purchase_id:'purchases',created_by:'users'},
     stock_movements:{product_id:'products',created_by:'users'},
     cash_movements:{cash_session_id:'cash_sessions',created_by:'users'},
     purchases:{supplier_id:'suppliers',created_by:'users'},
@@ -1741,7 +1742,7 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
         restored+=result.rowCount;
       }
     }
-    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_movements','id'],['role_permissions','id']]){
+    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_lots','id'],['stock_movements','id'],['role_permissions','id']]){
       await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});
     }
     // L'historique et la trace d'audit font partie de la même transaction que la restauration.
