@@ -82,6 +82,7 @@ async function main() {
   const expiredTrialOwner = await createUser(expiredTrialCompany.id, "owner-expired-trial", "Administrateur");
   const expiredPaidOwner = await createUser(expiredPaidCompany.id, "owner-expired-paid", "Administrateur");
   const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
+  const founder = await createUser(platformCompany.id, "founder-admin", "Administrateur", { platform: true, type: "owner" });
 
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerB.id, companyB.id]);
@@ -134,6 +135,7 @@ async function main() {
   const vendorCookie = await login(vendor.email);
   const disabledCookie = await login(disabledUser.email);
   const secondaryCookie = await login(secondary.email);
+  const founderCookie = await login(founder.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
   const expiredPaidCookie = await login(expiredPaidOwner.email);
 
@@ -196,6 +198,8 @@ async function main() {
   await pool.query("UPDATE users SET active=FALSE WHERE id=$1", [disabledUser.id]);
   check("un compte désactivé perd immédiatement sa session", (await request("/api/products", { cookie: disabledCookie })).status, 403);
   check("un administrateur central secondaire ne peut pas consulter les entreprises", (await request("/api/platform/administrators", { cookie: secondaryCookie })).status, 403);
+  check("le compte fondateur ne peut pas accéder aux API métier des boutiques", (await request("/api/products", { cookie: founderCookie })).status, 403);
+  check("le compte fondateur conserve l’accès au tableau de bord central", (await request("/api/platform/summary", { cookie: founderCookie })).status, 200);
 
   check("un magasinier ne peut pas consulter l'achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id, { cookie: warehouseCookie })).status, 404);
   check("un magasinier ne peut pas réceptionner un achat d'une autre entreprise", (await request("/api/purchases/" + purchaseB.rows[0].id + "/receipts", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-receipt", items: [{ purchaseItemId: 1, quantity: 1 }] } })).status, 404);
