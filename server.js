@@ -1305,7 +1305,8 @@ app.get('/api/customers/:id/history', requirePermission('customers.view'), async
 });
 app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (req,res) => {
   const r=await pool.query(`SELECT s.*, COALESCE(p.total,0)::numeric AS purchases_total, COALESCE(pay.total,0)::numeric AS payments_total,
-    (COALESCE(p.total,0)-COALESCE(pay.total,0))::numeric AS balance FROM suppliers s
+    GREATEST(COALESCE(p.total,0)-COALESCE(pay.total,0),0)::numeric AS balance,
+    GREATEST(COALESCE(pay.total,0)-COALESCE(p.total,0),0)::numeric AS advance FROM suppliers s
     LEFT JOIN (SELECT supplier_id,SUM(total) total FROM purchases WHERE company_id=$1 GROUP BY supplier_id) p ON p.supplier_id=s.id
     LEFT JOIN (SELECT supplier_id,SUM(amount) total FROM supplier_payments WHERE company_id=$1 GROUP BY supplier_id) pay ON pay.supplier_id=s.id
     WHERE s.company_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`,[companyId(req)]); res.json(r.rows);
