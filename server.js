@@ -1252,11 +1252,23 @@ for (const [kind, table] of [['customers','customers'],['suppliers','suppliers']
 app.get('/api/expenses', requirePermission('expenses.view'), async (req,res) => {
   const r=await pool.query('SELECT * FROM expenses WHERE company_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500',[companyId(req)]); res.json(r.rows);
 });
-app.post('/api/expenses', requirePermission('expenses.manage'), async (req,res) => {
-  const {label,amount,category,note}=req.body||{}; const n=Number(amount);
-  if (!String(label||'').trim() || !Number.isInteger(n) || n<=0) return res.status(400).json({error:'Libellé et montant entier positif obligatoires.'});
-  const r=await pool.query('INSERT INTO expenses(company_id,label,amount,category,note,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[companyId(req),String(label).trim(),n,category||'Autre',note||'',req.session.user.id]);
-  await audit(req,'expense.create',{id:r.rows[0].id,amount:n}); res.status(201).json(r.rows[0]);
+app.post('/api/expenses',requirePermission('expenses.manage'),async(req,res)=>{
+ const {label,amount,category,note}=req.body||{},n=Number(amount),paymentMethod=String(req.body?.paymentMethod||'Espèces');
+ const allowed=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
+ if(!String(label||'').trim()||!Number.isInteger(n)||n<=0||!allowed.includes(paymentMethod))return res.status(400).json({error:'Libellé, montant entier positif et mode de paiement valides obligatoires.'});
+ const c=await pool.connect();
+ try{
+   await c.query('BEGIN');const cid=companyId(req);let cashSessionId=null;
+   if(paymentMethod==='Espèces'){
+     const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+     if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer une dépense en espèces.");
+     cashSessionId=till.rows[0].id;
+   }
+   const result=await c.query('INSERT INTO expenses(company_id,label,amount,category,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',[cid,String(label).trim(),n,category||'Autre',note||'',req.session.user.id,paymentMethod,cashSessionId]);
+   if(paymentMethod==='Espèces')await c.query(`INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)`,[cid,cashSessionId,'Dépense : '+String(label).trim(),n,req.session.user.id]);
+   await c.query('COMMIT');await audit(req,'expense.create',{id:result.rows[0].id,amount:n,paymentMethod});res.status(201).json(result.rows[0]);
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Impossible d’enregistrer la dépense.'});}
+ finally{c.release();}
 });
 app.get('/api/audit', requireCompanyAdmin, async (req,res) => {
   const r=await pool.query('SELECT id,action,details,created_at FROM audit_logs WHERE company_id=$1 ORDER BY created_at DESC LIMIT 200',[companyId(req)]); res.json(r.rows);
@@ -1299,16 +1311,23 @@ app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (r
     WHERE s.company_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`,[companyId(req)]); res.json(r.rows);
 });
 app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res) => {
-  const {supplierId,reference,note,paid=0,items}=req.body||{}; if(!Array.isArray(items)||!items.length) return res.status(400).json({error:'Ajoutez au moins un article à la livraison.'}); const purchasePrefs=await pool.query('SELECT require_supplier_on_purchase FROM company_settings WHERE company_id=$1',[companyId(req)]); if(purchasePrefs.rows[0]?.require_supplier_on_purchase&&!supplierId)return res.status(400).json({error:'Le paramétrage exige de sélectionner un fournisseur pour chaque achat.'});
+  const {supplierId,reference,note,paid=0,items}=req.body||{}; const paymentMethod=String(req.body?.paymentMethod||'Espèces'); const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre']; if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:'Mode de paiement invalide.'}); if(!Array.isArray(items)||!items.length) return res.status(400).json({error:'Ajoutez au moins un article à l’achat.'}); const purchasePrefs=await pool.query('SELECT require_supplier_on_purchase FROM company_settings WHERE company_id=$1',[companyId(req)]); if(purchasePrefs.rows[0]?.require_supplier_on_purchase&&!supplierId)return res.status(400).json({error:'Le paramétrage exige de sélectionner un fournisseur pour chaque achat.'});
   const client=await pool.connect(); try { await client.query('BEGIN'); const cid=companyId(req); let total=0; const prepared=[];
     for(const it of items){const pid=Number(it.productId),q=Number(it.quantity),cost=Number(it.unitCost); if(!Number.isInteger(pid)||!Number.isInteger(q)||q<=0||!Number.isInteger(cost)||cost<0) throw new Error('Vérifiez les articles, quantités et coûts.');
       const pr=await client.query('SELECT * FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]); if(!pr.rowCount) throw new Error('Produit introuvable dans cette entreprise.'); total+=q*cost; prepared.push({p:pr.rows[0],q,cost}); }
     const paidAmount=Number(paid);
     if(!Number.isInteger(paidAmount)||paidAmount<0||paidAmount>total)throw new Error("Le montant payé doit être un entier compris entre 0 et le total de l’achat.");
     if(supplierId){const sv=await client.query('SELECT id FROM suppliers WHERE id=$1 AND company_id=$2',[Number(supplierId),cid]);if(!sv.rowCount)throw new Error('Fournisseur introuvable dans cette entreprise.');}
+    let cashSessionId=null;
+    if(paidAmount>0&&paymentMethod==='Espèces'){
+      const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+      if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer un paiement fournisseur en espèces.");
+      cashSessionId=till.rows[0].id;
+    }
     const pur=await client.query(`INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
     for(const x of prepared){await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);}
-    if(supplierId && paidAmount>0) await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by) VALUES($1,$2,$3,$4,$5,$6)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement à la réception',req.session.user.id]);
+    if(supplierId && paidAmount>0) await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement lors de l’enregistrement de l’achat',req.session.user.id,paymentMethod,cashSessionId]);
+    if(paidAmount>0&&paymentMethod==='Espèces')await client.query(`INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)`,[cid,cashSessionId,'Paiement achat '+(reference||('#'+pur.rows[0].id)),paidAmount,req.session.user.id]);
     await client.query('COMMIT'); await audit(req,'purchase.create',{id:pur.rows[0].id,total}); res.status(201).json(pur.rows[0]);
   }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.message||'Impossible d’enregistrer cet achat.'});}finally{client.release();}
 });
@@ -1367,7 +1386,27 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Impossible d’enregistrer cette réception.'});}
  finally{c.release();}
 });
-app.post('/api/supplier-payments', requirePermission('purchases.manage'), async(req,res)=>{const {supplierId,amount,note}=req.body||{};const n=Number(amount);if(!supplierId||!Number.isInteger(n)||n<=0)return res.status(400).json({error:'Fournisseur et montant entier positif obligatoires.'});const r=await pool.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by) SELECT $1,id,$3,$4,$5 FROM suppliers WHERE id=$2 AND company_id=$1 RETURNING *',[companyId(req),Number(supplierId),n,note||'',req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Fournisseur introuvable.'});res.status(201).json(r.rows[0]);});
+app.post('/api/supplier-payments',requirePermission('purchases.manage'),async(req,res)=>{
+ const {supplierId,amount,note}=req.body||{},n=Number(amount),paymentMethod=String(req.body?.paymentMethod||'Espèces');
+ const allowed=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
+ if(!supplierId||!Number.isInteger(n)||n<=0||!allowed.includes(paymentMethod))return res.status(400).json({error:'Fournisseur, montant entier positif et mode de paiement valides obligatoires.'});
+ const c=await pool.connect();
+ try{
+   await c.query('BEGIN');const cid=companyId(req);
+   const supplier=await c.query('SELECT id,name FROM suppliers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[Number(supplierId),cid]);
+   if(!supplier.rowCount)throw new Error('Fournisseur introuvable.');
+   let cashSessionId=null;
+   if(paymentMethod==='Espèces'){
+     const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
+     if(!till.rowCount)throw new Error("Ouvrez la caisse avant d'enregistrer un paiement fournisseur en espèces.");
+     cashSessionId=till.rows[0].id;
+   }
+   const result=await c.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[cid,Number(supplierId),n,note||'',req.session.user.id,paymentMethod,cashSessionId]);
+   if(paymentMethod==='Espèces')await c.query(`INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)`,[cid,cashSessionId,'Paiement fournisseur : '+supplier.rows[0].name,n,req.session.user.id]);
+   await c.query('COMMIT');await audit(req,'supplier.payment',{id:result.rows[0].id,amount:n,paymentMethod});res.status(201).json(result.rows[0]);
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Impossible d’enregistrer le paiement fournisseur.'});}
+ finally{c.release();}
+});
 app.get('/api/supplier-payments',requirePermission('suppliers.view'),async(req,res)=>{const r=await pool.query(`SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE sp.company_id=$1 ORDER BY sp.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(req,res)=>{
  const amount=Number(req.body.amount),method=String(req.body.method||'Espèces');
@@ -1688,14 +1727,14 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
     purchase_items:{purchase_id:'purchases',product_id:'products'},
     quick_sale_items:{sale_id:'quick_sales',product_id:'products'},
     invoice_payments:{invoice_id:'invoices',cash_session_id:'cash_sessions',created_by:'users'},
-    supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users'},
+    supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users',cash_session_id:'cash_sessions'},
     stock_lots:{product_id:'products',purchase_id:'purchases',created_by:'users'},
     stock_movements:{product_id:'products',created_by:'users'},
     cash_movements:{cash_session_id:'cash_sessions',created_by:'users'},
     purchases:{supplier_id:'suppliers',created_by:'users'},
     quick_sales:{cash_session_id:'cash_sessions',created_by:'users'},
     invoices:{created_by:'users'},
-    expenses:{created_by:'users'},
+    expenses:{created_by:'users',cash_session_id:'cash_sessions'},
     cash_sessions:{opened_by:'users'},
     role_permissions:{updated_by:'users'},
     company_locations:{created_by:'users'}
