@@ -12,12 +12,14 @@ ISMAGLOBAL est conçue pour permettre à une entreprise de créer son espace, g�
 - Catalogue de produits, références, catégories, codes-barres et seuils d'alerte.
 - Ventes rapides et facturation multi-articles.
 - Paiements partiels et règlements complémentaires sur facture.
-- Clients, fournisseurs, achats, livraisons, avances et soldes fournisseurs.
-- Dépenses et charges.
-- Inventaire et journal de mouvements de stock.
-- Caisse : ouverture, entrées/sorties manuelles et clôture de session.
+- Clients, fournisseurs, achats, réceptions partielles, avances et soldes fournisseurs.
+- Achats séparés des entrées en stock : chaque réception est reliée à l'achat, crée un lot distinct et peut porter son propre coût et sa date d'expiration.
+- Ventes qui diminuent automatiquement le stock ; consommation des lots selon FEFO (expiration la plus proche en premier).
+- Dépenses et charges avec mode de paiement.
+- Inventaire, ajustements motivés et journal des mouvements de stock.
+- Caisse : ouverture, entrées/sorties, paiements fournisseurs et dépenses espèces reliés à la session, puis clôture.
 - Historique commercial, corbeille et restauration des éléments pris en charge.
-- Rapports de gestion : ventes, encaissements, dépenses, achats, créances, stock et marge brute estimée.
+- Rapports de gestion : ventes, encaissements, dépenses, achats, créances, valorisation par lots et coût des ventes calculé selon les lots consommés pour les nouvelles opérations.
 
 ### Gestion des comptes et des entreprises
 - Inscription libre et création d'un espace entreprise.
@@ -34,7 +36,7 @@ ISMAGLOBAL est conçue pour permettre à une entreprise de créer son espace, g�
 - Langues principales disponibles : français, anglais, espagnol, portugais et arabe. Certaines pages, formulaires et notifications restent à traduire.
 - Fuseau horaire configurable ; son application uniforme à tous les rapports et traitements reste à finaliser.
 - Établissements, moyens de paiement, notifications et sécurité.
-- Export JSON des données opérationnelles d'une entreprise, incluant les lignes de factures, d'achats et de ventes rapides.
+- Export JSON des données opérationnelles d'une entreprise, incluant les lignes de factures, d'achats et de ventes rapides, les mouvements et les lots de stock.
 
 ## Abonnements actuels
 
@@ -63,8 +65,10 @@ Une seule formule est proposée : **Pro**.
 - Propriétaire de l'entreprise distinct des employés qui ont le rôle Administrateur ou Gérant.
 - Limitation des tentatives d'inscription et de connexion, enregistrée dans PostgreSQL.
 - Ventes rapides idempotentes : une répétition réseau avec la même clé et le même contenu ne doit pas créer une deuxième vente.
-- Mouvement d'ouverture et ajustements de stock traçables ; la modification de la fiche produit ne doit plus modifier le stock directement.
-- Encaissements espèces rattachés à une session de caisse lorsque celle-ci est ouverte ; clôture protégée contre les opérations concurrentes.
+- La fiche produit ne modifie pas le stock directement : réceptions, ajustements et sorties sont enregistrés dans le module de stock.
+- Réceptions d'achat partielles protégées contre les doubles requêtes ; chaque livraison crée son lot avec coût et expiration.
+- Coût des ventes calculé à partir des lots réellement consommés pour les nouvelles factures et ventes rapides ; les anciennes opérations conservent leur coût historique enregistré.
+- Paiements espèces des achats, règlements fournisseurs et dépenses automatiquement inscrits comme sorties de la caisse ouverte ; les paiements non espèces restent identifiés par leur mode de paiement.
 - Migrations PostgreSQL versionnées, transactionnelles, protégées par verrou consultatif et contrôle SHA-256.
 - Vérification syntaxique du serveur et du JavaScript navigateur avec npm run check, également exécutée avant le démarrage de l'application.
 
@@ -76,14 +80,14 @@ ISMAGLOBAL n'est pas encore un logiciel comptable certifié et ne doit pas être
 
 Les éléments suivants restent à construire ou à valider avant un déploiement commercial à grande échelle :
 
-1. **Vérification réelle des adresses e-mail à l'inscription.** Le parcours OTP à six chiffres, valable 10 minutes, est implémenté : le compte et l'entreprise ne sont créés qu'après validation du code. Il reste à confirmer la configuration de Brevo (BREVO_API_KEY, EMAIL_FROM) et à réaliser un test réel de réception ; ces deux variables sont absentes des variables directement déclarées sur Render. Les éventuelles variables héritées d'un groupe Render restent à vérifier.
+1. **E-mails transactionnels.** L'inscription crée directement le compte sans code e-mail ; l'adresse doit seulement être unique. La récupération du mot de passe utilise un code OTP. La configuration Brevo et la réception réelle des e-mails de récupération restent à tester.
 2. **Comptabilité et fiscalité.** Les paramètres de taxe sont stockés mais leur calcul n'est pas encore intégré à toute la chaîne de facturation, d'impression et de reporting. Les rapports actuels sont des indicateurs de gestion, pas des états comptables certifiés.
-3. **Caisse complète.** Les paiements espèces des factures et ventes rapides sont rattachables à une session. Les règlements d'achats et les dépenses ne disposent pas encore d'un workflow complet de moyens de paiement et de rapprochement de caisse.
+3. **Rapprochement de caisse et banque.** Les paiements espèces des achats, règlements fournisseurs et dépenses sont maintenant enregistrés automatiquement comme sorties de la session ouverte. Les rapprochements bancaires, transferts entre moyens de paiement, clôtures multi-caissiers et rapports de trésorerie avancés restent à développer.
 4. **Stocks multi-établissements.** Les établissements existent, mais le stock produit reste global à l'entreprise, pas ventilé par boutique, dépôt ou entrepôt.
 5. **Cycle commercial avancé.** Devis, commandes, bons de livraison, retours, avoirs, remboursements et retours fournisseurs restent à développer.
 6. **Suivi financier avancé.** Échéanciers, relances, balance âgée clients/fournisseurs, rapprochements bancaires, flux de trésorerie et états comptables restent à développer.
-7. **Tests fonctionnels.** Les vérifications syntaxiques ne sont pas des tests d'isolation multi-tenant, de permissions, de stock concurrent, de paiement ou de restauration.
-8. **Production.** Les sauvegardes automatiques PostgreSQL, la restauration testée, l'environnement de préproduction, la politique de rétention et le durcissement CSP/réseau doivent être vérifiés et configurés.
+7. **Tests fonctionnels.** GitHub Actions vérifie la syntaxe, le schéma PostgreSQL, l'isolation entre entreprises, plusieurs permissions HTTP, les réceptions partielles, la protection contre les doubles réceptions, les paiements espèces et les avances fournisseurs. Les tests complets de l'interface mobile, de concurrence en production, de restauration complète et de livraison réelle des e-mails restent à faire.
+8. **Production.** La base Render Free actuelle affiche une échéance au 16 janvier 2027 : prévoir une migration ou un changement de plan avant cette date. Les sauvegardes PostgreSQL indépendantes et la restauration testée restent à organiser. La liste d'accès réseau de la base est actuellement ouverte à toutes les IP (0.0.0.0/0) et doit être restreinte après vérification des accès externes. Le chemin /health existe, mais le champ Health Check Path du service Render reste à configurer.
 9. **Notifications et intégrations.** Les alertes visibles dans l'application ne signifient pas qu'un SMS ou e-mail a été envoyé. Aucune intégration automatique Orange Money n'est active.
 10. **PWA et hors-ligne.** Le shell de l'application peut être mis en cache, mais les ventes, paiements, stocks et autres opérations métier ne sont pas disponibles hors connexion. Les icônes d'installation doivent encore être finalisées.
 
@@ -135,7 +139,7 @@ Ne jamais supprimer ou recréer la base de production pour résoudre un problèm
 - Sous Windows, installer les outils en ligne de commande PostgreSQL, ouvrir PowerShell, définir temporairement `$env:DATABASE_URL` avec l'URL **externe** de la base depuis Render, puis exécuter `.\scripts\backup-db.ps1`. Le script vérifie l'archive avec pg_restore et calcule son empreinte SHA-256.
 - Une connexion externe nécessite une règle IP autorisée dans Render. Pour une sauvegarde ponctuelle, autoriser uniquement l'adresse publique actuelle du poste (`/32`), puis retirer cette règle après l'export. L'application hébergée dans la même région doit continuer à utiliser l'URL interne Render.
 - Le dump généré par le script Windows n'est pas chiffré : le conserver sur un disque chiffré et dans un emplacement privé, puis en déposer une copie dans un stockage indépendant et sécurisé. Ne jamais transmettre DATABASE_URL ou le dump dans GitHub, un chat ou un groupe.
-- Le plan Render Free ne fournit pas de sauvegardes gérées et la base gratuite expire après 30 jours. Conserver une copie hors de Render avant l'échéance.
+- La base Render Free actuelle affiche une expiration au 16 janvier 2027. Conserver une copie hors de Render et migrer vers un plan ou une base durable avant cette échéance.
 - Tester régulièrement une restauration dans une base séparée avant de considérer la stratégie de sauvegarde fiable.
 
 ## Vérifications avant déploiement
