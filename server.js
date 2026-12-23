@@ -753,7 +753,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     if (error.code === "23505") return res.status(409).json({ error: "Impossible de créer cette facture. Réessayez." });
-    if (error.message && /Stock insuffisant|Vérifiez|introuvable/.test(error.message)) return res.status(400).json({ error: error.message });
+    if (error.message && /Stock insuffisant|Vérifiez|introuvable|montant|remise/i.test(error.message)) return res.status(400).json({ error: error.message });
     console.error("Erreur création facture :", error);
     res.status(500).json({ error: "Échec de création de la facture." });
   } finally {
