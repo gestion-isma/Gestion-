@@ -1357,7 +1357,7 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
      return res.json(prior.rows[0].result);
    }
    const purchase=await c.query('SELECT id,reference FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[purchaseId,cid]);
-   if(!purchase.rowCount)throw new Error('Achat introuvable dans votre entreprise.');
+   if(!purchase.rowCount){await c.query('ROLLBACK');return res.status(404).json({error:'Achat introuvable dans votre entreprise.'});}
    let receivedLines=0,totalReceived=0;
    for(const entry of items){
      const itemId=Number(entry.purchaseItemId),quantity=Number(entry.quantity),expiry=entry.expiryDate?String(entry.expiryDate):null;
