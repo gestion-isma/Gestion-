@@ -571,13 +571,11 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
 });
 
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
-  const { name, sku, category, barcode, minStock, purchasePrice, suggestedPrice, stock } = req.body || {};
-  const initialStock=Number(stock??0),min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
+  const { name, sku, category, barcode, minStock, purchasePrice, suggestedPrice } = req.body || {};
+  const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
-  if(![initialStock,min,purchase,sale].every(Number.isFinite)||initialStock<0||min<0||purchase<0||sale<0||initialStock>1000000000)
-    return res.status(400).json({error:"Vérifiez le stock initial, le seuil et les prix."});
-  if(initialStock>0&&!(await hasPermission(req,"stock.manage")))
-    return res.status(403).json({error:"Votre rôle ne peut pas définir le stock initial. Demandez un ajustement à un responsable habilité."});
+  if(![min,purchase,sale].every(Number.isFinite)||min<0||purchase<0||sale<0)
+    return res.status(400).json({error:"Vérifiez le seuil et les prix."});
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
@@ -589,14 +587,9 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
     await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
     const result=await client.query(
       `INSERT INTO products(company_id,product_code,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [cid,productCode,String(name).trim(),String(sku||""),String(category||""),barcode||null,min,purchase,sale,initialStock]
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0) RETURNING *`,
+      [cid,productCode,String(name).trim(),String(sku||""),String(category||""),barcode||null,min,purchase,sale]
     );
-    if(initialStock>0){
-      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
-        VALUES($1,$2,'initial_stock',$3,$4,$5)`,
-        [companyId(req),result.rows[0].id,initialStock,"Stock initial à la création du produit",req.session.user.id]);
-    }
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   }catch(error){
@@ -1305,7 +1298,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
     const paidAmount=Math.min(Math.max(0,Number(paid)||0),total);
     if(supplierId){const sv=await client.query('SELECT id FROM suppliers WHERE id=$1 AND company_id=$2',[Number(supplierId),cid]);if(!sv.rowCount)throw new Error('Fournisseur introuvable dans cette entreprise.');}
     const pur=await client.query(`INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
-    for(const x of prepared){const expiry=x.expiry||null;await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);await client.query(`INSERT INTO stock_lots(company_id,product_id,purchase_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8)`,[cid,x.p.id,pur.rows[0].id,x.q,x.cost,expiry,String(reference||'').trim(),req.session.user.id]);await client.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4',[x.q,x.cost,x.p.id,cid]);await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'purchase',$3,$4,$5)`,[cid,x.p.id,x.q,'Entrée liée à un achat'+(expiry?' — expiration '+expiry:''),req.session.user.id]);}
+    for(const x of prepared){await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);}
     if(supplierId && paidAmount>0) await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by) VALUES($1,$2,$3,$4,$5,$6)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement à la réception',req.session.user.id]);
     await client.query('COMMIT'); await audit(req,'purchase.create',{id:pur.rows[0].id,total}); res.status(201).json(pur.rows[0]);
   }catch(e){await client.query('ROLLBACK');res.status(400).json({error:e.message||'Impossible d’enregistrer cet achat.'});}finally{client.release();}
