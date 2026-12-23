@@ -342,11 +342,15 @@ function updateQuickTotal(){
 function renderQuickProducts(){
  const select=$('#quickProduct');if(!select)return;
  const previous=select.value;
- select.innerHTML='<option value="">Choisir un produit</option>'+products.filter(p=>Number(p.stock)>0).map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · stock '+wholeNumber(p.stock)+'</option>').join('');
- if(products.some(p=>String(p.id)===previous&&Number(p.stock)>0))select.value=previous;
- if(!select.value){const first=products.find(p=>Number(p.stock)>0);if(first)select.value=String(first.id)}
+ const available=products.filter(p=>!p.deleted_at);
+ select.innerHTML='<option value="">Choisir un produit</option>'+available.map(p=>{
+  const stock=Number(p.stock)||0,disabled=stock<=0?' disabled':'';
+  return '<option value="'+p.id+'"'+disabled+'>'+esc(p.name)+' · '+(stock>0?'stock '+wholeNumber(stock):'rupture de stock')+'</option>';
+ }).join('');
+ if(available.some(p=>String(p.id)===previous&&Number(p.stock)>0))select.value=previous;
  const p=selectedQuickProduct(),price=$('#quickPrice');
  if(p&&price&&!price.value)price.value=String(Math.round(Number(p.suggested_price||0)));
+ if(!available.length)select.options[0].textContent='Aucun produit dans le catalogue';
  updateQuickTotal();
 }
 async function loadQuickSales(){
