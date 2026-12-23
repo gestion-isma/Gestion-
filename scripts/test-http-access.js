@@ -276,11 +276,22 @@ main()
       if (fixture.companyIds.length) {
         // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM supplier_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM cash_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM expenses WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM cash_sessions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_lots WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM invoices WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM quick_sales WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM purchases WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM products WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM customers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM suppliers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]);
       }
     } catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }
