@@ -262,7 +262,9 @@ async function main() {
   assert.equal(rollbackCheck.rowCount, 0, "Aucune donnée partielle ne doit rester après échec.");
 
   const beforeStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
-  check("l'export propriétaire fonctionne", (await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
+  const exportedBackup = await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} });
+  check("l'export propriétaire fonctionne", exportedBackup.status, 200);
+  assert.ok(Array.isArray(exportedBackup.data.tables.stock_lots), "L'archive doit inclure les lots de stock et leurs dates d'expiration.");
   const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
   console.log("Tests HTTP d'accès : tous les scénarios réussis.");
