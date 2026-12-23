@@ -280,15 +280,15 @@ main()
         await pool.query("DELETE FROM supplier_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM cash_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM expenses WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM cash_sessions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM quick_sales WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_lots WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoices WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM quick_sales WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM purchases WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM cash_sessions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM products WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM customers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM suppliers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
