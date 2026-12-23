@@ -582,7 +582,7 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
     const cid=companyId(req);
     const company=await client.query("SELECT next_product_code FROM companies WHERE id=$1 FOR UPDATE",[cid]);
     if(!company.rowCount)throw new Error("Entreprise introuvable.");
-    const sequence=Number(company.rows[0].next_product_code||1);
+    const sequence=Math.max(2,Number(company.rows[0].next_product_code)||2);
     const productCode=String(sequence).padStart(3,"0");
     await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
     const result=await client.query(
