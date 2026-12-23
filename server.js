@@ -1437,6 +1437,60 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
 });
 
 // Paramètres avancés : chaque requête est strictement limitée à l'entreprise de la session.
+
+ // Réinitialisation des seules données opérationnelles de l'entreprise propriétaire.
+ // Comptes, paramètres, établissements, abonnements, sauvegardes et journaux de sécurité conservés.
+ app.delete('/api/company/data', requireAuth, async (req,res) => {
+   const cid=companyId(req), uid=Number(req.session.user.id);
+   if(req.session.user.isPlatformAdmin) return res.status(403).json({error:"Cette opération n'est pas disponible depuis l'administration centrale."});
+   if(!req.session.user.isCompanyOwner) return res.status(403).json({error:"Seul le propriétaire de l'entreprise peut réinitialiser ses données."});
+   const confirmName=String(req.body?.confirmCompanyName||'').trim();
+   const currentPassword=String(req.body?.currentPassword||'');
+   const confirmation=String(req.body?.confirmation||'').trim();
+   if(!confirmName||!currentPassword||confirmation!=='REINITIALISER')
+     return res.status(400).json({error:"Saisissez le nom exact de l'entreprise, votre mot de passe et le mot REINITIALISER."});
+   const client=await pool.connect();
+   try {
+     await client.query('BEGIN');
+     const owner=await client.query(`
+       SELECT c.name,c.owner_user_id,u.password_hash
+       FROM companies c JOIN users u ON u.id=$2 AND u.company_id=c.id
+       WHERE c.id=$1 FOR UPDATE OF c,u
+     `,[cid,uid]);
+     if(!owner.rowCount||Number(owner.rows[0].owner_user_id)!==uid) {
+       await client.query('ROLLBACK');
+       return res.status(403).json({error:"Vous n'êtes pas le propriétaire de cet espace entreprise."});
+     }
+     if(owner.rows[0].name.trim()!==confirmName) {
+       await client.query('ROLLBACK');
+       return res.status(400).json({error:"Le nom de l'entreprise ne correspond pas exactement."});
+     }
+     if(!(await bcrypt.compare(currentPassword,owner.rows[0].password_hash))) {
+       await client.query('ROLLBACK');
+       return res.status(403).json({error:"Mot de passe actuel incorrect."});
+     }
+     const tables=[
+       'invoice_payments','supplier_payments','cash_movements',
+       'invoice_items','purchase_items','quick_sale_items',
+       'stock_movements','stock_lots',
+       'invoices','quick_sales','purchases','expenses',
+       'products','customers','suppliers','cash_sessions','app_notifications'
+     ];
+     const deleted={};
+     for(const table of tables) {
+       const result=await client.query(`DELETE FROM ${table} WHERE company_id=$1`,[cid]);
+       deleted[table]=result.rowCount;
+     }
+     await client.query('COMMIT');
+     await audit(req,'company.data.reset',{deleted});
+     return res.json({ok:true,deleted,message:"Les données opérationnelles de votre entreprise ont été réinitialisées. Votre compte, votre équipe, vos paramètres et votre abonnement sont conservés."});
+   } catch(error) {
+     await client.query('ROLLBACK').catch(()=>{});
+     console.error('Réinitialisation des données entreprise :',error);
+     return res.status(500).json({error:"La réinitialisation a échoué. Aucune suppression partielle n'a été conservée."});
+   } finally { client.release(); }
+ });
+
 const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales'];
 app.get('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,name,location_type,address,phone,active,created_at FROM company_locations WHERE company_id=$1 ORDER BY name',[companyId(req)]);res.json(r.rows)});
 app.post('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const {name,type='Boutique',address='',phone=''}=req.body||{};if(!String(name||'').trim()||!['Boutique','Agence','Entrepôt','Succursale'].includes(type))return res.status(400).json({error:'Nom et type d’établissement valides obligatoires.'});try{const r=await pool.query('INSERT INTO company_locations(company_id,name,location_type,address,phone) VALUES($1,$2,$3,$4,$5) RETURNING *',[companyId(req),name.trim(),type,address,phone]);await audit(req,'settings.location.create',{id:r.rows[0].id});res.status(201).json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Ce nom d’établissement existe déjà.':'Création impossible.'})}});
