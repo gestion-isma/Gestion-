@@ -705,9 +705,11 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       }
     }
 
-    const reduction = Math.min(Math.max(0, cleanNumber(discount)), subtotal);
+    const reduction = cleanNumber(discount);
+    if(!Number.isInteger(reduction)||reduction<0||reduction>subtotal)throw new Error("La remise doit être un montant entier compris entre 0 et le sous-total.");
     const total = subtotal - reduction;
-    const received = Math.min(Math.max(0, cleanNumber(paid)), total);
+    const received = cleanNumber(paid);
+    if(!Number.isInteger(received)||received<0||received>total)throw new Error("Le montant payé doit être un montant entier compris entre 0 et le total.");
     const prefixResult = await client.query('SELECT COALESCE(invoice_prefix, $2) AS prefix FROM company_settings WHERE company_id=$1', [cid, 'GES']);
     const invoicePrefix = String(prefixResult.rows[0]?.prefix || 'GES').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,12) || 'GES';
     const invoiceNo = `${invoicePrefix}-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
@@ -1246,7 +1248,7 @@ app.get('/api/expenses', requirePermission('expenses.view'), async (req,res) => 
 });
 app.post('/api/expenses', requirePermission('expenses.manage'), async (req,res) => {
   const {label,amount,category,note}=req.body||{}; const n=Number(amount);
-  if (!String(label||'').trim() || !Number.isFinite(n) || n<=0) return res.status(400).json({error:'Libellé et montant positif obligatoires.'});
+  if (!String(label||'').trim() || !Number.isInteger(n) || n<=0) return res.status(400).json({error:'Libellé et montant entier positif obligatoires.'});
   const r=await pool.query('INSERT INTO expenses(company_id,label,amount,category,note,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[companyId(req),String(label).trim(),n,category||'Autre',note||'',req.session.user.id]);
   await audit(req,'expense.create',{id:r.rows[0].id,amount:n}); res.status(201).json(r.rows[0]);
 });
@@ -1295,7 +1297,8 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
   const client=await pool.connect(); try { await client.query('BEGIN'); const cid=companyId(req); let total=0; const prepared=[];
     for(const it of items){const pid=Number(it.productId),q=Number(it.quantity),cost=Number(it.unitCost); if(!Number.isInteger(pid)||!Number.isInteger(q)||q<=0||!Number.isInteger(cost)||cost<0) throw new Error('Vérifiez les articles, quantités et coûts.');
       const pr=await client.query('SELECT * FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]); if(!pr.rowCount) throw new Error('Produit introuvable dans cette entreprise.'); total+=q*cost; prepared.push({p:pr.rows[0],q,cost}); }
-    const paidAmount=Math.min(Math.max(0,Number(paid)||0),total);
+    const paidAmount=Number(paid);
+    if(!Number.isInteger(paidAmount)||paidAmount<0||paidAmount>total)throw new Error("Le montant payé doit être un entier compris entre 0 et le total de l’achat.");
     if(supplierId){const sv=await client.query('SELECT id FROM suppliers WHERE id=$1 AND company_id=$2',[Number(supplierId),cid]);if(!sv.rowCount)throw new Error('Fournisseur introuvable dans cette entreprise.');}
     const pur=await client.query(`INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
     for(const x of prepared){await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);}
@@ -1358,12 +1361,12 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message||'Impossible d’enregistrer cette réception.'});}
  finally{c.release();}
 });
-app.post('/api/supplier-payments', requirePermission('purchases.manage'), async(req,res)=>{const {supplierId,amount,note}=req.body||{};const n=Number(amount);if(!supplierId||!Number.isFinite(n)||n<=0)return res.status(400).json({error:'Fournisseur et montant positif obligatoires.'});const r=await pool.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by) SELECT $1,id,$3,$4,$5 FROM suppliers WHERE id=$2 AND company_id=$1 RETURNING *',[companyId(req),Number(supplierId),n,note||'',req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Fournisseur introuvable.'});res.status(201).json(r.rows[0]);});
+app.post('/api/supplier-payments', requirePermission('purchases.manage'), async(req,res)=>{const {supplierId,amount,note}=req.body||{};const n=Number(amount);if(!supplierId||!Number.isInteger(n)||n<=0)return res.status(400).json({error:'Fournisseur et montant entier positif obligatoires.'});const r=await pool.query('INSERT INTO supplier_payments(company_id,supplier_id,amount,note,created_by) SELECT $1,id,$3,$4,$5 FROM suppliers WHERE id=$2 AND company_id=$1 RETURNING *',[companyId(req),Number(supplierId),n,note||'',req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Fournisseur introuvable.'});res.status(201).json(r.rows[0]);});
 app.get('/api/supplier-payments',requirePermission('suppliers.view'),async(req,res)=>{const r=await pool.query(`SELECT sp.*,s.name supplier_name FROM supplier_payments sp JOIN suppliers s ON s.id=sp.supplier_id WHERE sp.company_id=$1 ORDER BY sp.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(req,res)=>{
  const amount=Number(req.body.amount),method=String(req.body.method||'Espèces');
  const allowed=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
- if(!Number.isFinite(amount)||amount<=0)return res.status(400).json({error:'Montant invalide.'});
+ if(!Number.isInteger(amount)||amount<=0)return res.status(400).json({error:'Le montant doit être un entier positif.'});
  if(!allowed.includes(method))return res.status(400).json({error:'Mode de paiement invalide.'});
  const client=await pool.connect();
  try{
@@ -1390,11 +1393,11 @@ app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(re
  finally{client.release();}
 });
 app.get('/api/cash/current',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`,[companyId(req)]);res.json(r.rows[0]||null)});
-app.post('/api/cash/open',requirePermission('cash.manage'),async(req,res)=>{const amount=Number(req.body.openingAmount)||0;if(amount<0)return res.status(400).json({error:'Solde initial invalide.'});const c=await pool.connect();try{await c.query('BEGIN');const exists=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL FOR UPDATE',[companyId(req)]);if(exists.rowCount)throw new Error('Une caisse est déjà ouverte.');const r=await c.query('INSERT INTO cash_sessions(company_id,opened_by,opening_amount) VALUES($1,$2,$3) RETURNING *',[companyId(req),req.session.user.id,amount]);await c.query('COMMIT');res.status(201).json(r.rows[0]);}catch(e){await c.query('ROLLBACK');res.status(409).json({error:e.message});}finally{c.release()}});
+app.post('/api/cash/open',requirePermission('cash.manage'),async(req,res)=>{const amount=Number(req.body.openingAmount??0);if(!Number.isInteger(amount)||amount<0)return res.status(400).json({error:'Le solde initial doit être un montant entier positif ou nul.'});const c=await pool.connect();try{await c.query('BEGIN');const exists=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL FOR UPDATE',[companyId(req)]);if(exists.rowCount)throw new Error('Une caisse est déjà ouverte.');const r=await c.query('INSERT INTO cash_sessions(company_id,opened_by,opening_amount) VALUES($1,$2,$3) RETURNING *',[companyId(req),req.session.user.id,amount]);await c.query('COMMIT');res.status(201).json(r.rows[0]);}catch(e){await c.query('ROLLBACK');res.status(409).json({error:e.message});}finally{c.release()}});
 app.post('/api/cash/movements',requirePermission('cash.manage'),async(req,res)=>{
  const {type,label,amount}=req.body||{},n=Number(amount);
- if(!['in','out'].includes(type)||!String(label||'').trim()||String(label).length>160||!Number.isFinite(n)||n<=0)
-   return res.status(400).json({error:'Type, libellé (160 caractères maximum) et montant positif obligatoires.'});
+ if(!['in','out'].includes(type)||!String(label||'').trim()||String(label).length>160||!Number.isInteger(n)||n<=0)
+   return res.status(400).json({error:'Type, libellé (160 caractères maximum) et montant entier positif obligatoires.'});
  const client=await pool.connect();
  try{
    await client.query('BEGIN');
@@ -1419,7 +1422,7 @@ app.get('/api/cash/summary',requirePermission('cash.view'),async(req,res)=>{
 });
 app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{
  const counted=Number(req.body.closingAmount);
- if(!Number.isFinite(counted)||counted<0)return res.status(400).json({error:'Montant compté invalide.'});
+ if(!Number.isInteger(counted)||counted<0)return res.status(400).json({error:'Le montant compté doit être un entier positif ou nul.'});
  const client=await pool.connect();
  try{
    await client.query('BEGIN');
