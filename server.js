@@ -1481,8 +1481,8 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
        const result=await client.query(`DELETE FROM ${table} WHERE company_id=$1`,[cid]);
        deleted[table]=result.rowCount;
      }
+     await client.query('INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4::jsonb)',[cid,uid,'company.data.reset',JSON.stringify({deleted})]);
      await client.query('COMMIT');
-     await audit(req,'company.data.reset',{deleted});
      return res.json({ok:true,deleted,message:"Les données opérationnelles de votre entreprise ont été réinitialisées. Votre compte, votre équipe, vos paramètres et votre abonnement sont conservés."});
    } catch(error) {
      await client.query('ROLLBACK').catch(()=>{});
