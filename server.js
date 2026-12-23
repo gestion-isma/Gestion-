@@ -1395,7 +1395,7 @@ app.post('/api/supplier-payments',requirePermission('purchases.manage'),async(re
  try{
    await c.query('BEGIN');const cid=companyId(req);
    const supplier=await c.query('SELECT id,name FROM suppliers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[Number(supplierId),cid]);
-   if(!supplier.rowCount)throw new Error('Fournisseur introuvable.');
+   if(!supplier.rowCount){await c.query('ROLLBACK');return res.status(404).json({error:'Fournisseur introuvable.'});}
    let cashSessionId=null;
    if(paymentMethod==='Espèces'){
      const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
