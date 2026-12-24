@@ -1573,6 +1573,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
   const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
   if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:'Mode de paiement invalide.'});
   if(!Array.isArray(items)||!items.length)return res.status(400).json({error:'Ajoutez au moins un article à l’achat.'});
+  if(items.some(it=>!it||typeof it!=='object'||Array.isArray(it)))return res.status(400).json({error:'Un article de l’achat est invalide.'});
   if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de requête invalide. Actualisez le formulaire et réessayez.'});
   const purchasePrefs=await pool.query('SELECT require_supplier_on_purchase FROM company_settings WHERE company_id=$1',[companyId(req)]);
   if(purchasePrefs.rows[0]?.require_supplier_on_purchase&&!supplierId)return res.status(400).json({error:'Le paramétrage exige de sélectionner un fournisseur pour chaque achat.'});
