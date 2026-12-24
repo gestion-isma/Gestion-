@@ -1878,6 +1878,12 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
             if(!check.rowCount)throw new Error('L’archive référence un élément appartenant à une autre entreprise ou inexistant.');
           }
         }
+        if(['sale_lot_consumptions','sale_cancellations'].includes(table)){
+          const saleTable=row.sale_type==='invoice'?'invoices':row.sale_type==='quick_sale'?'quick_sales':null;
+          if(!saleTable)throw new Error('Type de vente invalide dans l’archive.');
+          const linkedSale=await client.query(`SELECT 1 FROM ${saleTable} WHERE id=$1 AND company_id=$2`,[row.sale_id,cid]);
+          if(!linkedSale.rowCount)throw new Error('L’archive contient une annulation ou un lot lié à une vente inexistante ou étrangère.');
+        }
         if(validColumns.has('company_id')&&Number(row.company_id)!==Number(cid))
           throw new Error('L’archive contient des données d’une autre entreprise.');
         const values=cols.map(k=>row[k]);
