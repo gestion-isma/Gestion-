@@ -852,6 +852,7 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
       if(!item.rowCount)return res.status(404).json({error:'Achat introuvable dans la corbeille.'});
       return res.status(409).json({error:'Suppression définitive impossible : les achats sont conservés pour la traçabilité des approvisionnements et des paiements.'});
     }
+    if(table==='expenses')return res.status(409).json({error:'Suppression définitive impossible : les dépenses sont conservées pour la traçabilité des sorties d’argent et de caisse.'});
     if(table==='suppliers'){
       const links=await pool.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[Number(req.params.id),companyId(req)]);
       if(links.rows[0].linked)return res.status(409).json({error:'Suppression définitive bloquée : ce fournisseur possède un historique d’achats ou de paiements.'});
@@ -878,7 +879,7 @@ app.delete('/api/trash', requirePermission('audit.view'), async(req,res)=>{
       const rows=await client.query(`SELECT id FROM ${table} WHERE company_id=$1 AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE`,[cid]);
       for(const row of rows.rows){
         // Documents qui portent l'historique comptable/stock : conservation obligatoire.
-        if(table==='invoices'||table==='purchases'){protectedCount++;continue;}
+        if(table==='invoices'||table==='purchases'||table==='expenses'){protectedCount++;continue;}
         if(table==='suppliers'){
           const links=await client.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[row.id,cid]);
           if(links.rows[0].linked){protectedCount++;continue;}
