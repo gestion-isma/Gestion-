@@ -1292,7 +1292,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
 
  // Annulation des ventes : restitution du stock et des lots dans une transaction unique.
  app.post('/api/sales/:type/:id/cancel',requirePermission('invoices.create'),async(req,res)=>{
-  const type=String(req.params.type||''),id=Number(req.params.id),cid=companyId(req),reason=String(req.body?.reason||'').trim().slice(0,500);
+  const type=String(req.params.type||''),dbType=type==='quick-sale'?'quick_sale':type,id=Number(req.params.id),cid=companyId(req),reason=String(req.body?.reason||'').trim().slice(0,500);
   if(!['invoice','quick-sale'].includes(type)||!Number.isInteger(id)||id<=0)return res.status(400).json({error:'Vente invalide.'});
   if(!['Administrateur','Gérant'].includes(req.session.user.role))return res.status(403).json({error:'L’annulation des ventes est réservée à l’administrateur ou au gérant.'});
   if(!reason)return res.status(400).json({error:'Le motif d’annulation est obligatoire.'});
@@ -1319,7 +1319,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.quantity);g.items.push(item);grouped.set(pid,g);}
    for(const [pid,g] of grouped){
     const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
-    const alloc=await c.query('SELECT stock_lot_id,quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND product_id=$4 ORDER BY id FOR UPDATE',[cid,type,id,pid]);
+    const alloc=await c.query('SELECT stock_lot_id,quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND product_id=$4 ORDER BY id FOR UPDATE',[cid,dbType,id,pid]);
     let restored=0;for(const a of alloc.rows){const u=await c.query('UPDATE stock_lots SET quantity_remaining=LEAST(quantity_received,quantity_remaining+$1) WHERE id=$2 AND company_id=$3',[a.quantity,a.stock_lot_id,cid]);if(!u.rowCount)throw new Error('Un lot d’origine est introuvable.');restored+=Number(a.quantity);}
     let residual=g.quantity-restored;if(residual< -0.000001)throw new Error('Les quantités des lots ne correspondent pas à la vente.');
     for(const item of g.items){if(residual<=0.000001)break;const q=Math.min(Number(item.quantity),residual);await c.query("INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,NULL,$5,$6)",[cid,pid,q,Number(item.purchase_price||0),'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,req.session.user.id]);residual-=q;}
@@ -1328,7 +1328,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
     await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale_reversal',$3,$4,$5)",[cid,pid,g.quantity,'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id+' — '+reason,req.session.user.id]);
    }
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
-   await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,type,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
+   await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,dbType,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
    await c.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'sale.cancel',$3)",[cid,req.session.user.id,JSON.stringify({type,saleId:id,reason,cashRefund,externalRefund})]);
    await c.query('COMMIT');res.json({ok:true,stockRestored:true,cashRefund,externalRefund,message:'Vente annulée. Le stock a été restauré et les mouvements correctifs enregistrés.'});
   }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(409).json({error:e.message||'Impossible d’annuler cette vente.'});}finally{c.release();}
