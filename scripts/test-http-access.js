@@ -224,12 +224,12 @@ async function main() {
   await pool.query("UPDATE products SET stock=stock+4 WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const legacyStockBefore=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const lotsBeforeLegacyAdjustment=await pool.query("SELECT COALESCE(SUM(quantity_remaining),0)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
-  const legacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
+  const legacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-1",productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
   check("une diminution peut utiliser le stock général historique sans lot",legacyAdjustment.status,200);
   assert.equal(Number(legacyAdjustment.data.stock),Number(legacyStockBefore.rows[0].stock)-2);
   const lotsAfterLegacyAdjustment=await pool.query("SELECT COALESCE(SUM(quantity_remaining),0)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotsAfterLegacyAdjustment.rows[0].n),Number(lotsBeforeLegacyAdjustment.rows[0].n),"Une diminution du stock général ne doit pas modifier les lots.");
-  const rejectedOverAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{productId:productA.rows[0].id,quantity:-999999,reason:"Test dépassement"}});
+  const rejectedOverAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-over",productId:productA.rows[0].id,quantity:-999999,reason:"Test dépassement"}});
   check("un ajustement supérieur au stock est refusé",rejectedOverAdjustment.status,400);
   const afterRejectedAdjustment=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(afterRejectedAdjustment.rows[0].stock),Number(legacyAdjustment.data.stock),"Un ajustement refusé ne doit laisser aucune modification partielle.");
