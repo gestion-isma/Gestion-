@@ -990,3 +990,9 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .customer-shortcut-card strong,.customer-shortcut-card small{display:block}.customer-shortcut-card strong{font-size:13px}.customer-shortcut-card small{font-size:11px;color:var(--muted,#64748b);margin-top:3px}.customer-shortcut-arrow{margin-left:auto;font-size:23px;color:var(--muted,#64748b)}
 @media(max-width:850px){.customer-workspace-layout{grid-template-columns:1fr;gap:12px}.customer-workspace-nav{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.customer-nav-caption{grid-column:1/-1}.customer-workspace-nav button{font-size:12px;min-height:44px;padding:7px}.customer-workspace-nav button:last-child{grid-column:1/-1}}
 @media(max-width:520px){.customer-shortcuts{grid-template-columns:1fr}.customer-workspace-nav button{font-size:11px;gap:7px}.customer-nav-icon{flex-basis:25px;height:25px;font-size:17px}}
+
+/* Navigation verticale et raccourcis de l'espace Fournisseurs */
+.supplier-workspace-layout{margin-top:18px}
+.supplier-workspace-layout .customer-workspace-nav{border-left:3px solid #0891b2}
+.supplier-workspace-layout .customer-nav-icon,.supplier-workspace-layout .customer-shortcut-icon{color:#0891b2;background:rgba(8,145,178,.10)}
+.supplier-workspace-layout .customer-workspace-nav button.primary .customer-nav-icon{background:rgba(255,255,255,.2);color:inherit}
