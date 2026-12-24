@@ -1458,18 +1458,21 @@ app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,re
    const balance=await c.query('SELECT COALESCE(SUM(quantity_remaining),0)::numeric AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2',[companyId(req),pid]);
    const tracked=Number(balance.rows[0].quantity||0),general=currentStock-tracked;
    if(general<0)throw new Error('Incohérence détectée : les quantités des lots dépassent le stock total. Aucun changement effectué.');
-   let remaining=Math.abs(delta);
-   const lots=await c.query(`SELECT id,quantity_remaining FROM stock_lots
-    WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
-    ORDER BY (expires_at IS NULL) ASC,expires_at ASC,received_at ASC,id ASC FOR UPDATE`,[companyId(req),pid]);
-   for(const lot of lots.rows){
-    if(remaining<=0)break;
-    const used=Math.min(Number(lot.quantity_remaining),remaining);
-    await c.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyId(req)]);
-    remaining-=used;
+   // Le stock général non rattaché à un lot est consommé en priorité.
+   // Les lots ne sont diminués que si le stock général ne suffit pas.
+   let remaining=Math.max(0,Math.abs(delta)-general);
+   if(remaining>0){
+    const lots=await c.query(`SELECT id,quantity_remaining FROM stock_lots
+     WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
+     ORDER BY (expires_at IS NULL) ASC,expires_at ASC,received_at ASC,id ASC FOR UPDATE`,[cid,pid]);
+    for(const lot of lots.rows){
+     if(remaining<=0)break;
+     const used=Math.min(Number(lot.quantity_remaining),remaining);
+     await c.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,cid]);
+     remaining-=used;
+    }
    }
-   // Les anciens stocks sans lot sont un stock général valide : on peut les diminuer après les lots.
-   if(remaining>general)throw new Error('Stock insuffisant pour cet ajustement. Aucun changement effectué.');
+   if(remaining>0)throw new Error('Stock insuffisant pour cet ajustement. Aucun changement effectué.');
   }
   await c.query('UPDATE products SET stock=$1 WHERE id=$2 AND company_id=$3',[next,pid,companyId(req)]);
   await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
