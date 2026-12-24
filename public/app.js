@@ -104,10 +104,6 @@ async function loadStockLots(){
   const stockProducts=products.filter(p=>(p.name||'').toLowerCase().includes(q)||(p.product_code||'').toLowerCase().includes(q)||(p.sku||'').toLowerCase().includes(q));
   document.getElementById('generalStockBody').innerHTML=stockProducts.map(p=>'<tr><td>'+esc(p.product_code||'—')+' · '+esc(p.name)+'</td><td><strong>'+wholeNumber(p.stock)+'</strong></td></tr>').join('');
   document.getElementById('emptyGeneralStock').classList.toggle('hidden',stockProducts.length>0);
-  const today=new Date().toISOString().slice(0,10),limit=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
-  const rows=lots.filter(l=>(l.product_name||'').toLowerCase().includes(q)||(l.product_code||'').toLowerCase().includes(q)).map(l=>{const d=l.expires_at?String(l.expires_at).slice(0,10):'';const expired=d&&d<today,near=d&&d<=limit;return `<tr><td>${esc(l.product_code||'—')} · ${esc(l.product_name)}</td><td>${new Date(l.received_at).toLocaleDateString('fr-FR')}</td><td>${esc(l.reference||'—')}</td><td>${wholeNumber(l.quantity_received)}</td><td>${wholeNumber(l.quantity_remaining)}</td><td>${d?new Date(d+'T00:00:00').toLocaleDateString('fr-FR'):'Non renseignée'}</td><td>${expired?'<b class="danger-text">Expiré</b>':near?'<b>Expiration proche</b>':'Valide'}</td></tr>`}).join('');
-  document.getElementById('stockLotsBody').innerHTML=rows;
-  document.getElementById('emptyStockLots').classList.toggle('hidden',!!rows);
   const labels={receipt:'Entrée',sale:'Sortie par vente',adjustment:'Ajustement'};
   const history=[...movements];
   for(const lot of lots){
