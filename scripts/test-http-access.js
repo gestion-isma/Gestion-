@@ -239,6 +239,10 @@ async function main() {
   const legacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-1",productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
   check("une diminution peut utiliser le stock général historique sans lot",legacyAdjustment.status,200);
   assert.equal(Number(legacyAdjustment.data.stock),Number(legacyStockBefore.rows[0].stock)-2);
+  const duplicateLegacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-1",productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
+  check("un ajustement répété avec la même clé ne diminue pas deux fois le stock",duplicateLegacyAdjustment.status,200);
+  assert.equal(Number(duplicateLegacyAdjustment.data.stock),Number(legacyAdjustment.data.stock));
+
   const lotsAfterLegacyAdjustment=await pool.query("SELECT COALESCE(SUM(quantity_remaining),0)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotsAfterLegacyAdjustment.rows[0].n),Number(lotsBeforeLegacyAdjustment.rows[0].n),"Une diminution du stock général ne doit pas modifier les lots.");
   const rejectedOverAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-over",productId:productA.rows[0].id,quantity:-999999,reason:"Test dépassement"}});
