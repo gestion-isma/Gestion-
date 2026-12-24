@@ -392,7 +392,7 @@ async function main() {
   const resetOwner = await createUser(resetCompany.id, "reset-owner", "Administrateur");
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [resetOwner.id, resetCompany.id]);
   const resetProduct = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,4,5,10) RETURNING id", [resetCompany.id, base + "-reset-product"]);
-  await pool.query("INSERT INTO financial_operation_requests(company_id,request_key,operation_type,request_fingerprint,result) VALUES($1,$2,'expense',repeat('a',64),'{"ok":true}'::jsonb)", [resetCompany.id, base + "-reset-financial"]);
+  await pool.query("INSERT INTO financial_operation_requests(company_id,request_key,operation_type,request_fingerprint,result) VALUES($1,$2,'expense',repeat('a',64),jsonb_build_object('ok',true))", [resetCompany.id, base + "-reset-financial"]);
   const resetCookie = await login(resetOwner.email);
   const resetWrongPassword = await request("/api/company/data", { cookie: resetCookie, method: "DELETE", body: { confirmCompanyName: base + " reinitialisation", currentPassword: "incorrect-password", confirmation: "REINITIALISER" } });
   check("la réinitialisation refuse un mot de passe incorrect", resetWrongPassword.status, 403);
