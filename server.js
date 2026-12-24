@@ -717,7 +717,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
   const { customerName, customerId = null, dueDate = null, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
   const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
   if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:"Mode de paiement invalide."});
-  if(dueDate!==null&&dueDate!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate)))return res.status(400).json({error:"La date d’échéance est invalide."});
+  if(dueDate!==null&&dueDate!==''&&(!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate))||Number.isNaN(Date.parse(String(dueDate)+'T00:00:00Z'))||new Date(String(dueDate)+'T00:00:00Z').toISOString().slice(0,10)!==String(dueDate)))return res.status(400).json({error:"La date d’échéance est invalide."});
   const requestKey = String(req.body?.requestKey || '').trim();
   if (!requestKey || requestKey.length > 100) return res.status(400).json({ error: "Clé de requête invalide. Veuillez réessayer." });
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: "Ajoutez au moins un produit à la facture." });
