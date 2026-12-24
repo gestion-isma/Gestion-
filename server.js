@@ -1474,6 +1474,10 @@ app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,re
 app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT sm.*,p.name product_name FROM stock_movements sm JOIN products p ON p.id=sm.product_id WHERE sm.company_id=$1 ORDER BY sm.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 
  // Synthèse des comptes clients : une facture est rattachée au client par son nom, comme dans le facturier actuel.
+ app.get('/api/customers/invoices',requirePermission('customers.view'),async(req,res)=>{
+  try{const r=await pool.query(`SELECT id,invoice_no,customer_name,total,paid,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1000`,[companyId(req)]);res.json(r.rows)}
+  catch(e){console.error('Factures clients :',e);res.status(500).json({error:'Impossible de charger les factures clients.'})}
+ });
  app.get('/api/customers/summary',requirePermission('customers.view'),async(req,res)=>{
   try{const cid=companyId(req);const r=await pool.query(`SELECT c.id,c.name,c.phone,c.email,c.address,c.created_at,
    COALESCE(i.total,0)::numeric total,COALESCE(i.paid,0)::numeric paid,
