@@ -661,6 +661,7 @@ ensureModulePage=function(page){
    if(e.target.closest('[data-supplier-close-detail]')){el.querySelector('#supplierDetailPanel').classList.add('hidden');return}
    const detail=e.target.closest('[data-supplier-detail]');
    if(detail){try{
+    show('directory');
     const id=Number(detail.dataset.supplierDetail);
     const [balances,purchases,payments]=await Promise.all([api('/api/suppliers/balances'),api('/api/purchases'),api('/api/supplier-payments')]);
     const supplier=balances.find(x=>Number(x.id)===id);if(!supplier)throw new Error('Fournisseur introuvable.');
@@ -683,14 +684,25 @@ ensureModulePage=function(page){
 };
 function printSupplierStatement(el){
  const id=Number(el.querySelector('#supplierStatementSelect').value),from=el.querySelector('#supplierStatementFrom').value,to=el.querySelector('#supplierStatementTo').value;
+ if(!id){toast('Sélectionnez un fournisseur.',true);return}
+ // Ouvrir la fenêtre directement dans le clic utilisateur : les navigateurs mobiles bloquent
+ // généralement window.open lorsqu'il est appelé après une requête asynchrone.
+ const w=window.open('','_blank');
+ if(!w){toast('Autorisez les fenêtres contextuelles pour imprimer le relevé.',true);return}
+ w.document.write('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Préparation du relevé fournisseur</title><body style="font:14px Arial;padding:24px">Préparation du relevé…</body></html>');
  Promise.all([api('/api/suppliers/balances'),api('/api/purchases'),api('/api/supplier-payments'),api('/api/settings')]).then(([ss,pp,pa,settings])=>{
-  const s=ss.find(x=>Number(x.id)===id);if(!s)throw new Error('Sélectionnez un fournisseur.');
-  const inRange=d=>(!from||d>=from)&&(!to||d<=to);
-  const purchases=pp.filter(x=>Number(x.supplier_id)===id&&inRange(String(x.created_at).slice(0,10)));
-  const payments=pa.filter(x=>Number(x.supplier_id)===id&&inRange(String(x.created_at).slice(0,10)));
-  const w=window.open('','_blank');if(!w)throw new Error('Autorisez les fenêtres contextuelles pour imprimer.');
-  w.document.write('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Relevé fournisseur</title><style>body{font:13px Arial;padding:24px;color:#17283c}table{width:100%;border-collapse:collapse;margin:18px 0}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}h1{color:#173b66}</style><h1>'+esc(settings.legal_name||settings.name||'Entreprise')+'</h1><h2>Relevé fournisseur : '+esc(s.name)+'</h2><p>Période : '+esc(from||'Début')+' au '+esc(to||'Aujourd’hui')+'</p><h3>Achats</h3><table><tr><th>Date</th><th>Référence</th><th>Total</th><th>Payé à l’achat</th></tr>'+purchases.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+esc(x.reference||'—')+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td></tr>').join('')+'</table><h3>Règlements</h3><table><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Note</th></tr>'+payments.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.payment_method||'—')+'</td><td>'+esc(x.note||'—')+'</td></tr>').join('')+'</table><h3>Solde actuel : '+money(s.balance)+'</h3><script>window.onload=()=>window.print()<\\/script></html>');w.document.close();
- }).catch(err=>toast(err.message,true));
+  const supplier=ss.find(x=>Number(x.id)===id);if(!supplier)throw new Error('Fournisseur introuvable.');
+  if(from&&to&&from>to)throw new Error('La date de début doit précéder la date de fin.');
+  const inRange=d=>(!from||String(d).slice(0,10)>=from)&&(!to||String(d).slice(0,10)<=to);
+  const purchases=pp.filter(x=>Number(x.supplier_id)===id&&inRange(x.created_at));
+  const payments=pa.filter(x=>Number(x.supplier_id)===id&&inRange(x.created_at));
+  const purchaseRows=purchases.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+esc(x.reference||'—')+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(Math.max(0,Number(x.total)-Number(x.paid)))+'</td></tr>').join('')||'<tr><td colspan="5">Aucun achat sur cette période.</td></tr>';
+  const paymentRows=payments.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.payment_method||'—')+'</td><td>'+esc(x.note||'—')+'</td></tr>').join('')||'<tr><td colspan="4">Aucun règlement sur cette période.</td></tr>';
+  const totalPurchases=purchases.reduce((n,x)=>n+Number(x.total||0),0),totalPaid=purchases.reduce((n,x)=>n+Number(x.paid||0),0),totalPayments=payments.reduce((n,x)=>n+Number(x.amount||0),0);
+  w.document.open();
+  w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Relevé fournisseur</title><style>@page{size:A4;margin:16mm}body{font:13px Arial;padding:12px;color:#17283c}h1{color:#173b66}table{width:100%;border-collapse:collapse;margin:16px 0 24px}td,th{padding:8px;border:1px solid #dce3eb;text-align:left}th{background:#f1f5f9}.summary{display:flex;gap:24px;flex-wrap:wrap;padding:12px;background:#f5f8fc}</style></head><body><h1>'+esc(settings.legal_name||settings.name||'Entreprise')+'</h1><h2>Relevé fournisseur : '+esc(supplier.name)+'</h2><p>Édité le : '+new Date().toLocaleString('fr-FR')+'<br>Période : '+esc(from||'Début')+' au '+esc(to||'Aujourd’hui')+'</p><div class="summary"><span>Total des achats : <b>'+money(totalPurchases)+'</b></span><span>Payé à l’achat : <b>'+money(totalPaid)+'</b></span><span>Règlements séparés : <b>'+money(totalPayments)+'</b></span><span>Solde actuel : <b>'+money(supplier.balance)+'</b></span></div><h3>Achats</h3><table><tr><th>Date</th><th>Référence</th><th>Total</th><th>Payé à l’achat</th><th>Reste</th></tr>'+purchaseRows+'</table><h3>Règlements et avances</h3><table><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Note / référence</th></tr>'+paymentRows+'</table><script>window.onload=()=>window.print()<\\/script></body></html>');
+  w.document.close();
+ }).catch(err=>{try{w.close()}catch(_){}toast(err.message,true)});
 }
 async function exportSupplierPayments(el){
  try{const [payments,from,to]=await Promise.all([api('/api/supplier-payments'),Promise.resolve(el.querySelector('#supplierStatementFrom').value),Promise.resolve(el.querySelector('#supplierStatementTo').value)]);const inRange=d=>(!from||d>=from)&&(!to||d<=to);const rows=[['Date','Fournisseur','Montant GNF','Mode','Note'],...payments.filter(x=>inRange(String(x.created_at).slice(0,10))).map(x=>[new Date(x.created_at).toLocaleString('fr-FR'),x.supplier_name,x.amount,x.payment_method||'',x.note||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\\r\\n');const url=URL.createObjectURL(new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='reglements-fournisseurs.csv';a.click();URL.revokeObjectURL(url);toast('Export des règlements prêt.')}catch(e){toast(e.message,true)}
@@ -737,7 +749,7 @@ ensureModulePage=function(page){
   el.addEventListener('click',async e=>{
    const nav=e.target.closest('[data-customer-view]');if(nav){show(nav.dataset.customerView);return}
    if(e.target.closest('[data-customer-close-detail]')){el.querySelector('#customerDetailPanel').classList.add('hidden');return}
-   const detail=e.target.closest('[data-customer-detail]');if(detail){try{await showCustomerDetail(el,Number(detail.dataset.customerDetail))}catch(err){toast(err.message,true)}return}
+   const detail=e.target.closest('[data-customer-detail]');if(detail){try{show('directory');await showCustomerDetail(el,Number(detail.dataset.customerDetail))}catch(err){toast(err.message,true)}return}
    const pay=e.target.closest('[data-customer-pay]');if(pay){openCustomerPaymentDialog(el,Number(pay.dataset.customerPay),Number(pay.dataset.remaining));return}
    if(e.target.closest('[data-customer-payment-close]')){closeCustomerPaymentDialog(el);return}
   });
