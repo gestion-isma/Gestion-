@@ -220,6 +220,18 @@ async function main() {
   assert.equal(Number(finalStock.rows[0].stock), Number(stockBeforeReceipt.rows[0].stock) + 5);
   const lotCount = await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND purchase_id=$2", [companyA.id, purchaseA.rows[0].id]);
   assert.equal(lotCount.rows[0].n, 2, "Chaque réception partielle doit créer son propre lot.");
+  const directReceiptKey=base+"-direct-stock-receipt";
+  const stockBeforeDirectReceipt=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const directReceiptBody={requestKey:directReceiptKey,productId:productA.rows[0].id,quantity:3,unitCost:5,reference:"TEST-RECEIPT"};
+  const directReceipt=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:directReceiptBody});
+  check("une réception directe de stock est enregistrée",directReceipt.status,201);
+  const duplicateDirectReceipt=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:directReceiptBody});
+  check("une double réception avec la même clé ne double pas le stock",duplicateDirectReceipt.status,200);
+  assert.equal(Number(duplicateDirectReceipt.data.stock),Number(stockBeforeDirectReceipt.rows[0].stock)+3);
+  const directReceiptLots=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND reference='TEST-RECEIPT'",[companyA.id,productA.rows[0].id]);
+  assert.equal(Number(directReceiptLots.rows[0].n),1,"Une requête répétée ne doit créer qu'un seul lot.");
+  const directReceiptConflict=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:{...directReceiptBody,quantity:4}});
+  check("une clé de réception réutilisée avec un contenu différent est refusée",directReceiptConflict.status,409);
   // Vérifie qu'un stock historique sans lot peut être diminué sans falsifier les lots.
   await pool.query("UPDATE products SET stock=stock+4 WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const legacyStockBefore=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
@@ -336,6 +348,7 @@ main()
       if (fixture.companyIds.length) {
         // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
