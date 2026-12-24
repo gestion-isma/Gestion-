@@ -257,7 +257,7 @@ async function main() {
   check("un achat payé en espèces est relié à la caisse", (await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, reference: base + "-PUR-CASH", paid: 5, paymentMethod: "Espèces", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 201);
   const tillId = await pool.query("SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL", [companyA.id]);
   const tillOut = await pool.query("SELECT COALESCE(SUM(amount),0)::int total FROM cash_movements WHERE company_id=$1 AND cash_session_id=$2 AND movement_type='out'", [companyA.id, tillId.rows[0].id]);
-  assert.equal(Number(tillOut.rows[0].total), 20, "Seuls les paiements et dépenses en espèces doivent diminuer la caisse.");
+  assert.equal(Number(tillOut.rows[0].total), 30, "Les paiements, dépenses et remboursements en espèces doivent diminuer la caisse.");
   const balances = await request("/api/suppliers/balances", { cookie: ownerCookie });
   check("le relevé fournisseur sépare les avances de la dette", balances.status, 200);
   const supplierBalance = balances.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
