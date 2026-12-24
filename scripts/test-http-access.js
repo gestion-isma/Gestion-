@@ -228,10 +228,16 @@ async function main() {
   const invoiceSaleId=invoiceSale.data.id;
   const invoiceAllocation=await pool.query("SELECT COALESCE(SUM(quantity),0)::numeric quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type='invoice' AND sale_id=$2",[companyA.id,invoiceSaleId]);
   assert.equal(Number(invoiceAllocation.rows[0].quantity),1,"La facture doit conserver la trace du lot réellement consommé.");
+  const lotCountBeforeInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  const movementCountBeforeInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const invoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test d’annulation facture"}});
   check("l’annulation de facture restaure le stock",invoiceCancel.status,200);
   const stockAfterInvoiceCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterInvoiceCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Le stock doit revenir exactement à sa valeur initiale.");
+  const lotCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  const movementCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  assert.equal(Number(lotCountAfterInvoiceCancel.rows[0].n),Number(lotCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucune ligne ou référence de lot.");
+  assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucun mouvement supplémentaire dans Gestion du stock.");
   const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture "+invoiceSaleId]);
   assert.equal(Number(cashRefund.rows[0]?.amount||0),10,"Le remboursement en espèces doit être inscrit comme sortie de caisse.");
   const duplicateInvoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Deuxième tentative"}});
@@ -239,6 +245,7 @@ async function main() {
   const stockAfterDuplicateCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterDuplicateCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Une double annulation ne doit pas doubler le stock.");
 
+  await pool.query("UPDATE stock_lots SET quantity_remaining=0 WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
   check("une vente rapide test est créée avant annulation",quickSale.status,201);
@@ -246,9 +253,12 @@ async function main() {
   const missingRefundConfirmation=await request("/api/sales/quick-sale/"+quickSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation vente rapide"}});
   check("un remboursement électronique doit être confirmé",missingRefundConfirmation.status,409);
   const quickSaleCancel=await request("/api/sales/quick-sale/"+quickSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation vente rapide",refundConfirmed:true}});
-  check("l’annulation d’une vente rapide restaure le stock et ses lots",quickSaleCancel.status,200);
+  check("une vente rapide peut utiliser le stock général sans lot",quickSale.status,201);
+  check("l’annulation d’une vente rapide restaure le stock général",quickSaleCancel.status,200);
   const stockAfterQuickCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterQuickCancel.rows[0].stock),Number(stockBeforeQuickSale.rows[0].stock),"La vente rapide annulée doit restaurer exactement le stock.");
+  const quickLotCount=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  assert.equal(Number(quickLotCount.rows[0].n),Number(lotCountAfterInvoiceCancel.rows[0].n),"L’annulation de vente rapide ne doit pas créer de doublon de lot.");
 
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" } })).status, 201);
   check("un paiement fournisseur mobile est enregistré sans sortie de caisse", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 20, paymentMethod: "Orange Money" } })).status, 201);
