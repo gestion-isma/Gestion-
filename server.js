@@ -1677,7 +1677,7 @@ app.post('/api/supplier-payments',requirePermission('purchases.manage'),async(re
    const claim=await claimFinancialOperation(c,cid,requestKey,'supplier.payment',payload);
    if(claim.duplicate){await c.query('COMMIT');return res.status(200).json({...claim.result,duplicate:true});}
    const supplier=await c.query('SELECT id,name FROM suppliers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[Number(supplierId),cid]);
-   if(!supplier.rowCount)throw new Error('Fournisseur introuvable.');
+   if(!supplier.rowCount)throw Object.assign(new Error('Fournisseur introuvable.'),{status:404});
    let cashSessionId=null;
    if(paymentMethod==='Espèces'){
      const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
