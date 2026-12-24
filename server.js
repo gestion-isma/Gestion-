@@ -1856,7 +1856,7 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
        return res.status(403).json({error:"Mot de passe actuel incorrect."});
      }
      const tables=[
-       'stock_operation_requests','sale_cancellations','sale_lot_consumptions','invoice_payments','supplier_payments','cash_movements',
+       'financial_operation_requests','stock_operation_requests','sale_cancellations','sale_lot_consumptions','invoice_payments','supplier_payments','cash_movements',
        'invoice_items','purchase_items','quick_sale_items',
        'stock_movements','stock_lots',
        'invoices','quick_sales','purchases','expenses',
