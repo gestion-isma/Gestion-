@@ -386,6 +386,30 @@ async function main() {
   assert.ok(Array.isArray(exportedBackup.data.tables.sale_cancellations), "L’archive doit conserver l’historique des annulations.");
   const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
+
+  // Vérifie la réinitialisation intégrale sur une entreprise de test isolée.
+  const resetCompany = await createCompany("reinitialisation");
+  const resetOwner = await createUser(resetCompany.id, "reset-owner", "Administrateur");
+  await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [resetOwner.id, resetCompany.id]);
+  const resetProduct = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,4,5,10) RETURNING id", [resetCompany.id, base + "-reset-product"]);
+  await pool.query("INSERT INTO financial_operation_requests(company_id,request_key,operation_type,request_fingerprint,result) VALUES($1,$2,'expense',repeat('a',64),jsonb_build_object('ok',true))", [resetCompany.id, base + "-reset-financial"]);
+  const resetCookie = await login(resetOwner.email);
+  const resetWrongPassword = await request("/api/company/data", { cookie: resetCookie, method: "DELETE", body: { confirmCompanyName: base + " reinitialisation", currentPassword: "incorrect-password", confirmation: "REINITIALISER" } });
+  check("la réinitialisation refuse un mot de passe incorrect", resetWrongPassword.status, 403);
+  const resetWrongName = await request("/api/company/data", { cookie: resetCookie, method: "DELETE", body: { confirmCompanyName: "Mauvais nom", currentPassword: password, confirmation: "REINITIALISER" } });
+  check("la réinitialisation refuse un nom incorrect", resetWrongName.status, 400);
+  const resetResult = await request("/api/company/data", { cookie: resetCookie, method: "DELETE", body: { confirmCompanyName: base + " reinitialisation", currentPassword: password, confirmation: "REINITIALISER" } });
+  check("la réinitialisation propriétaire se termine sans erreur", resetResult.status, 200);
+  assert.equal(resetResult.data.ok, true);
+  const resetProductAfter = await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2", [resetProduct.rows[0].id, resetCompany.id]);
+  assert.equal(resetProductAfter.rowCount, 0, "Les produits opérationnels doivent être supprimés.");
+  const resetLedgerAfter = await pool.query("SELECT id FROM financial_operation_requests WHERE company_id=$1", [resetCompany.id]);
+  assert.equal(resetLedgerAfter.rowCount, 0, "Les clés d'idempotence financières doivent être supprimées.");
+  const resetIdentityAfter = await pool.query("SELECT c.name,c.subscription_status,u.id user_id FROM companies c JOIN users u ON u.id=$2 AND u.company_id=c.id WHERE c.id=$1", [resetCompany.id, resetOwner.id]);
+  assert.equal(resetIdentityAfter.rowCount, 1, "Le compte propriétaire et l'entreprise doivent être conservés.");
+  assert.equal(resetIdentityAfter.rows[0].name, base + " reinitialisation");
+  const resetAudit = await pool.query("SELECT id FROM audit_logs WHERE company_id=$1 AND action='company.data.reset' AND user_id=$2", [resetCompany.id, resetOwner.id]);
+  assert.equal(resetAudit.rowCount, 1, "La réinitialisation doit laisser une trace d'audit.");
   console.log("Tests HTTP d'accès : tous les scénarios réussis.");
 }
 
