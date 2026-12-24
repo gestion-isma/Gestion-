@@ -896,7 +896,7 @@ const requirePlatformOwner = (req, res, next) => requirePlatformAdmin(req, res, 
 });
 const requireCompanyAdmin = (req, res, next) => {
   if (!req.session.user) return res.status(401).json({ error: "Veuillez vous connecter." });
-  if (!req.session.user.isPlatformAdmin && !['Administrateur','Gérant'].includes(req.session.user.role)) return res.status(403).json({ error: "Permission insuffisante." });
+  if (req.session.user.isPlatformAdmin || !['Administrateur','Gérant'].includes(req.session.user.role)) return res.status(403).json({ error: "Permission insuffisante pour cet espace d'entreprise." });
   next();
 };
 async function audit(req, action, details = {}) {
