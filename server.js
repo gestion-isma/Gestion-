@@ -697,15 +697,17 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     [companyIdValue, productId]
   );
   let remaining = Number(quantity), totalCost = 0;
+  const allocations = [];
   for (const lot of lots.rows) {
     if (remaining <= 0.000001) break;
     const used = Math.min(Number(lot.quantity_remaining), remaining);
     totalCost += used * Number(lot.unit_cost || 0);
+    allocations.push({ lotId: lot.id, quantity: used, unitCost: Number(lot.unit_cost || 0) });
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
   if (remaining > 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et leurs dates d’expiration.');
-  return { totalCost, averageUnitCost: totalCost / Number(quantity) };
+  return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
 }
 
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
@@ -783,6 +785,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const product = prepared.find(x => x.product.id === productId).product;
       const consumption = await consumeStockLots(client, cid, productId, totalQty, product.name);
       actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
+      for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
@@ -808,7 +811,11 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
 });
 
 // Corbeille multi-modules : archivage réversible et isolation stricte par entreprise.
-app.post('/api/trash/:type/:id/archive', requirePermission('audit.view'), async(req,res)=>{const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})});
+app.post('/api/trash/:type/:id/archive', requirePermission('audit.view'), async(req,res)=>{
+ const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});
+ if(table==='invoices'){const sale=await pool.query('SELECT cancelled_at FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL',[Number(req.params.id),companyId(req)]);if(!sale.rowCount)return res.status(404).json({error:'Facture introuvable.'});if(!sale.rows[0].cancelled_at)return res.status(409).json({error:'Annulez d’abord la vente. Une facture active ne peut pas être archivée.'});}
+ const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})
+});
 app.get('/api/trash', requirePermission('audit.view'), async (req,res)=>{
   const cid=companyId(req);
   try {
@@ -838,12 +845,12 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
     if(table==='invoices'){
       const inv=await pool.query('SELECT id FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!inv.rowCount)return res.status(404).json({error:'Facture introuvable dans la corbeille.'});
-      return res.status(409).json({error:'Suppression définitive bloquée : une facture enregistrée doit être conservée pour protéger la traçabilité comptable et les mouvements de stock. Vous pouvez la restaurer si nécessaire.'});
+      return res.status(409).json({error:'Suppression définitive impossible : les factures, même annulées, sont conservées pour la traçabilité comptable.'});
     }
     if(table==='purchases'){
       const item=await pool.query('SELECT id FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!item.rowCount)return res.status(404).json({error:'Achat introuvable dans la corbeille.'});
-      return res.status(409).json({error:'Suppression définitive bloquée : cet achat a modifié le stock et doit rester dans l’historique. Vous pouvez le restaurer si nécessaire.'});
+      return res.status(409).json({error:'Suppression définitive impossible : les achats sont conservés pour la traçabilité des approvisionnements et des paiements.'});
     }
     if(table==='suppliers'){
       const links=await pool.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[Number(req.params.id),companyId(req)]);
@@ -1203,7 +1210,7 @@ app.patch('/api/platform/companies/:id/subscription', requirePlatformAdmin, asyn
 });
 
 // Historique commun : les ventes rapides et les factures sont visibles ensemble, sans double comptage.
-app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id) FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
+app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items,cancelled_at FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id),cancelled_at FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
 // Ventes rapides : transaction atomique, stock décrémenté une seule fois, sans facture A4.
 app.get('/api/quick-sales',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT s.*,u.full_name cashier, (SELECT json_agg(json_build_object('product_name',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FROM quick_sale_items i WHERE i.sale_id=s.id) items FROM quick_sales s LEFT JOIN users u ON u.id=s.created_by WHERE s.company_id=$1 ORDER BY s.created_at DESC LIMIT 150`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=>{
@@ -1260,6 +1267,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
      const consumption=await consumeStockLots(client,cid,id,qty,product.name);
      actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
+     for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
@@ -1280,6 +1288,51 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    res.status(500).json({error:'Impossible d’enregistrer cette vente.'});
  }finally{client.release();}
 });
+
+
+ // Annulation des ventes : restitution du stock et des lots dans une transaction unique.
+ app.post('/api/sales/:type/:id/cancel',requirePermission('invoices.create'),async(req,res)=>{
+  const type=String(req.params.type||''),id=Number(req.params.id),cid=companyId(req),reason=String(req.body?.reason||'').trim().slice(0,500);
+  if(!['invoice','quick-sale'].includes(type)||!Number.isInteger(id)||id<=0)return res.status(400).json({error:'Vente invalide.'});
+  if(!['Administrateur','Gérant'].includes(req.session.user.role))return res.status(403).json({error:'L’annulation des ventes est réservée à l’administrateur ou au gérant.'});
+  if(!reason)return res.status(400).json({error:'Le motif d’annulation est obligatoire.'});
+  const c=await pool.connect();
+  try{
+   await c.query('BEGIN');const table=type==='invoice'?'invoices':'quick_sales';
+   const sr=await c.query(`SELECT * FROM ${table} WHERE id=$1 AND company_id=$2 FOR UPDATE`,[id,cid]);
+   if(!sr.rowCount)throw new Error('Vente introuvable.');const sale=sr.rows[0];
+   if(sale.cancelled_at)throw new Error('Cette vente est déjà annulée. Le stock ne sera pas restauré une deuxième fois.');
+   let items=[],cashRefund=0,externalRefund=0,refundDetails=[];
+   if(type==='invoice'){
+    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM invoice_items WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    const ps=await c.query('SELECT amount,method FROM invoice_payments WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
+    if(ps.rowCount){for(const p of ps.rows){const n=Number(p.amount);if(p.method==='Espèces')cashRefund+=n;else externalRefund+=n;refundDetails.push({method:p.method,amount:n});}}
+    else if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
+   }else{
+    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM quick_sale_items WHERE sale_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
+   }
+   if(!items.length)throw new Error('Aucun article associé à cette vente : annulation bloquée.');
+   if(externalRefund>0&&req.body?.refundConfirmed!==true)throw new Error('Confirmez que le remboursement du paiement électronique a bien été effectué au client.');
+   let cashSessionId=null;
+   if(cashRefund>0){const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);if(!till.rowCount)throw new Error('Ouvrez une caisse avant d’annuler cette vente payée en espèces.');cashSessionId=till.rows[0].id;await c.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Remboursement annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,cashRefund,req.session.user.id]);}
+   const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.quantity);g.items.push(item);grouped.set(pid,g);}
+   for(const [pid,g] of grouped){
+    const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
+    const alloc=await c.query('SELECT stock_lot_id,quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND product_id=$4 ORDER BY id FOR UPDATE',[cid,type,id,pid]);
+    let restored=0;for(const a of alloc.rows){const u=await c.query('UPDATE stock_lots SET quantity_remaining=LEAST(quantity_received,quantity_remaining+$1) WHERE id=$2 AND company_id=$3',[a.quantity,a.stock_lot_id,cid]);if(!u.rowCount)throw new Error('Un lot d’origine est introuvable.');restored+=Number(a.quantity);}
+    let residual=g.quantity-restored;if(residual< -0.000001)throw new Error('Les quantités des lots ne correspondent pas à la vente.');
+    for(const item of g.items){if(residual<=0.000001)break;const q=Math.min(Number(item.quantity),residual);await c.query("INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,NULL,$5,$6)",[cid,pid,q,Number(item.purchase_price||0),'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,req.session.user.id]);residual-=q;}
+    if(residual>0.000001)throw new Error('La quantité totale de stock n’a pas pu être restaurée.');
+    await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
+    await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale_reversal',$3,$4,$5)",[cid,pid,g.quantity,'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id+' — '+reason,req.session.user.id]);
+   }
+   await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
+   await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,type,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
+   await c.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'sale.cancel',$3)",[cid,req.session.user.id,JSON.stringify({type,saleId:id,reason,cashRefund,externalRefund})]);
+   await c.query('COMMIT');res.json({ok:true,stockRestored:true,cashRefund,externalRefund,message:'Vente annulée. Le stock a été restauré et les mouvements correctifs enregistrés.'});
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(409).json({error:e.message||'Impossible d’annuler cette vente.'});}finally{c.release();}
+ });
 
 // Annuaire clients et fournisseurs, isolé par entreprise.
 for (const [kind, table] of [['customers','customers'],['suppliers','suppliers']]) {
