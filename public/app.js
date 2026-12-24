@@ -768,7 +768,7 @@ const customerPreviousLoad=loadModule;
 loadModule=async function(page){
  const result=await customerPreviousLoad(page);if(page!=='customers')return result;
  const el=document.getElementById('customersPage');try{
-  const [summary,invoices,payments]=await Promise.all([api('/api/customers/summary'),api('/api/invoices'),api('/api/customer-payments')]);
+  const [summary,invoices,payments]=await Promise.all([api('/api/customers/summary'),api('/api/customers/invoices'),api('/api/customer-payments')]);
   const range=el.querySelector('#customerRange').value,now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   if(range==='month')start.setDate(1);else if(range==='year'){start.setMonth(0,1)}else if(range==='all')start.setTime(0);
   const from=range==='custom'?el.querySelector('#customerFrom').value:(range==='all'?'':start.toISOString().slice(0,10));
@@ -780,7 +780,7 @@ loadModule=async function(page){
   el.querySelector('#customerStatSales').textContent=money(periodInvoices.reduce((n,x)=>n+Number(x.total||0),0));
   el.querySelector('#customerStatInvoices').textContent=periodInvoices.length+' facture(s)';
   el.querySelector('#customerStatPaid').textContent=money(periodPayments.reduce((n,x)=>n+Number(x.amount||0),0));
-  el.querySelector('#customerStatDebt').textContent=money(summary.reduce((n,x)=>n+Number(x.balance||0),0));
+  el.querySelector('#customerStatDebt').textContent=money(debtRows.reduce((n,x)=>n+Number(x.total||0)-Number(x.paid||0),0));
   const debtRows=invoices.filter(x=>!x.cancelled_at&&Number(x.total)>Number(x.paid)).map(x=>({...x,customer_name:x.customer_name||'Client comptoir'}));
   const byName=new Map(summary.map(x=>[String(x.name).trim().toLocaleLowerCase('fr'),x]));
   const renderCustomer=x=>'<tr><td>'+esc(x.name)+'</td><td>'+customerDate(x.last_invoice_at)+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+'</td><td><button type="button" class="secondary small" data-customer-detail="'+x.id+'">Ouvrir la fiche</button></td></tr>';
