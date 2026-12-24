@@ -1511,7 +1511,7 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
    const name=customer.rows[0].name;
    const [invoices,payments]=await Promise.all([
     pool.query(`SELECT id,invoice_no,total,paid,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL AND (customer_id=$3 OR (customer_id IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM($2)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM($2)))=1)) ORDER BY created_at DESC`,[cid,name,id]),
-    pool.query(`SELECT ip.id,ip.invoice_id,ip.amount,ip.method,ip.note,ip.created_at,i.invoice_no FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM($2)) ORDER BY ip.created_at DESC,ip.id DESC`,[cid,name,id])
+    pool.query(`SELECT ip.id,ip.invoice_id,ip.amount,ip.method,ip.note,ip.created_at,i.invoice_no FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND (i.customer_id=$3 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM($2)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM($2)))=1)) ORDER BY ip.created_at DESC,ip.id DESC`,[cid,name,id])
    ]);
    const total=invoices.rows.reduce((n,x)=>n+Number(x.total||0),0),paid=invoices.rows.reduce((n,x)=>n+Number(x.paid||0),0);
    res.json({customer:customer.rows[0],invoices:invoices.rows,payments:payments.rows,total,paid,balance:Math.max(0,total-paid)});
@@ -1520,7 +1520,7 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
 
 app.get('/api/customers/:id/history', requirePermission('customers.view'), async (req,res) => {
   const r=await pool.query(`SELECT i.id,i.invoice_no,i.total,i.paid,i.created_at FROM invoices i
-    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND LOWER(COALESCE(i.customer_name,''))=LOWER((SELECT name FROM customers WHERE id=$2 AND company_id=$1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
+    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND (i.customer_id=$2 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))))=1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
   res.json(r.rows);
 });
 app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (req,res) => {
