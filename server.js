@@ -771,6 +771,9 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const customer=await client.query("SELECT id,name FROM customers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR SHARE",[Number(customerId),cid]);
       if(!customer.rowCount)throw new Error("Le client sélectionné est introuvable dans cette entreprise.");
       resolvedCustomerId=customer.rows[0].id;resolvedCustomerName=customer.rows[0].name;
+    }else if(resolvedCustomerName!=="Client comptoir"){
+      const matches=await client.query("SELECT id,name FROM customers WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(name))=LOWER(BTRIM($2)) ORDER BY id LIMIT 2",[cid,resolvedCustomerName]);
+      if(matches.rowCount===1){resolvedCustomerId=matches.rows[0].id;resolvedCustomerName=matches.rows[0].name;}
     }
     const invoiceResult = await client.query(
       `INSERT INTO invoices (company_id, invoice_no, customer_name, customer_id, subtotal, discount, total, paid, payment_method, created_by, idempotency_key)
