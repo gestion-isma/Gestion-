@@ -7,8 +7,6 @@ SET customer_id = c.id
 FROM customers c
 WHERE i.company_id = c.company_id
   AND i.customer_id IS NULL
-  AND i.deleted_at IS NULL
-  AND i.cancelled_at IS NULL
   AND LOWER(BTRIM(COALESCE(i.customer_name,''))) = LOWER(BTRIM(c.name))
   AND (SELECT COUNT(*) FROM customers c2
        WHERE c2.company_id = c.company_id
