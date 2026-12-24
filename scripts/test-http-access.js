@@ -222,6 +222,34 @@ async function main() {
   assert.equal(lotCount.rows[0].n, 2, "Chaque réception partielle doit créer son propre lot.");
   check("un paiement fournisseur en espèces sans caisse ouverte est refusé", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 1, paymentMethod: "Espèces" } })).status, 400);
   check("l'ouverture de caisse accepte un solde entier", (await request("/api/cash/open", { cookie: ownerCookie, method: "POST", body: { openingAmount: 1000 } })).status, 201);
+  const stockBeforeInvoiceSale = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const invoiceSale = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-invoice",customerName:"Client test annulation",paid:10,paymentMethod:"Espèces",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
+  check("une facture test est créée avant annulation",invoiceSale.status,200);
+  const invoiceSaleId=invoiceSale.data.id;
+  const invoiceAllocation=await pool.query("SELECT COALESCE(SUM(quantity),0)::numeric quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type='invoice' AND sale_id=$2",[companyA.id,invoiceSaleId]);
+  assert.equal(Number(invoiceAllocation.rows[0].quantity),1,"La facture doit conserver la trace du lot réellement consommé.");
+  const invoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test d’annulation facture"}});
+  check("l’annulation de facture restaure le stock",invoiceCancel.status,200);
+  const stockAfterInvoiceCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterInvoiceCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Le stock doit revenir exactement à sa valeur initiale.");
+  const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture "+invoiceSaleId]);
+  assert.equal(Number(cashRefund.rows[0]?.amount||0),10,"Le remboursement en espèces doit être inscrit comme sortie de caisse.");
+  const duplicateInvoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Deuxième tentative"}});
+  check("une facture ne peut pas être annulée deux fois",duplicateInvoiceCancel.status,409);
+  const stockAfterDuplicateCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterDuplicateCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Une double annulation ne doit pas doubler le stock.");
+
+  const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
+  check("une vente rapide test est créée avant annulation",quickSale.status,201);
+  const quickSaleId=quickSale.data.sale.id;
+  const missingRefundConfirmation=await request("/api/sales/quick-sale/"+quickSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation vente rapide"}});
+  check("un remboursement électronique doit être confirmé",missingRefundConfirmation.status,409);
+  const quickSaleCancel=await request("/api/sales/quick-sale/"+quickSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation vente rapide",refundConfirmed:true}});
+  check("l’annulation d’une vente rapide restaure le stock et ses lots",quickSaleCancel.status,200);
+  const stockAfterQuickCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterQuickCancel.rows[0].stock),Number(stockBeforeQuickSale.rows[0].stock),"La vente rapide annulée doit restaurer exactement le stock.");
+
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" } })).status, 201);
   check("un paiement fournisseur mobile est enregistré sans sortie de caisse", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 20, paymentMethod: "Orange Money" } })).status, 201);
   check("une dépense en espèces est reliée à la caisse", (await request("/api/expenses", { cookie: ownerCookie, method: "POST", body: { label: base + "-expense-cash", amount: 5, category: "Autre", paymentMethod: "Espèces" } })).status, 201);
@@ -229,7 +257,7 @@ async function main() {
   check("un achat payé en espèces est relié à la caisse", (await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, reference: base + "-PUR-CASH", paid: 5, paymentMethod: "Espèces", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 201);
   const tillId = await pool.query("SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL", [companyA.id]);
   const tillOut = await pool.query("SELECT COALESCE(SUM(amount),0)::int total FROM cash_movements WHERE company_id=$1 AND cash_session_id=$2 AND movement_type='out'", [companyA.id, tillId.rows[0].id]);
-  assert.equal(Number(tillOut.rows[0].total), 20, "Seuls les paiements et dépenses en espèces doivent diminuer la caisse.");
+  assert.equal(Number(tillOut.rows[0].total), 30, "Les paiements, dépenses et remboursements en espèces doivent diminuer la caisse.");
   const balances = await request("/api/suppliers/balances", { cookie: ownerCookie });
   check("le relevé fournisseur sépare les avances de la dette", balances.status, 200);
   const supplierBalance = balances.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
@@ -269,6 +297,8 @@ async function main() {
   const exportedBackup = await request("/api/data/export", { cookie: ownerCookie, method: "POST", body: {} });
   check("l'export propriétaire fonctionne", exportedBackup.status, 200);
   assert.ok(Array.isArray(exportedBackup.data.tables.stock_lots), "L'archive doit inclure les lots de stock et leurs dates d'expiration.");
+  assert.ok(Array.isArray(exportedBackup.data.tables.sale_lot_consumptions), "L’archive doit conserver les liens entre les ventes et les lots consommés.");
+  assert.ok(Array.isArray(exportedBackup.data.tables.sale_cancellations), "L’archive doit conserver l’historique des annulations.");
   const afterStock = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [productA.rows[0].id, companyA.id]);
   assert.equal(Number(afterStock.rows[0].stock), Number(beforeStock.rows[0].stock), "Les tests d'accès ne doivent pas modifier le stock.");
   console.log("Tests HTTP d'accès : tous les scénarios réussis.");
@@ -282,6 +312,8 @@ main()
       if (fixture.companyIds.length) {
         // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM supplier_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM cash_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);

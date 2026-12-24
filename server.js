@@ -568,8 +568,8 @@ app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) 
     const [productsResult, salesResult, lowStockResult] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS count, COALESCE(SUM(stock), 0)::float8 AS units FROM products WHERE company_id = $1 AND deleted_at IS NULL`, [cid]),
       pool.query(`SELECT COUNT(*)::int AS count, COALESCE(SUM(total), 0)::float8 AS revenue, COALESCE(SUM(paid), 0)::float8 AS paid FROM (
-                    SELECT total,paid,created_at FROM invoices WHERE company_id=$1
-                    UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1
+                    SELECT total,paid,created_at FROM invoices WHERE company_id=$1 AND cancelled_at IS NULL
+                    UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1 AND cancelled_at IS NULL
                   ) sales WHERE (created_at AT TIME ZONE 'Africa/Conakry')::date=(NOW() AT TIME ZONE 'Africa/Conakry')::date`, [cid]),
       pool.query("SELECT COUNT(*)::int AS count FROM products WHERE company_id = $1 AND deleted_at IS NULL AND stock <= COALESCE(min_stock,5)", [cid])
     ]);
@@ -697,15 +697,17 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     [companyIdValue, productId]
   );
   let remaining = Number(quantity), totalCost = 0;
+  const allocations = [];
   for (const lot of lots.rows) {
     if (remaining <= 0.000001) break;
     const used = Math.min(Number(lot.quantity_remaining), remaining);
     totalCost += used * Number(lot.unit_cost || 0);
+    allocations.push({ lotId: lot.id, quantity: used, unitCost: Number(lot.unit_cost || 0) });
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
   if (remaining > 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et leurs dates d’expiration.');
-  return { totalCost, averageUnitCost: totalCost / Number(quantity) };
+  return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
 }
 
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
@@ -783,6 +785,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const product = prepared.find(x => x.product.id === productId).product;
       const consumption = await consumeStockLots(client, cid, productId, totalQty, product.name);
       actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
+      for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
@@ -808,7 +811,11 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
 });
 
 // Corbeille multi-modules : archivage réversible et isolation stricte par entreprise.
-app.post('/api/trash/:type/:id/archive', requirePermission('audit.view'), async(req,res)=>{const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})});
+app.post('/api/trash/:type/:id/archive', requirePermission('audit.view'), async(req,res)=>{
+ const table=trashTables[req.params.type];if(!table)return res.status(400).json({error:'Type invalide.'});
+ if(table==='invoices'){const sale=await pool.query('SELECT cancelled_at FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL',[Number(req.params.id),companyId(req)]);if(!sale.rowCount)return res.status(404).json({error:'Facture introuvable.'});if(!sale.rows[0].cancelled_at)return res.status(409).json({error:'Annulez d’abord la vente. Une facture active ne peut pas être archivée.'});}
+ const r=await pool.query(`UPDATE ${table} SET deleted_at=NOW(),deleted_by=$3 WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL RETURNING id`,[Number(req.params.id),companyId(req),req.session.user.id]);if(!r.rowCount)return res.status(404).json({error:'Élément introuvable.'});res.json({ok:true})
+});
 app.get('/api/trash', requirePermission('audit.view'), async (req,res)=>{
   const cid=companyId(req);
   try {
@@ -838,13 +845,14 @@ app.delete('/api/trash/:type/:id', requirePermission('audit.view'), async(req,re
     if(table==='invoices'){
       const inv=await pool.query('SELECT id FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!inv.rowCount)return res.status(404).json({error:'Facture introuvable dans la corbeille.'});
-      return res.status(409).json({error:'Suppression définitive bloquée : une facture enregistrée doit être conservée pour protéger la traçabilité comptable et les mouvements de stock. Vous pouvez la restaurer si nécessaire.'});
+      return res.status(409).json({error:'Suppression définitive impossible : les factures, même annulées, sont conservées pour la traçabilité comptable.'});
     }
     if(table==='purchases'){
       const item=await pool.query('SELECT id FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NOT NULL',[Number(req.params.id),companyId(req)]);
       if(!item.rowCount)return res.status(404).json({error:'Achat introuvable dans la corbeille.'});
-      return res.status(409).json({error:'Suppression définitive bloquée : cet achat a modifié le stock et doit rester dans l’historique. Vous pouvez le restaurer si nécessaire.'});
+      return res.status(409).json({error:'Suppression définitive impossible : les achats sont conservés pour la traçabilité des approvisionnements et des paiements.'});
     }
+    if(table==='expenses')return res.status(409).json({error:'Suppression définitive impossible : les dépenses sont conservées pour la traçabilité des sorties d’argent et de caisse.'});
     if(table==='suppliers'){
       const links=await pool.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[Number(req.params.id),companyId(req)]);
       if(links.rows[0].linked)return res.status(409).json({error:'Suppression définitive bloquée : ce fournisseur possède un historique d’achats ou de paiements.'});
@@ -871,7 +879,7 @@ app.delete('/api/trash', requirePermission('audit.view'), async(req,res)=>{
       const rows=await client.query(`SELECT id FROM ${table} WHERE company_id=$1 AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE`,[cid]);
       for(const row of rows.rows){
         // Documents qui portent l'historique comptable/stock : conservation obligatoire.
-        if(table==='invoices'||table==='purchases'){protectedCount++;continue;}
+        if(table==='invoices'||table==='purchases'||table==='expenses'){protectedCount++;continue;}
         if(table==='suppliers'){
           const links=await client.query('SELECT EXISTS(SELECT 1 FROM purchases WHERE supplier_id=$1 AND company_id=$2) OR EXISTS(SELECT 1 FROM supplier_payments WHERE supplier_id=$1 AND company_id=$2) AS linked',[row.id,cid]);
           if(links.rows[0].linked){protectedCount++;continue;}
@@ -1203,7 +1211,7 @@ app.patch('/api/platform/companies/:id/subscription', requirePlatformAdmin, asyn
 });
 
 // Historique commun : les ventes rapides et les factures sont visibles ensemble, sans double comptage.
-app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id) FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
+app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items,cancelled_at FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id),cancelled_at FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
 // Ventes rapides : transaction atomique, stock décrémenté une seule fois, sans facture A4.
 app.get('/api/quick-sales',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT s.*,u.full_name cashier, (SELECT json_agg(json_build_object('product_name',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FROM quick_sale_items i WHERE i.sale_id=s.id) items FROM quick_sales s LEFT JOIN users u ON u.id=s.created_by WHERE s.company_id=$1 ORDER BY s.created_at DESC LIMIT 150`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=>{
@@ -1260,6 +1268,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
      const consumption=await consumeStockLots(client,cid,id,qty,product.name);
      actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
+     for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
@@ -1280,6 +1289,51 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    res.status(500).json({error:'Impossible d’enregistrer cette vente.'});
  }finally{client.release();}
 });
+
+
+ // Annulation des ventes : restitution du stock et des lots dans une transaction unique.
+ app.post('/api/sales/:type/:id/cancel',requirePermission('invoices.create'),async(req,res)=>{
+  const type=String(req.params.type||''),dbType=type==='quick-sale'?'quick_sale':type,id=Number(req.params.id),cid=companyId(req),reason=String(req.body?.reason||'').trim().slice(0,500);
+  if(!['invoice','quick-sale'].includes(type)||!Number.isInteger(id)||id<=0)return res.status(400).json({error:'Vente invalide.'});
+  if(!['Administrateur','Gérant'].includes(req.session.user.role))return res.status(403).json({error:'L’annulation des ventes est réservée à l’administrateur ou au gérant.'});
+  if(!reason)return res.status(400).json({error:'Le motif d’annulation est obligatoire.'});
+  const c=await pool.connect();
+  try{
+   await c.query('BEGIN');const table=type==='invoice'?'invoices':'quick_sales';
+   const sr=await c.query(`SELECT * FROM ${table} WHERE id=$1 AND company_id=$2 FOR UPDATE`,[id,cid]);
+   if(!sr.rowCount)throw new Error('Vente introuvable.');const sale=sr.rows[0];
+   if(sale.cancelled_at)throw new Error('Cette vente est déjà annulée. Le stock ne sera pas restauré une deuxième fois.');
+   let items=[],cashRefund=0,externalRefund=0,refundDetails=[];
+   if(type==='invoice'){
+    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM invoice_items WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    const ps=await c.query('SELECT amount,method FROM invoice_payments WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
+    if(ps.rowCount){for(const p of ps.rows){const n=Number(p.amount);if(p.method==='Espèces')cashRefund+=n;else externalRefund+=n;refundDetails.push({method:p.method,amount:n});}}
+    else if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
+   }else{
+    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM quick_sale_items WHERE sale_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
+   }
+   if(!items.length)throw new Error('Aucun article associé à cette vente : annulation bloquée.');
+   if(externalRefund>0&&req.body?.refundConfirmed!==true)throw new Error('Confirmez que le remboursement du paiement électronique a bien été effectué au client.');
+   let cashSessionId=null;
+   if(cashRefund>0){const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);if(!till.rowCount)throw new Error('Ouvrez une caisse avant d’annuler cette vente payée en espèces.');cashSessionId=till.rows[0].id;await c.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Remboursement annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,cashRefund,req.session.user.id]);}
+   const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.quantity);g.items.push(item);grouped.set(pid,g);}
+   for(const [pid,g] of grouped){
+    const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
+    const alloc=await c.query('SELECT stock_lot_id,quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND product_id=$4 ORDER BY id FOR UPDATE',[cid,dbType,id,pid]);
+    let restored=0;for(const a of alloc.rows){const u=await c.query('UPDATE stock_lots SET quantity_remaining=LEAST(quantity_received,quantity_remaining+$1) WHERE id=$2 AND company_id=$3',[a.quantity,a.stock_lot_id,cid]);if(!u.rowCount)throw new Error('Un lot d’origine est introuvable.');restored+=Number(a.quantity);}
+    let residual=g.quantity-restored;if(residual< -0.000001)throw new Error('Les quantités des lots ne correspondent pas à la vente.');
+    for(const item of g.items){if(residual<=0.000001)break;const q=Math.min(Number(item.quantity),residual);await c.query("INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,NULL,$5,$6)",[cid,pid,q,Number(item.purchase_price||0),'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,req.session.user.id]);residual-=q;}
+    if(residual>0.000001)throw new Error('La quantité totale de stock n’a pas pu être restaurée.');
+    await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
+    await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale_reversal',$3,$4,$5)",[cid,pid,g.quantity,'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id+' — '+reason,req.session.user.id]);
+   }
+   await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
+   await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,dbType,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
+   await c.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'sale.cancel',$3)",[cid,req.session.user.id,JSON.stringify({type,saleId:id,reason,cashRefund,externalRefund})]);
+   await c.query('COMMIT');res.json({ok:true,stockRestored:true,cashRefund,externalRefund,message:'Vente annulée. Le stock a été restauré et les mouvements correctifs enregistrés.'});
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(409).json({error:e.message||'Impossible d’annuler cette vente.'});}finally{c.release();}
+ });
 
 // Annuaire clients et fournisseurs, isolé par entreprise.
 for (const [kind, table] of [['customers','customers'],['suppliers','suppliers']]) {
@@ -1346,7 +1400,7 @@ app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,re
 app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT sm.*,p.name product_name FROM stock_movements sm JOIN products p ON p.id=sm.product_id WHERE sm.company_id=$1 ORDER BY sm.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 app.get('/api/customers/:id/history', requirePermission('customers.view'), async (req,res) => {
   const r=await pool.query(`SELECT i.id,i.invoice_no,i.total,i.paid,i.created_at FROM invoices i
-    WHERE i.company_id=$1 AND LOWER(COALESCE(i.customer_name,''))=LOWER((SELECT name FROM customers WHERE id=$2 AND company_id=$1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
+    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND LOWER(COALESCE(i.customer_name,''))=LOWER((SELECT name FROM customers WHERE id=$2 AND company_id=$1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
   res.json(r.rows);
 });
 app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (req,res) => {
@@ -1465,6 +1519,7 @@ app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(re
    const cid=companyId(req);
    const inv=await client.query('SELECT * FROM invoices WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[Number(req.params.id),cid]);
    if(!inv.rowCount)throw new Error('Facture introuvable.');
+   if(inv.rows[0].cancelled_at)throw new Error('Cette facture est annulée. Aucun paiement supplémentaire ne peut être enregistré.');
    const remaining=Number(inv.rows[0].total)-Number(inv.rows[0].paid);
    if(amount>remaining)throw new Error('Le règlement dépasse le reste à payer.');
    let cashSessionId=null;
@@ -1610,7 +1665,7 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
        return res.status(403).json({error:"Mot de passe actuel incorrect."});
      }
      const tables=[
-       'invoice_payments','supplier_payments','cash_movements',
+       'sale_cancellations','sale_lot_consumptions','invoice_payments','supplier_payments','cash_movements',
        'invoice_items','purchase_items','quick_sale_items',
        'stock_movements','stock_lots',
        'invoices','quick_sales','purchases','expenses',
@@ -1631,7 +1686,7 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
    } finally { client.release(); }
  });
 
-const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_lots','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales'];
+const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_lots','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales','sale_lot_consumptions','sale_cancellations'];
 app.get('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,name,location_type,address,phone,active,created_at FROM company_locations WHERE company_id=$1 ORDER BY name',[companyId(req)]);res.json(r.rows)});
 app.post('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const {name,type='Boutique',address='',phone=''}=req.body||{};if(!String(name||'').trim()||!['Boutique','Agence','Entrepôt','Succursale'].includes(type))return res.status(400).json({error:'Nom et type d’établissement valides obligatoires.'});try{const r=await pool.query('INSERT INTO company_locations(company_id,name,location_type,address,phone) VALUES($1,$2,$3,$4,$5) RETURNING *',[companyId(req),name.trim(),type,address,phone]);await audit(req,'settings.location.create',{id:r.rows[0].id});res.status(201).json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Ce nom d’établissement existe déjà.':'Création impossible.'})}});
 app.patch('/api/settings/locations/:id',requireCompanyAdmin,async(req,res)=>{const {name,type,address,phone,active}=req.body||{};const r=await pool.query('UPDATE company_locations SET name=COALESCE($1,name),location_type=COALESCE($2,location_type),address=COALESCE($3,address),phone=COALESCE($4,phone),active=COALESCE($5,active) WHERE id=$6 AND company_id=$7 RETURNING *',[name??null,type??null,address??null,phone??null,typeof active==='boolean'?active:null,Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Établissement introuvable.'});res.json(r.rows[0])});
@@ -1767,7 +1822,7 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
   const payload=req.body||{},cid=companyId(req);
   if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object'||Array.isArray(payload.tables))
     return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});
-  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','stock_lots','quick_sale_items','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','role_permissions','notification_preferences','app_notifications'];
+  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','stock_lots','quick_sale_items','sale_lot_consumptions','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','sale_cancellations','role_permissions','notification_preferences','app_notifications'];
   const child={
     invoice_items:{invoice_id:'invoices',product_id:'products'},
     purchase_items:{purchase_id:'purchases',product_id:'products'},
@@ -1775,6 +1830,8 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
     invoice_payments:{invoice_id:'invoices',cash_session_id:'cash_sessions',created_by:'users'},
     supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users',cash_session_id:'cash_sessions'},
     stock_lots:{product_id:'products',purchase_id:'purchases',created_by:'users'},
+    sale_lot_consumptions:{product_id:'products',stock_lot_id:'stock_lots'},
+    sale_cancellations:{cancelled_by:'users',cash_session_id:'cash_sessions'},
     stock_movements:{product_id:'products',created_by:'users'},
     cash_movements:{cash_session_id:'cash_sessions',created_by:'users'},
     purchases:{supplier_id:'suppliers',created_by:'users'},
@@ -1822,6 +1879,12 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
             if(!check.rowCount)throw new Error('L’archive référence un élément appartenant à une autre entreprise ou inexistant.');
           }
         }
+        if(['sale_lot_consumptions','sale_cancellations'].includes(table)){
+          const saleTable=row.sale_type==='invoice'?'invoices':row.sale_type==='quick_sale'?'quick_sales':null;
+          if(!saleTable)throw new Error('Type de vente invalide dans l’archive.');
+          const linkedSale=await client.query(`SELECT 1 FROM ${saleTable} WHERE id=$1 AND company_id=$2`,[row.sale_id,cid]);
+          if(!linkedSale.rowCount)throw new Error('L’archive contient une annulation ou un lot lié à une vente inexistante ou étrangère.');
+        }
         if(validColumns.has('company_id')&&Number(row.company_id)!==Number(cid))
           throw new Error('L’archive contient des données d’une autre entreprise.');
         const values=cols.map(k=>row[k]);
@@ -1836,7 +1899,7 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
         restored+=result.rowCount;
       }
     }
-    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_lots','id'],['stock_movements','id'],['role_permissions','id']]){
+    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_lots','id'],['stock_movements','id'],['sale_lot_consumptions','id'],['sale_cancellations','id'],['role_permissions','id']]){
       await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});
     }
     // L'historique et la trace d'audit font partie de la même transaction que la restauration.
@@ -1853,9 +1916,9 @@ app.get('/api/data/backups',requireCompanyAdmin,async(req,res)=>{const r=await p
 app.get('/api/data/summary',requireCompanyAdmin,async(req,res)=>{const counts={};for(const t of SETTINGS_TABLES){const r=await pool.query(`SELECT COUNT(*)::int n FROM ${t} WHERE company_id=$1`,[companyId(req)]);counts[t]=r.rows[0].n}const a=await pool.query('SELECT COUNT(*)::int n FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1',[companyId(req)]);const b=await pool.query('SELECT COUNT(*)::int n FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id WHERE p.company_id=$1',[companyId(req)]);const q=await pool.query('SELECT COUNT(*)::int n FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1',[companyId(req)]);counts.invoice_items=a.rows[0].n;counts.purchase_items=b.rows[0].n;counts.quick_sale_items=q.rows[0].n;res.json(counts)});
 app.get('/api/settings/full',requireCompanyAdmin,async(req,res)=>{const cid=companyId(req);const [company,methods,locations,prefs,sub]=await Promise.all([pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.company_photo_url,'') company_photo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.tax_rate,0) tax_rate,COALESCE(cs.tax_enabled,FALSE) tax_enabled,COALESCE(cs.require_customer_on_invoice,FALSE) require_customer_on_invoice,COALESCE(cs.require_supplier_on_purchase,FALSE) require_supplier_on_purchase,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[cid]),pool.query('SELECT * FROM company_payment_methods WHERE company_id=$1 ORDER BY id',[cid]),pool.query('SELECT * FROM company_locations WHERE company_id=$1 ORDER BY name',[cid]),pool.query('SELECT * FROM notification_preferences WHERE company_id=$1',[cid]),pool.query('SELECT plan,subscription_status,billing_cycle,trial_ends_at,current_period_end,subscription_price_gnf FROM companies WHERE id=$1',[cid])]);res.json({company:company.rows[0],methods:methods.rows,locations:locations.rows,notifications:prefs.rows[0]||null,subscription:sub.rows[0]})});
 
-app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const range=req.query.range==='year'?"date_trunc('year',NOW())":req.query.range==='month'?"date_trunc('month',NOW())":"date_trunc('day',NOW())";const cid=companyId(req);const [sales,expenses,purchases,receivables,stock,margin]=await Promise.all([pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected,COALESCE(SUM(total-paid),0) receivables FROM (SELECT total,paid,created_at FROM invoices WHERE company_id=$1 UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1) s WHERE created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total),0) total FROM purchases WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total-paid),0) total FROM invoices WHERE company_id=$1`,[cid]),pool.query(`SELECT
+app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const range=req.query.range==='year'?"date_trunc('year',NOW())":req.query.range==='month'?"date_trunc('month',NOW())":"date_trunc('day',NOW())";const cid=companyId(req);const [sales,expenses,purchases,receivables,stock,margin]=await Promise.all([pool.query(`SELECT COUNT(*)::int count,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected,COALESCE(SUM(total-paid),0) receivables FROM (SELECT total,paid,created_at FROM invoices WHERE company_id=$1 AND cancelled_at IS NULL UNION ALL SELECT total,paid,created_at FROM quick_sales WHERE company_id=$1 AND cancelled_at IS NULL) s WHERE created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(amount),0) total FROM expenses WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total),0) total FROM purchases WHERE company_id=$1 AND created_at>=${range}`,[cid]),pool.query(`SELECT COALESCE(SUM(total-paid),0) total FROM invoices WHERE company_id=$1 AND cancelled_at IS NULL`,[cid]),pool.query(`SELECT
       (SELECT COUNT(*)::int FROM products WHERE company_id=$1 AND deleted_at IS NULL) AS count,
-      COALESCE((SELECT SUM(CASE WHEN EXISTS(SELECT 1 FROM stock_lots sl WHERE sl.company_id=p.company_id AND sl.product_id=p.id) THEN COALESCE((SELECT SUM(sl2.quantity_remaining*sl2.unit_cost) FROM stock_lots sl2 WHERE sl2.company_id=p.company_id AND sl2.product_id=p.id),0) ELSE p.stock*p.purchase_price END) FROM products p WHERE p.company_id=$1 AND p.deleted_at IS NULL),0) AS valuation`,[cid]),pool.query(`SELECT COALESCE(SUM(margin),0) gross_margin FROM (SELECT ii.line_total-(ii.quantity*ii.purchase_price) margin,i.created_at FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 UNION ALL SELECT qi.line_total-(qi.quantity*qi.purchase_price),qs.created_at FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1) m WHERE created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
+      COALESCE((SELECT SUM(CASE WHEN EXISTS(SELECT 1 FROM stock_lots sl WHERE sl.company_id=p.company_id AND sl.product_id=p.id) THEN COALESCE((SELECT SUM(sl2.quantity_remaining*sl2.unit_cost) FROM stock_lots sl2 WHERE sl2.company_id=p.company_id AND sl2.product_id=p.id),0) ELSE p.stock*p.purchase_price END) FROM products p WHERE p.company_id=$1 AND p.deleted_at IS NULL),0) AS valuation`,[cid]),pool.query(`SELECT COALESCE(SUM(margin),0) gross_margin FROM (SELECT ii.line_total-(ii.quantity*ii.purchase_price) margin,i.created_at FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 AND i.cancelled_at IS NULL UNION ALL SELECT qi.line_total-(qi.quantity*qi.purchase_price),qs.created_at FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1 AND qs.cancelled_at IS NULL) m WHERE created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
 app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.company_photo_url,'') company_photo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
 app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',companyPhotoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});let safeLogoUrl,safeCompanyPhotoUrl;try{safeLogoUrl=validateImageDataUrl(logoUrl,{allowHttps:true,maxBytes:1024*1024});safeCompanyPhotoUrl=validateImageDataUrl(companyPhotoUrl,{allowHttps:true,maxBytes:1200*1024});}catch(e){return res.status(400).json({error:e.message})}try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,company_photo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,company_photo_url=EXCLUDED.company_photo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,safeLogoUrl,safeCompanyPhotoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
 app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);const owner=await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('UPDATE companies SET owner_user_id=$1 WHERE id=$2',[owner.rows[0].id,co.rows[0].id]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
