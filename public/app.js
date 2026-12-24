@@ -568,3 +568,130 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
     if(mobile()&&document.getElementById('settingsSidebar')?.classList.contains('open'))window.ismagPushSubstate('settings-sidebar');
   });
 })();
+
+
+// Espace fournisseurs : accueil et quatre sous-rubriques indépendantes.
+moduleMarkup.suppliers = `
+<div class="section-heading"><div><p class="eyebrow blue">APPROVISIONNEMENT</p><h1>Gestion des fournisseurs</h1><p class="muted">Un espace centralisé pour les fiches, règlements, dettes et documents fournisseurs.</p></div></div>
+<div class="supplier-workspace-nav form-card"><div class="form-actions">
+<button type="button" class="primary" data-supplier-view="home">Accueil</button>
+<button type="button" class="secondary" data-supplier-view="directory">Fiches fournisseurs</button>
+<button type="button" class="secondary" data-supplier-view="payments">Historique des règlements</button>
+<button type="button" class="secondary" data-supplier-view="debts">Gestion des dettes</button>
+<button type="button" class="secondary" data-supplier-view="documents">Documents et contrôles</button>
+</div></div>
+<section data-supplier-panel="home">
+<div class="stats-grid">
+<article class="stat-card"><span>Fournisseurs actifs</span><strong id="supplierStatCount">0</strong></article>
+<article class="stat-card"><span>Total des achats</span><strong id="supplierStatPurchases">0 GNF</strong></article>
+<article class="stat-card"><span>Total réglé</span><strong id="supplierStatPaid">0 GNF</strong></article>
+<article class="stat-card"><span>Dettes restantes</span><strong id="supplierStatDebt">0 GNF</strong></article>
+</div>
+<div class="grid-cards">
+<button type="button" class="form-card" data-supplier-view="directory"><h3>Fiche détaillée de chaque fournisseur</h3><p class="muted">Créer, consulter et mettre à jour les coordonnées et les opérations de chaque fournisseur.</p></button>
+<button type="button" class="form-card" data-supplier-view="payments"><h3>Historique des règlements</h3><p class="muted">Consulter et enregistrer les paiements, avances et versements.</p></button>
+<button type="button" class="form-card" data-supplier-view="debts"><h3>Gestion des dettes</h3><p class="muted">Suivre les soldes dus, les avances et les achats non réglés.</p></button>
+<button type="button" class="form-card" data-supplier-view="documents"><h3>Documents et contrôles</h3><p class="muted">Imprimer les relevés et contrôler les opérations financières.</p></button>
+</div>
+<div class="table-card"><div class="table-toolbar"><h3>Situation récente des fournisseurs</h3></div><div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th>Achats</th><th>Réglé</th><th>Solde</th><th>Action</th></tr></thead><tbody id="supplierHomeRows"></tbody></table></div></div>
+</section>
+<section data-supplier-panel="directory" class="hidden">
+<div class="section-heading"><div><h2>Fiches fournisseurs</h2><p class="muted">Répertoire et informations détaillées.</p></div></div>
+<form class="form-card module-form" id="supplierForm"><h3>Ajouter un fournisseur</h3><div class="form-grid"><label>Nom du fournisseur<input name="name" required></label><label>Téléphone<input name="phone"></label><label>E-mail<input name="email" type="email"></label><label>Adresse<input name="address"></label></div><div class="form-actions"><button class="primary">Enregistrer le fournisseur</button></div></form>
+<div class="table-card"><div class="table-toolbar"><h3>Répertoire des fournisseurs</h3></div><div class="table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>E-mail</th><th>Achats</th><th>Réglé</th><th>Solde</th><th>Actions</th></tr></thead><tbody id="supplierDirectoryRows"></tbody></table></div></div>
+<div id="supplierDetailPanel" class="form-card hidden"><div class="section-heading"><div><h3 id="supplierDetailName">Fiche fournisseur</h3><p class="muted" id="supplierDetailContact"></p></div><button type="button" class="secondary small" data-supplier-close-detail>Fermer</button></div><div class="stats-grid"><article class="stat-card"><span>Achats</span><strong id="supplierDetailPurchases">0 GNF</strong></article><article class="stat-card"><span>Règlements</span><strong id="supplierDetailPaid">0 GNF</strong></article><article class="stat-card"><span>Dette</span><strong id="supplierDetailBalance">0 GNF</strong></article></div><h4>Achats associés</h4><div class="table-wrap"><table><thead><tr><th>Date</th><th>Référence</th><th>Total</th><th>Payé à l'achat</th><th>Reste</th></tr></thead><tbody id="supplierDetailPurchasesRows"></tbody></table></div><h4>Règlements associés</h4><div class="table-wrap"><table><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Note</th></tr></thead><tbody id="supplierDetailPaymentsRows"></tbody></table></div></div>
+</section>
+<section data-supplier-panel="payments" class="hidden">
+<div class="section-heading"><div><h2>Historique des règlements</h2><p class="muted">Enregistrez une avance ou un paiement et consultez toutes les opérations déjà réalisées.</p></div></div>
+<form class="form-card module-form" id="supplierPaymentForm"><h3>Enregistrer un règlement</h3><p class="muted">Un paiement en espèces est automatiquement déduit de la caisse ouverte. Les paiements saisis lors d'un achat figurent également dans cet historique.</p><div class="form-grid"><label>Fournisseur<select name="supplierId" id="supplierSelect" required></select></label><label>Montant (GNF)<input name="amount" type="number" min="1" step="1" required></label><label>Mode de paiement<select name="paymentMethod"><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Visa</option><option>Mastercard</option><option>Virement</option><option>Autre</option></select></label><label>Note / référence<input name="note" maxlength="500"></label></div><div class="form-actions"><button class="primary">Enregistrer le règlement</button></div></form>
+<div class="table-card"><div class="table-toolbar"><h3>Tous les règlements</h3><input type="search" id="supplierPaymentsSearch" placeholder="Rechercher un fournisseur ou une référence"></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Fournisseur</th><th>Montant</th><th>Mode</th><th>Note</th><th>Origine</th></tr></thead><tbody id="supplierPaymentsRows"></tbody></table></div><div id="supplierPaymentsEmpty" class="empty-state hidden">Aucun règlement enregistré.</div></div>
+</section>
+<section data-supplier-panel="debts" class="hidden">
+<div class="section-heading"><div><h2>Gestion des dettes</h2><p class="muted">Visualisez les montants dus et les avances disponibles par fournisseur.</p></div></div>
+<div class="stats-grid"><article class="stat-card"><span>Dettes totales</span><strong id="supplierDebtTotal">0 GNF</strong></article><article class="stat-card"><span>Avances disponibles</span><strong id="supplierAdvanceTotal">0 GNF</strong></article></div>
+<div class="table-card"><div class="table-toolbar"><h3>État des comptes fournisseurs</h3></div><div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th>Total achats</th><th>Total réglé</th><th>Dette restante</th><th>Avance</th><th>État</th><th>Action</th></tr></thead><tbody id="supplierDebtsRows"></tbody></table></div></div>
+<p class="muted">Les soldes sont calculés à partir des achats et des règlements enregistrés. Les avances ne sont pas automatiquement affectées à un achat : elles restent visibles comme crédit fournisseur.</p>
+</section>
+<section data-supplier-panel="documents" class="hidden">
+<div class="section-heading"><div><h2>Documents et contrôles</h2><p class="muted">Préparez des relevés fournisseurs et contrôlez les totaux enregistrés.</p></div></div>
+<div class="form-card"><h3>Relevé fournisseur</h3><div class="form-grid"><label>Fournisseur<select id="supplierStatementSelect"></select></label><label>Date de début<input type="date" id="supplierStatementFrom"></label><label>Date de fin<input type="date" id="supplierStatementTo"></label></div><div class="form-actions"><button type="button" class="primary" id="supplierPrintStatement">Imprimer le relevé</button><button type="button" class="secondary" id="supplierExportPayments">Exporter les règlements CSV</button></div></div>
+<div class="table-card"><div class="table-toolbar"><h3>Contrôles de cohérence</h3></div><div id="supplierControlSummary" class="form-card"><p class="muted">Chargement des contrôles…</p></div></div>
+</section>`;
+const supplierBaseEnsure=ensureModulePage;
+ensureModulePage=function(page){
+ const el=supplierBaseEnsure(page);
+ if(page==='suppliers'&&!el.dataset.supplierWorkspaceWired){
+  el.dataset.supplierWorkspaceWired='1';
+  const show=view=>{
+   el.querySelectorAll('[data-supplier-panel]').forEach(p=>p.classList.toggle('hidden',p.dataset.supplierPanel!==view));
+   el.querySelectorAll('[data-supplier-view]').forEach(b=>b.classList.toggle('primary',b.dataset.supplierView===view));
+   el.querySelectorAll('[data-supplier-view]').forEach(b=>b.classList.toggle('secondary',b.dataset.supplierView!==view));
+   el.dataset.supplierView=view;
+   if(window.ismagPushSubstate)window.ismagPushSubstate('supplier-'+view);
+  };
+  el.addEventListener('click',async e=>{
+   const nav=e.target.closest('[data-supplier-view]');
+   if(nav){show(nav.dataset.supplierView);return}
+   if(e.target.closest('[data-supplier-close-detail]')){el.querySelector('#supplierDetailPanel').classList.add('hidden');return}
+   const detail=e.target.closest('[data-supplier-detail]');
+   if(detail){try{
+    const id=Number(detail.dataset.supplierDetail);
+    const [balances,purchases,payments]=await Promise.all([api('/api/suppliers/balances'),api('/api/purchases'),api('/api/supplier-payments')]);
+    const supplier=balances.find(x=>Number(x.id)===id);if(!supplier)throw new Error('Fournisseur introuvable.');
+    const ownPurchases=purchases.filter(x=>Number(x.supplier_id)===id),ownPayments=payments.filter(x=>Number(x.supplier_id)===id);
+    el.querySelector('#supplierDetailName').textContent=supplier.name;
+    el.querySelector('#supplierDetailContact').textContent=[supplier.phone,supplier.email,supplier.address].filter(Boolean).join(' · ')||'Aucune coordonnée renseignée';
+    el.querySelector('#supplierDetailPurchases').textContent=money(supplier.purchases_total);
+    el.querySelector('#supplierDetailPaid').textContent=money(supplier.payments_total);
+    el.querySelector('#supplierDetailBalance').textContent=Number(supplier.balance)>0?money(supplier.balance):Number(supplier.advance)>0?'Avance : '+money(supplier.advance):'Soldé';
+    el.querySelector('#supplierDetailPurchasesRows').innerHTML=ownPurchases.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+esc(x.reference||'—')+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(Math.max(0,Number(x.total)-Number(x.paid)))+'</td></tr>').join('')||'<tr><td colspan="5">Aucun achat associé.</td></tr>';
+    el.querySelector('#supplierDetailPaymentsRows').innerHTML=ownPayments.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleString('fr-FR')+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.payment_method||'—')+'</td><td>'+esc(x.note||'—')+'</td></tr>').join('')||'<tr><td colspan="4">Aucun règlement associé.</td></tr>';
+    el.querySelector('#supplierDetailPanel').classList.remove('hidden');el.querySelector('#supplierDetailPanel').scrollIntoView({behavior:'smooth',block:'start'});
+   }catch(err){toast(err.message,true)}return}
+  });
+  el.querySelector('#supplierPaymentsSearch')?.addEventListener('input',e=>{const q=e.target.value.toLocaleLowerCase('fr');el.querySelectorAll('#supplierPaymentsRows tr').forEach(tr=>tr.hidden=!tr.textContent.toLocaleLowerCase('fr').includes(q))});
+  el.querySelector('#supplierPrintStatement')?.addEventListener('click',()=>printSupplierStatement(el));
+  el.querySelector('#supplierExportPayments')?.addEventListener('click',()=>exportSupplierPayments(el));
+ }
+ return el;
+};
+function printSupplierStatement(el){
+ const id=Number(el.querySelector('#supplierStatementSelect').value),from=el.querySelector('#supplierStatementFrom').value,to=el.querySelector('#supplierStatementTo').value;
+ Promise.all([api('/api/suppliers/balances'),api('/api/purchases'),api('/api/supplier-payments'),api('/api/settings')]).then(([ss,pp,pa,settings])=>{
+  const s=ss.find(x=>Number(x.id)===id);if(!s)throw new Error('Sélectionnez un fournisseur.');
+  const inRange=d=>(!from||d>=from)&&(!to||d<=to);
+  const purchases=pp.filter(x=>Number(x.supplier_id)===id&&inRange(String(x.created_at).slice(0,10)));
+  const payments=pa.filter(x=>Number(x.supplier_id)===id&&inRange(String(x.created_at).slice(0,10)));
+  const w=window.open('','_blank');if(!w)throw new Error('Autorisez les fenêtres contextuelles pour imprimer.');
+  w.document.write('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Relevé fournisseur</title><style>body{font:13px Arial;padding:24px;color:#17283c}table{width:100%;border-collapse:collapse;margin:18px 0}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}h1{color:#173b66}</style><h1>'+esc(settings.legal_name||settings.name||'Entreprise')+'</h1><h2>Relevé fournisseur : '+esc(s.name)+'</h2><p>Période : '+esc(from||'Début')+' au '+esc(to||'Aujourd’hui')+'</p><h3>Achats</h3><table><tr><th>Date</th><th>Référence</th><th>Total</th><th>Payé à l’achat</th></tr>'+purchases.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+esc(x.reference||'—')+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td></tr>').join('')+'</table><h3>Règlements</h3><table><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Note</th></tr>'+payments.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleDateString('fr-FR')+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.payment_method||'—')+'</td><td>'+esc(x.note||'—')+'</td></tr>').join('')+'</table><h3>Solde actuel : '+money(s.balance)+'</h3><script>window.onload=()=>window.print()<\\/script></html>');w.document.close();
+ }).catch(err=>toast(err.message,true));
+}
+async function exportSupplierPayments(el){
+ try{const [payments,from,to]=await Promise.all([api('/api/supplier-payments'),Promise.resolve(el.querySelector('#supplierStatementFrom').value),Promise.resolve(el.querySelector('#supplierStatementTo').value)]);const inRange=d=>(!from||d>=from)&&(!to||d<=to);const rows=[['Date','Fournisseur','Montant GNF','Mode','Note'],...payments.filter(x=>inRange(String(x.created_at).slice(0,10))).map(x=>[new Date(x.created_at).toLocaleString('fr-FR'),x.supplier_name,x.amount,x.payment_method||'',x.note||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\\r\\n');const url=URL.createObjectURL(new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='reglements-fournisseurs.csv';a.click();URL.revokeObjectURL(url);toast('Export des règlements prêt.')}catch(e){toast(e.message,true)}
+}
+const supplierPreviousLoad=loadModule;
+loadModule=async function(page){
+ const result=await supplierPreviousLoad(page);
+ if(page!=='suppliers')return result;
+ const el=document.getElementById('suppliersPage');
+ try{
+  const [ss,pp,pa]=await Promise.all([api('/api/suppliers/balances'),api('/api/purchases'),api('/api/supplier-payments')]);
+  const sum=(key)=>ss.reduce((n,x)=>n+Number(x[key]||0),0);
+  el.querySelector('#supplierStatCount').textContent=ss.length;
+  el.querySelector('#supplierStatPurchases').textContent=money(sum('purchases_total'));
+  el.querySelector('#supplierStatPaid').textContent=money(sum('payments_total'));
+  el.querySelector('#supplierStatDebt').textContent=money(sum('balance'));
+  const row=x=>'<tr><td>'+esc(x.name)+'</td><td>'+money(x.purchases_total)+'</td><td>'+money(x.payments_total)+'</td><td>'+(Number(x.balance)>0?money(x.balance):Number(x.advance)>0?'Avance : '+money(x.advance):'Soldé')+'</td><td><button type="button" class="secondary small" data-supplier-detail="'+x.id+'">Ouvrir la fiche</button></td></tr>';
+  el.querySelector('#supplierHomeRows').innerHTML=ss.slice(0,8).map(row).join('')||'<tr><td colspan="5">Aucun fournisseur enregistré.</td></tr>';
+  el.querySelector('#supplierDirectoryRows').innerHTML=ss.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.phone||'—')+'</td><td>'+esc(x.email||'—')+'</td><td>'+money(x.purchases_total)+'</td><td>'+money(x.payments_total)+'</td><td>'+(Number(x.balance)>0?money(x.balance):Number(x.advance)>0?'Avance : '+money(x.advance):'Soldé')+'</td><td><button type="button" class="secondary small" data-supplier-detail="'+x.id+'">Détails</button> <button type="button" class="secondary small" data-archive-type="Fournisseur" data-archive-id="'+x.id+'">Corbeille</button></td></tr>').join('')||'<tr><td colspan="7">Aucun fournisseur enregistré.</td></tr>';
+  const options=ss.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')||'<option value="">Aucun fournisseur</option>';
+  el.querySelector('#supplierSelect').innerHTML=options;el.querySelector('#supplierStatementSelect').innerHTML=options;
+  el.querySelector('#supplierPaymentsRows').innerHTML=pa.map(x=>'<tr><td>'+new Date(x.created_at).toLocaleString('fr-FR')+'</td><td>'+esc(x.supplier_name||'—')+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.payment_method||'—')+'</td><td>'+esc(x.note||'—')+'</td><td>'+(x.purchase_id?'Achat':'Règlement direct')+'</td></tr>').join('');
+  el.querySelector('#supplierPaymentsEmpty').classList.toggle('hidden',pa.length>0);
+  el.querySelector('#supplierDebtTotal').textContent=money(sum('balance'));el.querySelector('#supplierAdvanceTotal').textContent=money(sum('advance'));
+  el.querySelector('#supplierDebtsRows').innerHTML=ss.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+money(x.purchases_total)+'</td><td>'+money(x.payments_total)+'</td><td>'+money(x.balance)+'</td><td>'+money(x.advance)+'</td><td>'+(Number(x.balance)>0?'À régler':Number(x.advance)>0?'Créditeur':'Soldé')+'</td><td><button type="button" class="secondary small" data-supplier-detail="'+x.id+'">Consulter</button></td></tr>').join('')||'<tr><td colspan="7">Aucun compte fournisseur.</td></tr>';
+  const purchaseTotal=pp.reduce((n,x)=>n+Number(x.total||0),0),paymentTotal=pa.reduce((n,x)=>n+Number(x.amount||0),0);
+  el.querySelector('#supplierControlSummary').innerHTML='<p>Achats recensés : <b>'+money(purchaseTotal)+'</b></p><p>Règlements recensés : <b>'+money(paymentTotal)+'</b></p><p>Fournisseurs avec une dette : <b>'+ss.filter(x=>Number(x.balance)>0).length+'</b></p><p>Fournisseurs avec une avance : <b>'+ss.filter(x=>Number(x.advance)>0).length+'</b></p><p class="muted">Les totaux affichés sont calculés à partir des données enregistrées dans l’entreprise. Aucun paiement n’est créé par cet écran.</p>';
+ }catch(e){toast('Impossible de charger le tableau de bord fournisseurs : '+e.message,true)}
+ return result;
+};
