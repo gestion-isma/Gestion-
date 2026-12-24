@@ -232,7 +232,7 @@ async function main() {
   check("l’annulation de facture restaure le stock",invoiceCancel.status,200);
   const stockAfterInvoiceCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterInvoiceCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Le stock doit revenir exactement à sa valeur initiale.");
-  const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture #"+invoiceSaleId]);
+  const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture "+invoiceSaleId]);
   assert.equal(Number(cashRefund.rows[0]?.amount||0),10,"Le remboursement en espèces doit être inscrit comme sortie de caisse.");
   const duplicateInvoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Deuxième tentative"}});
   check("une facture ne peut pas être annulée deux fois",duplicateInvoiceCancel.status,409);
