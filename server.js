@@ -714,7 +714,7 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
 }
 
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
-  const { customerName, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
+  const { customerName, customerId = null, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
   const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
   if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:"Mode de paiement invalide."});
   const requestKey = String(req.body?.requestKey || '').trim();
@@ -766,10 +766,16 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const prefixResult = await client.query('SELECT COALESCE(invoice_prefix, $2) AS prefix FROM company_settings WHERE company_id=$1', [cid, 'GES']);
     const invoicePrefix = String(prefixResult.rows[0]?.prefix || 'GES').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,12) || 'GES';
     const invoiceNo = `${invoicePrefix}-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
+    let resolvedCustomerId=null,resolvedCustomerName=String(customerName||"Client comptoir").trim()||"Client comptoir";
+    if(customerId!==null&&customerId!==""){
+      const customer=await client.query("SELECT id,name FROM customers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR SHARE",[Number(customerId),cid]);
+      if(!customer.rowCount)throw new Error("Le client sélectionné est introuvable dans cette entreprise.");
+      resolvedCustomerId=customer.rows[0].id;resolvedCustomerName=customer.rows[0].name;
+    }
     const invoiceResult = await client.query(
-      `INSERT INTO invoices (company_id, invoice_no, customer_name, subtotal, discount, total, paid, payment_method, created_by, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-      [cid, invoiceNo, customerName || "Client comptoir", subtotal, reduction, total, received, paymentMethod, req.session.user.id, requestKey]
+      `INSERT INTO invoices (company_id, invoice_no, customer_name, customer_id, subtotal, discount, total, paid, payment_method, created_by, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [cid, invoiceNo, resolvedCustomerName, resolvedCustomerId, subtotal, reduction, total, received, paymentMethod, req.session.user.id, requestKey]
     );
     const invoiceId = invoiceResult.rows[0].id;
     if (received > 0) {
@@ -1486,7 +1492,7 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
    FROM customers c LEFT JOIN LATERAL(
     SELECT SUM(total) total,SUM(paid) paid,MAX(created_at) last_invoice_at,COUNT(*) invoice_count
     FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL
-     AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM(c.name))
+     AND (customer_id=c.id OR (customer_id IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM(c.name)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM(c.name)))=1))
    ) i ON TRUE WHERE c.company_id=$1 AND c.deleted_at IS NULL ORDER BY c.name`,[cid]);res.json(r.rows);
   }catch(e){console.error('Synthèse clients :',e);res.status(500).json({error:'Impossible de calculer les comptes clients.'})}
  });
@@ -1504,8 +1510,8 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
    const customer=await pool.query('SELECT id,name,phone,email,address,created_at FROM customers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL',[id,cid]);if(!customer.rowCount)return res.status(404).json({error:'Client introuvable.'});
    const name=customer.rows[0].name;
    const [invoices,payments]=await Promise.all([
-    pool.query(`SELECT id,invoice_no,total,paid,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM($2)) ORDER BY created_at DESC`,[cid,name]),
-    pool.query(`SELECT ip.id,ip.invoice_id,ip.amount,ip.method,ip.note,ip.created_at,i.invoice_no FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM($2)) ORDER BY ip.created_at DESC,ip.id DESC`,[cid,name])
+    pool.query(`SELECT id,invoice_no,total,paid,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL AND (customer_id=$3 OR (customer_id IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM($2)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM($2)))=1)) ORDER BY created_at DESC`,[cid,name,id]),
+    pool.query(`SELECT ip.id,ip.invoice_id,ip.amount,ip.method,ip.note,ip.created_at,i.invoice_no FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM($2)) ORDER BY ip.created_at DESC,ip.id DESC`,[cid,name,id])
    ]);
    const total=invoices.rows.reduce((n,x)=>n+Number(x.total||0),0),paid=invoices.rows.reduce((n,x)=>n+Number(x.paid||0),0);
    res.json({customer:customer.rows[0],invoices:invoices.rows,payments:payments.rows,total,paid,balance:Math.max(0,total-paid)});
