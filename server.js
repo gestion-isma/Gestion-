@@ -602,14 +602,18 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
     const cid=companyId(req);
     const company=await client.query("SELECT next_product_code FROM companies WHERE id=$1 FOR UPDATE",[cid]);
     if(!company.rowCount)throw new Error("Entreprise introuvable.");
-    const sequence=Math.max(2,Number(company.rows[0].next_product_code)||2);
-    const generatedCode=String(sequence).padStart(3,"0");
+    let sequence=Math.max(2,Number(company.rows[0].next_product_code)||2);
+    let generatedCode=String(sequence).padStart(3,"0");
+    if(!productCode){
+      let generatedExists=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(product_code))=LOWER($2) LIMIT 1",[cid,generatedCode]);
+      while(generatedExists.rowCount){sequence++;generatedCode=String(sequence).padStart(3,"0");generatedExists=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(product_code))=LOWER($2) LIMIT 1",[cid,generatedCode]);}
+    }
     const finalCode=String(productCode||generatedCode).trim();
     const finalSku=String(sku||"").trim();
-    if(!finalCode)return res.status(400).json({error:"Le code produit est obligatoire."});
+    if(!finalCode){await client.query("ROLLBACK");return res.status(400).json({error:"Le code produit est obligatoire."});}
     const duplicate=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND (LOWER(BTRIM(product_code))=LOWER($2) OR ($3<>'' AND LOWER(BTRIM(COALESCE(sku,'')))=LOWER($3))) LIMIT 1",[cid,finalCode,finalSku]);
-    if(duplicate.rowCount)return res.status(409).json({error:"Ce code produit ou cette référence existe déjà dans votre entreprise."});
-    if(!productCode)await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
+    if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Ce code produit ou cette référence existe déjà dans votre entreprise."});}
+    await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
     const result=await client.query(
       `INSERT INTO products(company_id,product_code,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0) RETURNING *`,
