@@ -595,14 +595,18 @@ const previousLoadModule=loadModule;loadModule=async function(page){if(page==='t
 // Espace fournisseurs : accueil et quatre sous-rubriques indépendantes.
 moduleMarkup.suppliers = `
 <div class="section-heading"><div><p class="eyebrow blue">APPROVISIONNEMENT</p><h1>Gestion des fournisseurs</h1><p class="muted">Un espace centralisé pour les fiches, règlements, dettes et documents fournisseurs.</p></div></div>
-<div class="supplier-workspace-nav form-card"><div class="form-actions">
-<button type="button" class="primary" data-supplier-view="home">Accueil</button>
-<button type="button" class="secondary" data-supplier-view="directory">Fiches fournisseurs</button>
-<button type="button" class="secondary" data-supplier-view="payments">Historique des règlements</button>
-<button type="button" class="secondary" data-supplier-view="debts">Gestion des dettes</button>
-<button type="button" class="secondary" data-supplier-view="documents">Documents et contrôles</button>
-</div></div>
+<div class="customer-workspace-layout supplier-workspace-layout"><aside class="customer-workspace-nav" aria-label="Navigation Fournisseurs"><p class="customer-nav-caption">ESPACE FOURNISSEURS</p>
+<button type="button" class="primary" data-supplier-view="home"><span class="customer-nav-icon">⌂</span><span>Accueil</span></button>
+<button type="button" class="secondary" data-supplier-view="directory"><span class="customer-nav-icon">♙</span><span>Fiches fournisseurs</span></button>
+<button type="button" class="secondary" data-supplier-view="payments"><span class="customer-nav-icon">↗</span><span>Historique des règlements</span></button>
+<button type="button" class="secondary" data-supplier-view="debts"><span class="customer-nav-icon">◷</span><span>Gestion des dettes</span></button>
+<button type="button" class="secondary" data-supplier-view="documents"><span class="customer-nav-icon">▤</span><span>Documents et contrôles</span></button></aside><div class="customer-workspace-content">
 <section data-supplier-panel="home">
+<div class="customer-shortcuts" aria-label="Raccourcis Fournisseurs">
+<button type="button" class="customer-shortcut-card" data-supplier-view="directory"><span class="customer-shortcut-icon">♙</span><span><strong>Fiches fournisseurs</strong><small>Consulter et créer les fournisseurs</small></span><span class="customer-shortcut-arrow">›</span></button>
+<button type="button" class="customer-shortcut-card" data-supplier-view="payments"><span class="customer-shortcut-icon">↗</span><span><strong>Règlements</strong><small>Voir les paiements et avances</small></span><span class="customer-shortcut-arrow">›</span></button>
+<button type="button" class="customer-shortcut-card" data-supplier-view="debts"><span class="customer-shortcut-icon">◷</span><span><strong>Dettes fournisseurs</strong><small>Suivre les montants à régler</small></span><span class="customer-shortcut-arrow">›</span></button>
+<button type="button" class="customer-shortcut-card" data-supplier-view="documents"><span class="customer-shortcut-icon">▤</span><span><strong>Documents et contrôles</strong><small>Relevés et vérifications</small></span><span class="customer-shortcut-arrow">›</span></button></div>
 <div class="stats-grid">
 <article class="stat-card"><span>Fournisseurs actifs</span><strong id="supplierStatCount">0</strong></article>
 <article class="stat-card"><span>Total des achats</span><strong id="supplierStatPurchases">0 GNF</strong></article>
@@ -638,7 +642,7 @@ moduleMarkup.suppliers = `
 <div class="section-heading"><div><h2>Documents et contrôles</h2><p class="muted">Préparez des relevés fournisseurs et contrôlez les totaux enregistrés.</p></div></div>
 <div class="form-card"><h3>Relevé fournisseur</h3><div class="form-grid"><label>Fournisseur<select id="supplierStatementSelect"></select></label><label>Date de début<input type="date" id="supplierStatementFrom"></label><label>Date de fin<input type="date" id="supplierStatementTo"></label></div><div class="form-actions"><button type="button" class="primary" id="supplierPrintStatement">Imprimer le relevé</button><button type="button" class="secondary" id="supplierExportPayments">Exporter les règlements CSV</button></div></div>
 <div class="table-card"><div class="table-toolbar"><h3>Contrôles de cohérence</h3></div><div id="supplierControlSummary" class="form-card"><p class="muted">Chargement des contrôles…</p></div></div>
-</section>`;
+</section></div></div>`;
 // Compatibilité avec le chargeur historique du module fournisseurs.
 moduleMarkup.suppliers += '<div class="hidden"><table><tbody id="moduleRows"></tbody></table></div>';
 const supplierBaseEnsure=ensureModulePage;
@@ -648,10 +652,8 @@ ensureModulePage=function(page){
   el.dataset.supplierWorkspaceWired='1';
   const show=view=>{
    el.querySelectorAll('[data-supplier-panel]').forEach(p=>p.classList.toggle('hidden',p.dataset.supplierPanel!==view));
-   el.querySelectorAll('[data-supplier-view]').forEach(b=>b.classList.toggle('primary',b.dataset.supplierView===view));
-   el.querySelectorAll('[data-supplier-view]').forEach(b=>b.classList.toggle('secondary',b.dataset.supplierView!==view));
+   el.querySelectorAll('[data-supplier-view]').forEach(b=>{const active=b.dataset.supplierView===view;b.classList.toggle('primary',active);b.classList.toggle('secondary',!active)});
    el.dataset.supplierView=view;
-   if(window.ismagPushSubstate)window.ismagPushSubstate('supplier-'+view);
   };
   el.addEventListener('click',async e=>{
    const nav=e.target.closest('[data-supplier-view]');
