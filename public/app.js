@@ -617,6 +617,8 @@ moduleMarkup.suppliers = `
 <div class="form-card"><h3>Relevé fournisseur</h3><div class="form-grid"><label>Fournisseur<select id="supplierStatementSelect"></select></label><label>Date de début<input type="date" id="supplierStatementFrom"></label><label>Date de fin<input type="date" id="supplierStatementTo"></label></div><div class="form-actions"><button type="button" class="primary" id="supplierPrintStatement">Imprimer le relevé</button><button type="button" class="secondary" id="supplierExportPayments">Exporter les règlements CSV</button></div></div>
 <div class="table-card"><div class="table-toolbar"><h3>Contrôles de cohérence</h3></div><div id="supplierControlSummary" class="form-card"><p class="muted">Chargement des contrôles…</p></div></div>
 </section>`;
+// Compatibilité avec le chargeur historique du module fournisseurs.
+moduleMarkup.suppliers += '<div class="hidden"><table><tbody id="moduleRows"></tbody></table></div>';
 const supplierBaseEnsure=ensureModulePage;
 ensureModulePage=function(page){
  const el=supplierBaseEnsure(page);
