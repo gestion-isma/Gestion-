@@ -247,6 +247,7 @@ async function main() {
 
   await pool.query("UPDATE stock_lots SET quantity_remaining=0 WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const quickMovementBefore=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
   check("une vente rapide test est créée avant annulation",quickSale.status,201);
   const quickSaleId=quickSale.data.sale.id;
@@ -259,6 +260,8 @@ async function main() {
   assert.equal(Number(stockAfterQuickCancel.rows[0].stock),Number(stockBeforeQuickSale.rows[0].stock),"La vente rapide annulée doit restaurer exactement le stock.");
   const quickLotCount=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(quickLotCount.rows[0].n),Number(lotCountAfterInvoiceCancel.rows[0].n),"L’annulation de vente rapide ne doit pas créer de doublon de lot.");
+  const quickMovementAfter=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  assert.equal(Number(quickMovementAfter.rows[0].n),Number(quickMovementBefore.rows[0].n)+1,"L’annulation de vente rapide ne doit ajouter aucun mouvement : seul le mouvement initial de vente doit rester.");
 
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" } })).status, 201);
   check("un paiement fournisseur mobile est enregistré sans sortie de caisse", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, amount: 20, paymentMethod: "Orange Money" } })).status, 201);
