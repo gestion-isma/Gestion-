@@ -722,7 +722,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: "Ajoutez au moins un produit à la facture." });
   const cid = companyId(req);
   const invoicePrefs=await pool.query("SELECT require_customer_on_invoice FROM company_settings WHERE company_id=$1",[cid]);
-  if(invoicePrefs.rows[0]?.require_customer_on_invoice&&!String(customerName||"").trim())return res.status(400).json({error:"Le paramétrage exige un nom de client sur chaque facture."});
+  if(invoicePrefs.rows[0]?.require_customer_on_invoice&&!String(customerName||"").trim()&&!customerId)return res.status(400).json({error:"Le paramétrage exige un nom de client sur chaque facture."});
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
