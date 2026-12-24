@@ -1362,7 +1362,16 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
    for(const entry of items){
      const itemId=Number(entry.purchaseItemId),quantity=Number(entry.quantity),expiry=entry.expiryDate?String(entry.expiryDate):null;
      if(!Number.isInteger(itemId)||itemId<=0||!Number.isInteger(quantity)||quantity<=0)throw new Error('Chaque article doit avoir une quantité entière positive.');
-     if(expiry&&(!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry)||expiry<new Date().toISOString().slice(0,10)))throw new Error('Une date d’expiration est invalide ou déjà dépassée.');
+     if(expiry){
+       const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(expiry);
+       const today=new Date().toISOString().slice(0,10);
+       if(!match)throw new Error('La date d’expiration doit être au format AAAA-MM-JJ.');
+       const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+       const calendarDate=new Date(Date.UTC(year,month-1,day));
+       if(calendarDate.getUTCFullYear()!==year||calendarDate.getUTCMonth()!==month-1||calendarDate.getUTCDate()!==day)
+         throw new Error('La date d’expiration saisie n’existe pas.');
+       if(expiry<today)throw new Error('Ce lot est déjà expiré. Choisissez une date égale ou postérieure à aujourd’hui.');
+     }
      const item=await c.query(`SELECT pi.id,pi.product_id,pi.product_name,pi.quantity,pi.quantity_received,pi.unit_cost,p.name AS current_product_name
        FROM purchase_items pi JOIN products p ON p.id=pi.product_id AND p.company_id=pi.company_id
        WHERE pi.id=$1 AND pi.purchase_id=$2 AND pi.company_id=$3 AND p.deleted_at IS NULL FOR UPDATE OF pi,p`,[itemId,purchaseId,cid]);
