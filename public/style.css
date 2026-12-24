@@ -971,3 +971,6 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 @media(prefers-reduced-motion:reduce){
  .public-nav a,.feature-grid article{transition:none}
 }
+
+/* Espace Clients : navigation compacte et adaptée aux petits écrans. */
+.customer-workspace-nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 20px}.customer-workspace-nav button{flex:0 0 auto;min-height:40px}.customer-workspace-nav button:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:2px}

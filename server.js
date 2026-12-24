@@ -714,15 +714,16 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
 }
 
 app.post("/api/invoices", requirePermission("invoices.create"), async (req, res) => {
-  const { customerName, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
+  const { customerName, customerId = null, dueDate = null, discount = 0, paid = 0, paymentMethod = "Espèces", items } = req.body || {};
   const allowedPaymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
   if(!allowedPaymentMethods.includes(paymentMethod))return res.status(400).json({error:"Mode de paiement invalide."});
+  if(dueDate!==null&&dueDate!==''&&(!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate))||Number.isNaN(Date.parse(String(dueDate)+'T00:00:00Z'))||new Date(String(dueDate)+'T00:00:00Z').toISOString().slice(0,10)!==String(dueDate)))return res.status(400).json({error:"La date d’échéance est invalide."});
   const requestKey = String(req.body?.requestKey || '').trim();
   if (!requestKey || requestKey.length > 100) return res.status(400).json({ error: "Clé de requête invalide. Veuillez réessayer." });
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: "Ajoutez au moins un produit à la facture." });
   const cid = companyId(req);
   const invoicePrefs=await pool.query("SELECT require_customer_on_invoice FROM company_settings WHERE company_id=$1",[cid]);
-  if(invoicePrefs.rows[0]?.require_customer_on_invoice&&!String(customerName||"").trim())return res.status(400).json({error:"Le paramétrage exige un nom de client sur chaque facture."});
+  if(invoicePrefs.rows[0]?.require_customer_on_invoice&&!String(customerName||"").trim()&&!customerId)return res.status(400).json({error:"Le paramétrage exige un nom de client sur chaque facture."});
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -766,10 +767,19 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const prefixResult = await client.query('SELECT COALESCE(invoice_prefix, $2) AS prefix FROM company_settings WHERE company_id=$1', [cid, 'GES']);
     const invoicePrefix = String(prefixResult.rows[0]?.prefix || 'GES').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,12) || 'GES';
     const invoiceNo = `${invoicePrefix}-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
+    let resolvedCustomerId=null,resolvedCustomerName=String(customerName||"Client comptoir").trim()||"Client comptoir";
+    if(customerId!==null&&customerId!==""){
+      const customer=await client.query("SELECT id,name FROM customers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR SHARE",[Number(customerId),cid]);
+      if(!customer.rowCount)throw new Error("Le client sélectionné est introuvable dans cette entreprise.");
+      resolvedCustomerId=customer.rows[0].id;resolvedCustomerName=customer.rows[0].name;
+    }else if(resolvedCustomerName!=="Client comptoir"){
+      const matches=await client.query("SELECT id,name FROM customers WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(name))=LOWER(BTRIM($2)) ORDER BY id LIMIT 2",[cid,resolvedCustomerName]);
+      if(matches.rowCount===1){resolvedCustomerId=matches.rows[0].id;resolvedCustomerName=matches.rows[0].name;}
+    }
     const invoiceResult = await client.query(
-      `INSERT INTO invoices (company_id, invoice_no, customer_name, subtotal, discount, total, paid, payment_method, created_by, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-      [cid, invoiceNo, customerName || "Client comptoir", subtotal, reduction, total, received, paymentMethod, req.session.user.id, requestKey]
+      `INSERT INTO invoices (company_id, invoice_no, customer_name, customer_id, due_date, subtotal, discount, total, paid, payment_method, created_by, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [cid, invoiceNo, resolvedCustomerName, resolvedCustomerId, dueDate||null, subtotal, reduction, total, received, paymentMethod, req.session.user.id, requestKey]
     );
     const invoiceId = invoiceResult.rows[0].id;
     if (received > 0) {
@@ -1472,9 +1482,49 @@ app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,re
  finally{c.release();}
 });
 app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT sm.*,p.name product_name FROM stock_movements sm JOIN products p ON p.id=sm.product_id WHERE sm.company_id=$1 ORDER BY sm.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
+
+ // Synthèse des comptes clients : une facture est rattachée au client par son nom, comme dans le facturier actuel.
+ app.get('/api/customers/invoices',requirePermission('customers.view'),async(req,res)=>{
+  try{const r=await pool.query(`SELECT id,invoice_no,customer_name,total,paid,due_date,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1000`,[companyId(req)]);res.json(r.rows)}
+  catch(e){console.error('Factures clients :',e);res.status(500).json({error:'Impossible de charger les factures clients.'})}
+ });
+ app.get('/api/customers/summary',requirePermission('customers.view'),async(req,res)=>{
+  try{const cid=companyId(req);const r=await pool.query(`SELECT c.id,c.name,c.phone,c.email,c.address,c.created_at,
+   COALESCE(i.total,0)::numeric total,COALESCE(i.paid,0)::numeric paid,
+   GREATEST(COALESCE(i.total,0)-COALESCE(i.paid,0),0)::numeric balance,i.last_invoice_at,
+   COALESCE(i.invoice_count,0)::int invoice_count
+   FROM customers c LEFT JOIN LATERAL(
+    SELECT SUM(total) total,SUM(paid) paid,MAX(created_at) last_invoice_at,COUNT(*) invoice_count
+    FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL
+     AND (customer_id=c.id OR (customer_id IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM(c.name)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM(c.name)))=1))
+   ) i ON TRUE WHERE c.company_id=$1 AND c.deleted_at IS NULL ORDER BY c.name`,[cid]);res.json(r.rows);
+  }catch(e){console.error('Synthèse clients :',e);res.status(500).json({error:'Impossible de calculer les comptes clients.'})}
+ });
+ app.get('/api/customer-payments',requirePermission('customers.view'),async(req,res)=>{
+  try{const from=/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from||''))?req.query.from:null,to=/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to||''))?req.query.to:null;
+   const r=await pool.query(`SELECT ip.id,ip.created_at,ip.amount,ip.method,ip.note,i.id invoice_id,i.invoice_no,i.customer_name
+    FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id
+    WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL
+     AND ($2::date IS NULL OR ip.created_at::date >= $2::date) AND ($3::date IS NULL OR ip.created_at::date <= $3::date)
+    ORDER BY ip.created_at DESC,ip.id DESC LIMIT 1000`,[companyId(req),from,to]);res.json(r.rows);
+  }catch(e){console.error('Historique encaissements clients :',e);res.status(500).json({error:'Impossible de charger les encaissements clients.'})}
+ });
+ app.get('/api/customers/:id/account',requirePermission('customers.view'),async(req,res)=>{
+  try{const cid=companyId(req),id=Number(req.params.id);if(!Number.isInteger(id)||id<=0)return res.status(400).json({error:'Client invalide.'});
+   const customer=await pool.query('SELECT id,name,phone,email,address,created_at FROM customers WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL',[id,cid]);if(!customer.rowCount)return res.status(404).json({error:'Client introuvable.'});
+   const name=customer.rows[0].name;
+   const [invoices,payments]=await Promise.all([
+    pool.query(`SELECT id,invoice_no,total,paid,due_date,created_at,cancelled_at FROM invoices WHERE company_id=$1 AND deleted_at IS NULL AND cancelled_at IS NULL AND (customer_id=$3 OR (customer_id IS NULL AND LOWER(BTRIM(COALESCE(customer_name,'')))=LOWER(BTRIM($2)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM($2)))=1)) ORDER BY created_at DESC`,[cid,name,id]),
+    pool.query(`SELECT ip.id,ip.invoice_id,ip.amount,ip.method,ip.note,ip.created_at,i.invoice_no FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND (i.customer_id=$3 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM($2)) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM($2)))=1)) ORDER BY ip.created_at DESC,ip.id DESC`,[cid,name,id])
+   ]);
+   const total=invoices.rows.reduce((n,x)=>n+Number(x.total||0),0),paid=invoices.rows.reduce((n,x)=>n+Number(x.paid||0),0);
+   res.json({customer:customer.rows[0],invoices:invoices.rows,payments:payments.rows,total,paid,balance:Math.max(0,total-paid)});
+  }catch(e){console.error('Compte client :',e);res.status(500).json({error:'Impossible de charger la fiche client.'})}
+ });
+
 app.get('/api/customers/:id/history', requirePermission('customers.view'), async (req,res) => {
   const r=await pool.query(`SELECT i.id,i.invoice_no,i.total,i.paid,i.created_at FROM invoices i
-    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND LOWER(COALESCE(i.customer_name,''))=LOWER((SELECT name FROM customers WHERE id=$2 AND company_id=$1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
+    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND (i.customer_id=$2 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))))=1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
   res.json(r.rows);
 });
 app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (req,res) => {
