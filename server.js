@@ -687,7 +687,7 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
   }
 });
 
-async function consumeStockLots(client, companyIdValue, productId, quantity, productName) {
+async function consumeStockLots(client, companyIdValue, productId, quantity, productName, productStock, fallbackUnitCost = 0) {
   const lots = await client.query(
     `SELECT id, quantity_remaining, unit_cost FROM stock_lots
      WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
@@ -696,6 +696,8 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
      FOR UPDATE`,
     [companyIdValue, productId]
   );
+  const lotBalance = await client.query('SELECT COALESCE(SUM(quantity_remaining),0) AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2',[companyIdValue,productId]);
+  const generalStock = Math.max(0, Number(productStock || 0) - Number(lotBalance.rows[0]?.quantity || 0));
   let remaining = Number(quantity), totalCost = 0;
   const allocations = [];
   for (const lot of lots.rows) {
@@ -706,7 +708,8 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
-  if (remaining > 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et leurs dates d’expiration.');
+  if (remaining > generalStock + 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et le stock général disponible.');
+  if (remaining > 0.000001) totalCost += remaining * Number(fallbackUnitCost || 0);
   return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
 }
 
@@ -783,7 +786,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const actualUnitCostByProduct = new Map();
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
       const product = prepared.find(x => x.product.id === productId).product;
-      const consumption = await consumeStockLots(client, cid, productId, totalQty, product.name);
+      const consumption = await consumeStockLots(client, cid, productId, totalQty, product.name, product.stock, product.purchase_price);
       actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
       for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
@@ -1266,7 +1269,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const actualUnitCostByProduct=new Map();
    for(const [id,qty] of quantitiesByProduct){
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
-     const consumption=await consumeStockLots(client,cid,id,qty,product.name);
+     const consumption=await consumeStockLots(client,cid,id,qty,product.name,product.stock,product.purchase_price);
      actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
      for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
@@ -1320,18 +1323,12 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.quantity);g.items.push(item);grouped.set(pid,g);}
    for(const [pid,g] of grouped){
     const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
-    const alloc=await c.query('SELECT stock_lot_id,quantity FROM sale_lot_consumptions WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND product_id=$4 ORDER BY id FOR UPDATE',[cid,dbType,id,pid]);
-    let restored=0;for(const a of alloc.rows){const u=await c.query('UPDATE stock_lots SET quantity_remaining=LEAST(quantity_received,quantity_remaining+$1) WHERE id=$2 AND company_id=$3',[a.quantity,a.stock_lot_id,cid]);if(!u.rowCount)throw new Error('Un lot d’origine est introuvable.');restored+=Number(a.quantity);}
-    let residual=g.quantity-restored;if(residual< -0.000001)throw new Error('Les quantités des lots ne correspondent pas à la vente.');
-    for(const item of g.items){if(residual<=0.000001)break;const q=Math.min(Number(item.quantity),residual);await c.query("INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,NULL,$5,$6)",[cid,pid,q,Number(item.purchase_price||0),'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,req.session.user.id]);residual-=q;}
-    if(residual>0.000001)throw new Error('La quantité totale de stock n’a pas pu être restaurée.');
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
-    await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale_reversal',$3,$4,$5)",[cid,pid,g.quantity,'Annulation '+(type==='invoice'?'facture ':'vente rapide #')+id+' — '+reason,req.session.user.id]);
    }
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
    await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,dbType,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
    await c.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'sale.cancel',$3)",[cid,req.session.user.id,JSON.stringify({type,saleId:id,reason,cashRefund,externalRefund})]);
-   await c.query('COMMIT');res.json({ok:true,stockRestored:true,cashRefund,externalRefund,message:'Vente annulée. Le stock a été restauré et les mouvements correctifs enregistrés.'});
+   await c.query('COMMIT');res.json({ok:true,stockRestored:true,cashRefund,externalRefund,message:'Vente annulée. Les quantités ont été réintégrées au stock général des produits.'});
   }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(409).json({error:e.message||'Impossible d’annuler cette vente.'});}finally{c.release();}
  });
 
