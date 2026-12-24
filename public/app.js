@@ -795,8 +795,8 @@ loadModule=async function(page){
   el.querySelector('#customerStatSales').textContent=money(periodInvoices.reduce((n,x)=>n+Number(x.total||0),0));
   el.querySelector('#customerStatInvoices').textContent=periodInvoices.length+' facture(s)';
   el.querySelector('#customerStatPaid').textContent=money(periodPayments.reduce((n,x)=>n+Number(x.amount||0),0));
-  el.querySelector('#customerStatDebt').textContent=money(debtRows.reduce((n,x)=>n+Number(x.total||0)-Number(x.paid||0),0));
   const debtRows=invoices.filter(x=>!x.cancelled_at&&Number(x.total)>Number(x.paid)).map(x=>({...x,customer_name:x.customer_name||'Client comptoir'}));
+  el.querySelector('#customerStatDebt').textContent=money(debtRows.reduce((n,x)=>n+Number(x.total||0)-Number(x.paid||0),0));
   const byName=new Map(summary.map(x=>[String(x.name).trim().toLocaleLowerCase('fr'),x]));
   const renderCustomer=x=>'<tr><td>'+esc(x.name)+'</td><td>'+customerDate(x.last_invoice_at)+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+'</td><td><button type="button" class="secondary small" data-customer-detail="'+x.id+'">Ouvrir la fiche</button></td></tr>';
   el.querySelector('#customerHomeRows').innerHTML=summary.filter(x=>Number(x.balance)>0).slice(0,12).map(renderCustomer).join('')||'<tr><td colspan="6">Aucune créance client en cours.</td></tr>';
