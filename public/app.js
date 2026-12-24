@@ -738,14 +738,8 @@ ensureModulePage=function(page){
    const nav=e.target.closest('[data-customer-view]');if(nav){show(nav.dataset.customerView);return}
    if(e.target.closest('[data-customer-close-detail]')){el.querySelector('#customerDetailPanel').classList.add('hidden');return}
    const detail=e.target.closest('[data-customer-detail]');if(detail){try{await showCustomerDetail(el,Number(detail.dataset.customerDetail))}catch(err){toast(err.message,true)}return}
-   const pay=e.target.closest('[data-customer-pay]');if(pay){try{
-    const id=Number(pay.dataset.customerPay),remaining=Number(pay.dataset.remaining);
-    const amount=prompt('Montant reçu du client (reste à payer : '+money(remaining)+')');
-    if(amount===null)return;const n=Number(amount);if(!Number.isInteger(n)||n<=0||n>remaining){toast('Saisissez un montant entier positif ne dépassant pas le reste dû.',true);return}
-    const method=prompt('Mode de paiement (Espèces, Orange Money, MTN Mobile Money, Visa, Mastercard, Virement, Autre)','Espèces')||'Espèces';
-    const paymentPayload={amount:n,method,note:'Règlement reçu depuis la rubrique Clients'};const paymentFingerprint=JSON.stringify({invoiceId:id,...paymentPayload});if(pay.dataset.paymentFingerprint!==paymentFingerprint){pay.dataset.paymentFingerprint=paymentFingerprint;pay.dataset.paymentRequestKey=window.crypto?.randomUUID?.()||('cpay-'+Date.now()+'-'+Math.random().toString(36).slice(2));}paymentPayload.requestKey=pay.dataset.paymentRequestKey;await api('/api/invoices/'+id+'/payments',{method:'POST',body:JSON.stringify(paymentPayload)});delete pay.dataset.paymentFingerprint;delete pay.dataset.paymentRequestKey;
-    toast('Encaissement client enregistré.');await loadModule('customers');if(el.dataset.customerView==='directory')await showCustomerDetail(el,Number(el.dataset.customerSelected));
-   }catch(err){toast(err.message,true)}return}
+   const pay=e.target.closest('[data-customer-pay]');if(pay){openCustomerPaymentDialog(el,Number(pay.dataset.customerPay),Number(pay.dataset.remaining));return}
+   if(e.target.closest('[data-customer-payment-close]')){closeCustomerPaymentDialog(el);return}
   });
   el.querySelector('#customerRefresh').onclick=()=>loadModule('customers');
   el.querySelector('#customerRange').onchange=()=>{const custom=el.querySelector('#customerRange').value==='custom';el.querySelector('#customerFromWrap').classList.toggle('hidden',!custom);el.querySelector('#customerToWrap').classList.toggle('hidden',!custom)};
@@ -758,6 +752,39 @@ ensureModulePage=function(page){
  }
  return el;
 };
+function ensureCustomerPaymentDialog(el){
+ let dialog=el.querySelector('[data-customer-payment-dialog]');if(dialog)return dialog;
+ dialog=document.createElement('div');dialog.className='customer-payment-backdrop hidden';dialog.dataset.customerPaymentDialog='';
+ dialog.innerHTML='<form class="customer-payment-dialog" data-customer-payment-form><div class="section-heading"><div><p class="eyebrow blue">ENCAISSEMENT CLIENT</p><h2>Enregistrer un règlement</h2><p class="muted" data-customer-payment-balance></p></div><button type="button" class="secondary small" data-customer-payment-close aria-label="Fermer">Fermer</button></div><input type="hidden" name="invoiceId"><label>Montant reçu (GNF)<input name="amount" type="number" min="1" step="1" required inputmode="numeric"></label><label>Mode de paiement<select name="method" required><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Visa</option><option>Mastercard</option><option>Virement</option><option>Autre</option></select></label><label>Note / référence<input name="note" maxlength="500" value="Règlement reçu depuis la rubrique Clients"></label><div class="form-actions"><button type="button" class="secondary" data-customer-payment-close>Annuler</button><button type="submit" class="primary">Confirmer le règlement</button></div><p class="muted" data-customer-payment-feedback role="status"></p></form>';
+ el.append(dialog);
+ const form=dialog.querySelector('form');
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();const submit=form.querySelector('[type="submit"]');if(submit.disabled)return;
+  const invoiceId=Number(form.elements.invoiceId.value),amount=Number(form.elements.amount.value),remaining=Number(form.dataset.remaining);
+  if(!Number.isInteger(amount)||amount<=0||amount>remaining){toast('Saisissez un montant entier positif ne dépassant pas le reste dû.',true);return}
+  const payload={amount,method:form.elements.method.value,note:form.elements.note.value.trim()};
+  const fingerprint=JSON.stringify({invoiceId,...payload});
+  if(form.dataset.fingerprint!==fingerprint){form.dataset.fingerprint=fingerprint;form.dataset.requestKey=window.crypto?.randomUUID?.()||('cpay-'+Date.now()+'-'+Math.random().toString(36).slice(2));}
+  payload.requestKey=form.dataset.requestKey;submit.disabled=true;submit.textContent='Enregistrement…';
+  try{
+   await api('/api/invoices/'+invoiceId+'/payments',{method:'POST',body:JSON.stringify(payload)});
+   delete form.dataset.fingerprint;delete form.dataset.requestKey;closeCustomerPaymentDialog(el);
+   toast('Encaissement client enregistré.');await loadModule('customers');
+   if(el.dataset.customerView==='directory'&&el.dataset.customerSelected)await showCustomerDetail(el,Number(el.dataset.customerSelected));
+  }catch(err){toast(err.message,true);form.querySelector('[data-customer-payment-feedback]').textContent=err.message}
+  finally{submit.disabled=false;submit.textContent='Confirmer le règlement'}
+ });
+ return dialog;
+}
+function openCustomerPaymentDialog(el,invoiceId,remaining){
+ if(!Number.isInteger(invoiceId)||invoiceId<=0||!Number.isFinite(remaining)||remaining<=0){toast('Facture ou solde à recevoir invalide.',true);return}
+ const dialog=ensureCustomerPaymentDialog(el),form=dialog.querySelector('form');
+ form.reset();form.elements.invoiceId.value=String(invoiceId);form.elements.amount.max=String(remaining);form.elements.amount.value=String(remaining);form.dataset.remaining=String(remaining);delete form.dataset.fingerprint;delete form.dataset.requestKey;
+ dialog.querySelector('[data-customer-payment-balance]').textContent='Reste à recevoir : '+money(remaining);
+ dialog.querySelector('[data-customer-payment-feedback]').textContent='';
+ dialog.classList.remove('hidden');form.elements.amount.focus();
+}
+function closeCustomerPaymentDialog(el){const dialog=el.querySelector('[data-customer-payment-dialog]');if(dialog)dialog.classList.add('hidden')}
 function filterCustomerRows(el,selector,q){const term=String(q||'').trim().toLocaleLowerCase('fr');el.querySelectorAll(selector+' tr').forEach(tr=>tr.hidden=!tr.textContent.toLocaleLowerCase('fr').includes(term))}
 function customerDate(d){return d?new Date(d).toLocaleString('fr-FR'):'—'}
 function customerAge(d){if(!d)return '—';const days=Math.max(0,Math.floor((Date.now()-new Date(d).getTime())/86400000));return days+' jour(s)'}
