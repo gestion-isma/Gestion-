@@ -220,16 +220,32 @@ async function main() {
   assert.equal(Number(finalStock.rows[0].stock), Number(stockBeforeReceipt.rows[0].stock) + 5);
   const lotCount = await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND purchase_id=$2", [companyA.id, purchaseA.rows[0].id]);
   assert.equal(lotCount.rows[0].n, 2, "Chaque réception partielle doit créer son propre lot.");
+  const directReceiptKey=base+"-direct-stock-receipt";
+  const stockBeforeDirectReceipt=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const directReceiptBody={requestKey:directReceiptKey,productId:productA.rows[0].id,quantity:3,unitCost:5,reference:"TEST-RECEIPT"};
+  const directReceipt=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:directReceiptBody});
+  check("une réception directe de stock est enregistrée",directReceipt.status,201);
+  const duplicateDirectReceipt=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:directReceiptBody});
+  check("une double réception avec la même clé ne double pas le stock",duplicateDirectReceipt.status,200);
+  assert.equal(Number(duplicateDirectReceipt.data.stock),Number(stockBeforeDirectReceipt.rows[0].stock)+3);
+  const directReceiptLots=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND reference='TEST-RECEIPT'",[companyA.id,productA.rows[0].id]);
+  assert.equal(Number(directReceiptLots.rows[0].n),1,"Une requête répétée ne doit créer qu'un seul lot.");
+  const directReceiptConflict=await request("/api/stock/lots",{cookie:ownerCookie,method:"POST",body:{...directReceiptBody,quantity:4}});
+  check("une clé de réception réutilisée avec un contenu différent est refusée",directReceiptConflict.status,409);
   // Vérifie qu'un stock historique sans lot peut être diminué sans falsifier les lots.
   await pool.query("UPDATE products SET stock=stock+4 WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const legacyStockBefore=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const lotsBeforeLegacyAdjustment=await pool.query("SELECT COALESCE(SUM(quantity_remaining),0)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
-  const legacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
+  const legacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-1",productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
   check("une diminution peut utiliser le stock général historique sans lot",legacyAdjustment.status,200);
   assert.equal(Number(legacyAdjustment.data.stock),Number(legacyStockBefore.rows[0].stock)-2);
+  const duplicateLegacyAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-1",productId:productA.rows[0].id,quantity:-2,reason:"Test diminution du stock général"}});
+  check("un ajustement répété avec la même clé ne diminue pas deux fois le stock",duplicateLegacyAdjustment.status,200);
+  assert.equal(Number(duplicateLegacyAdjustment.data.stock),Number(legacyAdjustment.data.stock));
+
   const lotsAfterLegacyAdjustment=await pool.query("SELECT COALESCE(SUM(quantity_remaining),0)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotsAfterLegacyAdjustment.rows[0].n),Number(lotsBeforeLegacyAdjustment.rows[0].n),"Une diminution du stock général ne doit pas modifier les lots.");
-  const rejectedOverAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{productId:productA.rows[0].id,quantity:-999999,reason:"Test dépassement"}});
+  const rejectedOverAdjustment=await request("/api/stock/adjustments",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-stock-adjustment-over",productId:productA.rows[0].id,quantity:-999999,reason:"Test dépassement"}});
   check("un ajustement supérieur au stock est refusé",rejectedOverAdjustment.status,400);
   const afterRejectedAdjustment=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(afterRejectedAdjustment.rows[0].stock),Number(legacyAdjustment.data.stock),"Un ajustement refusé ne doit laisser aucune modification partielle.");
@@ -290,7 +306,7 @@ async function main() {
   check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas enregistrer un achat avec un produit étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierA.rows[0].id, items: [{ productId: productB.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas régler un fournisseur étranger", (await request("/api/supplier-payments", { cookie: warehouseCookie, method: "POST", body: { supplierId: supplierB.rows[0].id, amount: 5 } })).status, 404);
-  check("un magasinier ne peut pas modifier le stock d'un produit étranger", (await request("/api/stock/adjustments", { cookie: warehouseCookie, method: "POST", body: { productId: productB.rows[0].id, quantity: 1, reason: "Test d'isolation" } })).status, 400);
+  check("un magasinier ne peut pas modifier le stock d'un produit étranger", (await request("/api/stock/adjustments", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-stock-adjustment", productId: productB.rows[0].id, quantity: 1, reason: "Test d'isolation" } })).status, 400);
   check("un caissier ne peut pas encaisser une facture étrangère", (await request("/api/invoices/" + invoice.rows[0].id + "/payments", { cookie: cashierPaymentsCookie, method: "POST", body: { amount: 1, method: "Orange Money" } })).status, 400);
   check("un caissier ne peut pas exporter les données de l'entreprise", (await request("/api/data/export", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
   check("un caissier ne peut pas lancer une restauration", (await request("/api/data/restore", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
@@ -336,6 +352,7 @@ main()
       if (fixture.companyIds.length) {
         // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
