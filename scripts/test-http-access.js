@@ -332,6 +332,17 @@ async function main() {
   const tillId = await pool.query("SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL", [companyA.id]);
   const tillOut = await pool.query("SELECT COALESCE(SUM(amount),0)::int total FROM cash_movements WHERE company_id=$1 AND cash_session_id=$2 AND movement_type='out'", [companyA.id, tillId.rows[0].id]);
   assert.equal(Number(tillOut.rows[0].total), 30, "Les paiements, dépenses et remboursements en espèces doivent diminuer la caisse.");
+  const cashSummary = await request("/api/cash/summary", { cookie: ownerCookie });
+  check("le résumé de caisse calcule le solde attendu", cashSummary.status, 200);
+  assert.equal(Number(cashSummary.data.expected_amount), 980, "Le solde attendu doit intégrer le solde initial, l'encaissement facture et les sorties espèces.");
+  const cashClose = await request("/api/cash/close", { cookie: ownerCookie, method: "POST", body: { closingAmount: 975, note: "Test écart de caisse" } });
+  check("la clôture enregistre le montant compté et le montant attendu", cashClose.status, 200);
+  assert.equal(Number(cashClose.data.closing_amount), 975);
+  assert.equal(Number(cashClose.data.expected_amount), 980);
+  assert.ok(cashClose.data.closed_at, "La clôture doit enregistrer sa date.");
+  check("une caisse clôturée n'est plus considérée comme ouverte", (await request("/api/cash/current", { cookie: ownerCookie })).status, 200);
+  assert.equal((await request("/api/cash/current", { cookie: ownerCookie })).data, null);
+  check("une deuxième clôture sans caisse ouverte est refusée", (await request("/api/cash/close", { cookie: ownerCookie, method: "POST", body: { closingAmount: 975 } })).status, 409);
   const balances = await request("/api/suppliers/balances", { cookie: ownerCookie });
   check("le relevé fournisseur sépare les avances de la dette", balances.status, 200);
   const supplierBalance = balances.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
