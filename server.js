@@ -1491,7 +1491,7 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
   }catch(e){console.error('Synthèse clients :',e);res.status(500).json({error:'Impossible de calculer les comptes clients.'})}
  });
  app.get('/api/customer-payments',requirePermission('customers.view'),async(req,res)=>{
-  try{const from=/^\\d{4}-\\d{2}-\\d{2}$/.test(String(req.query.from||''))?req.query.from:null,to=/^\\d{4}-\\d{2}-\\d{2}$/.test(String(req.query.to||''))?req.query.to:null;
+  try{const from=/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from||''))?req.query.from:null,to=/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to||''))?req.query.to:null;
    const r=await pool.query(`SELECT ip.id,ip.created_at,ip.amount,ip.method,ip.note,i.id invoice_id,i.invoice_no,i.customer_name
     FROM invoice_payments ip JOIN invoices i ON i.id=ip.invoice_id AND i.company_id=ip.company_id
     WHERE ip.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL
