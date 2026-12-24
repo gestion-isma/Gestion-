@@ -322,6 +322,8 @@ async function main() {
   const duplicateExpense = await request("/api/expenses", { cookie: ownerCookie, method: "POST", body: expenseCashBody });
   check("une dépense répétée avec la même clé ne crée pas une deuxième sortie", duplicateExpense.status, 200);
   assert.equal(duplicateExpense.data.duplicate, true);
+  const conflictingExpense = await request("/api/expenses", { cookie: ownerCookie, method: "POST", body: { ...expenseCashBody, amount: 6 } });
+  check("une clé réutilisée avec un montant différent est refusée", conflictingExpense.status, 409);
   check("une dépense mobile ne crée pas de sortie de caisse", (await request("/api/expenses", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-expense-mobile", label: base + "-expense-mobile", amount: 7, category: "Autre", paymentMethod: "Orange Money" } })).status, 201);
   check("un achat payé en espèces est relié à la caisse", (await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-cash", supplierId: supplierA.rows[0].id, reference: base + "-PUR-CASH", paid: 5, paymentMethod: "Espèces", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 201);
   const duplicatePurchase = await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-cash", supplierId: supplierA.rows[0].id, reference: base + "-PUR-CASH", paid: 5, paymentMethod: "Espèces", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } });
