@@ -858,6 +858,7 @@ loadModule=async function(page){
   el.querySelector('#customerControlSummary').innerHTML='<p>Ventes facturées aux clients répertoriés : <b>'+money(customerSales)+'</b></p><p>Encaissements comptabilisés : <b>'+money(customerPaid)+'</b></p><p>Créances calculées : <b>'+money(customerDebt)+'</b></p><p>Factures non soldées : <b>'+debtRows.length+'</b></p><p class="muted">Les encaissements proviennent du registre unique des paiements de factures. Les règlements initiaux et partiels ne sont pas recréés par cette rubrique.</p>';
   el.querySelector('#customerPaymentsFrom').onchange=()=>loadCustomerPayments(el).catch(e=>toast(e.message,true));el.querySelector('#customerPaymentsTo').onchange=()=>loadCustomerPayments(el).catch(e=>toast(e.message,true));
   el.querySelector('#customerDetailFrom').onchange=()=>{const id=Number(el.dataset.customerSelected);if(id)showCustomerDetail(el,id).catch(e=>toast(e.message,true))};el.querySelector('#customerDetailTo').onchange=()=>{const id=Number(el.dataset.customerSelected);if(id)showCustomerDetail(el,id).catch(e=>toast(e.message,true))};
+  const closeCustomerDetail=el.querySelector('[data-customer-close-detail]');if(closeCustomerDetail)closeCustomerDetail.onclick=e=>{e.preventDefault();e.stopPropagation();el.querySelector('#customerDetailPanel')?.classList.add('hidden');};
   if(el.dataset.customerView)el.querySelector('[data-customer-view="'+el.dataset.customerView+'"]')?.click();
  }catch(e){toast('Impossible de charger la gestion des clients : '+e.message,true)}
  return result;
