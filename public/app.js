@@ -769,15 +769,29 @@ function ensureCustomerPaymentDialog(el){
  dialog=document.createElement('div');dialog.className='customer-payment-backdrop hidden';dialog.dataset.customerPaymentDialog='';
  dialog.innerHTML='<form class="customer-payment-dialog" data-customer-payment-form><div class="section-heading"><div><p class="eyebrow blue">ENCAISSEMENT CLIENT</p><h2>Enregistrer un règlement</h2><p class="muted" data-customer-payment-balance></p></div><button type="button" class="secondary small" data-customer-payment-close aria-label="Fermer">Fermer</button></div><input type="hidden" name="invoiceId"><label>Montant reçu (GNF)<input name="amount" type="number" min="1" step="1" required inputmode="numeric"></label><label>Mode de paiement<select name="method" required><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Visa</option><option>Mastercard</option><option>Virement</option><option>Autre</option></select></label><label>Note / référence<input name="note" maxlength="500" value="Règlement reçu depuis la rubrique Clients"></label><div class="form-actions"><button type="button" class="secondary" data-customer-payment-close>Annuler</button><button type="submit" class="primary">Confirmer le règlement</button></div><p class="muted" data-customer-payment-feedback role="status"></p></form>';
  el.append(dialog);
- // Fermer et Annuler sont reliés directement au dialogue pour rester fiables
- // même si la délégation de clic du module est interrompue.
- dialog.querySelectorAll('[data-customer-payment-close]').forEach(button=>{
-  button.type='button';
-  button.onclick=e=>{e.preventDefault();e.stopPropagation();closeCustomerPaymentDialog(el)};
- });
+ // Gestion prioritaire de la fermeture : capture avant les autres écouteurs,
+ // y compris sur mobile. La fermeture retire le formulaire du DOM.
  dialog.addEventListener('click',e=>{
-  if(e.target===dialog)closeCustomerPaymentDialog(el);
- });
+  const closeButton=e.target instanceof Element?e.target.closest('[data-customer-payment-close]'):null;
+  if(closeButton||e.target===dialog){
+   e.preventDefault();
+   e.stopImmediatePropagation();
+   closeCustomerPaymentDialog(el);
+  }
+ },true);
+ dialog.addEventListener('pointerup',e=>{
+  const closeButton=e.target instanceof Element?e.target.closest('[data-customer-payment-close]'):null;
+  if(closeButton){
+   e.preventDefault();
+   e.stopImmediatePropagation();
+   closeCustomerPaymentDialog(el);
+  }
+ },true);
+ dialog.querySelectorAll('[data-customer-payment-close]').forEach(button=>{button.type='button'});
+ if(!dialog.dataset.escapeBound){
+  dialog.dataset.escapeBound='1';
+  dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeCustomerPaymentDialog(el)}});
+ }
  const form=dialog.querySelector('form');
  form.addEventListener('submit',async e=>{
   e.preventDefault();const submit=form.querySelector('[type="submit"]');if(submit.disabled)return;
@@ -805,7 +819,7 @@ function openCustomerPaymentDialog(el,invoiceId,remaining){
  dialog.querySelector('[data-customer-payment-feedback]').textContent='';
  dialog.classList.remove('hidden');form.elements.amount.focus();
 }
-function closeCustomerPaymentDialog(el){const dialog=el.querySelector('[data-customer-payment-dialog]');if(dialog)dialog.classList.add('hidden')}
+function closeCustomerPaymentDialog(el){const dialog=el.querySelector('[data-customer-payment-dialog]');if(dialog){dialog.classList.add('hidden');dialog.remove();}}
 function filterCustomerRows(el,selector,q){const term=String(q||'').trim().toLocaleLowerCase('fr');el.querySelectorAll(selector+' tr').forEach(tr=>tr.hidden=!tr.textContent.toLocaleLowerCase('fr').includes(term))}
 function customerDate(d){return d?new Date(d).toLocaleString('fr-FR'):'—'}
 function customerAge(d){if(!d)return '—';const days=Math.max(0,Math.floor((Date.now()-new Date(d).getTime())/86400000));return days+' jour(s)'}
