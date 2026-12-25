@@ -371,6 +371,13 @@ object IsmaApi {
 
     suspend fun purchaseDetails(id: Int): JSONObject = request("/api/purchases/$id")
 
+    suspend fun receivePurchase(purchaseId: Int, reference: String, requestKey: String, items: List<JSONObject>): JSONObject {
+        val lines = org.json.JSONArray()
+        items.forEach { lines.put(it) }
+        return request("/api/purchases/$purchaseId/receipts", "POST", JSONObject()
+            .put("reference", reference.trim()).put("requestKey", requestKey).put("items", lines))
+    }
+
     suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, paymentMethod: String, requestKey: String, items: List<PurchaseDraftLine>): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitCost", line.unitCost)) }
@@ -3831,6 +3838,10 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var paid by remember { mutableStateOf("0") }
     var purchasePaymentMethod by remember { mutableStateOf("Espèces") }
     var purchaseRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var receiptRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var receiptReference by remember { mutableStateOf("") }
+    var receiptQuantities by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var receiptExpiries by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var selectedPurchase by remember { mutableStateOf<JSONObject?>(null) }
     var archivePurchase by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -3901,7 +3912,71 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             val lines = detail.optJSONArray("items")
             if (lines != null) for (i in 0 until lines.length()) {
                 val line = lines.optJSONObject(i) ?: continue
-                Text("${line.optString("product_name")} × ${formatQuantity(line.optDouble("quantity"))} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
+                val itemId = line.optInt("id")
+                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                Text("${line.optString("product_name")} · commandé ${formatQuantity(line.optDouble("quantity"))} · reçu ${formatQuantity(line.optDouble("quantity_received"))} · restant ${formatQuantity(remainingQuantity.toDouble())}")
+                Text("Coût unitaire : ${money(line.optDouble("unit_cost"))} GNF · total : ${money(line.optDouble("line_total"))} GNF", style = MaterialTheme.typography.bodySmall)
+                if (remainingQuantity > 0) {
+                    OutlinedTextField(
+                        value = receiptQuantities[itemId] ?: remainingQuantity.toString(),
+                        onValueChange = { receiptQuantities = receiptQuantities + (itemId to it) },
+                        label = { Text("Quantité à réceptionner (maximum $remainingQuantity)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = receiptExpiries[itemId] ?: "",
+                        onValueChange = { receiptExpiries = receiptExpiries + (itemId to it) },
+                        label = { Text("Date d'expiration (AAAA-MM-JJ, facultatif)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            val receivableItems = if (lines == null) emptyList() else (0 until lines.length()).mapNotNull { index ->
+                val line = lines.optJSONObject(index) ?: return@mapNotNull null
+                val itemId = line.optInt("id")
+                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                val entered = (receiptQuantities[itemId] ?: remainingQuantity.toString()).toIntOrNull()
+                val expiry = receiptExpiries[itemId].orEmpty().trim()
+                if (entered == null || entered <= 0) return@mapNotNull null
+                if (entered > remainingQuantity) return@mapNotNull null
+                if (expiry.isNotBlank() && !expiry.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return@mapNotNull null
+                JSONObject().put("purchaseItemId", itemId).put("quantity", entered).put("expiryDate", expiry.ifBlank { JSONObject.NULL })
+            }
+            if (receivableItems.isNotEmpty()) {
+                Text("Réception des marchandises", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Seules les quantités réellement livrées seront ajoutées au stock. Chaque réception crée les lots correspondants.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(receiptReference, { receiptReference = it }, label = { Text("Référence de livraison (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            val hasInvalidQuantity = lines != null && (0 until lines.length()).any { index ->
+                                val line = lines.optJSONObject(index) ?: return@any false
+                                val itemId = line.optInt("id")
+                                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                                val raw = receiptQuantities[itemId] ?: remainingQuantity.toString()
+                                val parsed = raw.toIntOrNull()
+                                parsed == null || parsed < 0 || parsed > remainingQuantity
+                            }
+                            val hasInvalidExpiry = receiptExpiries.values.any { it.isNotBlank() && !it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+                            if (hasInvalidQuantity || hasInvalidExpiry) throw IOException("Vérifiez les quantités et les dates d'expiration au format AAAA-MM-JJ.")
+                            if (receivableItems.isEmpty()) throw IOException("Saisissez au moins une quantité à réceptionner.")
+                            IsmaApi.receivePurchase(detail.optInt("id"), receiptReference, receiptRequestKey, receivableItems)
+                            receiptRequestKey = UUID.randomUUID().toString()
+                            receiptReference = ""; receiptQuantities = emptyMap(); receiptExpiries = emptyMap()
+                            selectedPurchase = IsmaApi.purchaseDetails(detail.optInt("id"))
+                            message = "Réception enregistrée. Le stock a été mis à jour avec les quantités livrées."
+                            purchases = IsmaApi.purchases()
+                        } catch (e: Exception) { error = e.message ?: "Réception impossible." }
+                        finally { saving = false }
+                    }
+                }, enabled = !saving && !loading, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (saving) "Réception en cours..." else "Valider la réception")
+                }
+            } else if (lines != null && (0 until lines.length()).all { (lines.optJSONObject(it)?.optInt("remaining_quantity") ?: 0) <= 0 }) {
+                Text("Toutes les quantités de cet achat ont été réceptionnées.", color = MaterialTheme.colorScheme.primary)
             }
             Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
             OutlinedButton(onClick = {
