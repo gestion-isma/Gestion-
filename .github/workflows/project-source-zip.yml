@@ -1,0 +1,46 @@
+name: Préparer l'archive complète ISMAGLOBAL
+
+on:
+  push:
+    branches: [android-native-full-parity]
+    paths:
+      - ".github/workflows/project-source-zip.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le site et le backend depuis main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source-web
+      - name: Récupérer le projet Android natif
+        uses: actions/checkout@v4
+        with:
+          ref: android-native-full-parity
+          path: source-android
+      - name: Réunir les sources sans modifier le dépôt
+        run: |
+          mkdir -p source-web/android-native
+          cp -a source-android/android-native/. source-web/android-native/
+          cat > source-web/README-ARCHIVE-ISMAGLOBAL.txt <<'EOF'
+          ARCHIVE ISMAGLOBAL
+          - Site, API et backend : branche main au moment de la génération.
+          - Application Android native : branche android-native-full-parity au moment de la génération.
+          - L'application Android est un chantier de parité encore en cours, non fusionné dans main.
+          - Les deux projets utilisent le backend existant ; ne pas remplacer les données de production.
+          EOF
+          cd source-web
+          zip -qr ../ISMAGLOBAL-projet-complet.zip . -x "*/node_modules/*" "*/.git/*" "*/build/*" "*/.gradle/*"
+      - name: Publier l'archive ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ISMAGLOBAL-projet-complet
+          path: ISMAGLOBAL-projet-complet.zip
+          if-no-files-found: error
+          retention-days: 7
