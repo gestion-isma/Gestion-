@@ -848,7 +848,7 @@ loadModule=async function(page){
    button.onclick=e=>{e.preventDefault();e.stopPropagation();openCustomerPaymentDialog(el,Number(button.dataset.customerPay),Number(button.dataset.remaining));};
   });
   el.querySelectorAll('[data-customer-detail]').forEach(button=>{
-   button.onclick=async e=>{e.preventDefault();e.stopPropagation();try{show('directory');await showCustomerDetail(el,Number(button.dataset.customerDetail));}catch(err){toast(err.message,true);}};
+   button.onclick=async e=>{e.preventDefault();e.stopPropagation();try{el.querySelector('[data-customer-view="directory"]')?.click();await showCustomerDetail(el,Number(button.dataset.customerDetail));}catch(err){toast(err.message,true);}};
   });
   el.querySelector('#customerDebtTotal').textContent=money(debtRows.reduce((n,x)=>n+Number(x.total)-Number(x.paid),0));
   el.querySelector('#customerDebtorCount').textContent=new Set(debtRows.map(x=>String(x.customer_name).toLocaleLowerCase('fr'))).size;
