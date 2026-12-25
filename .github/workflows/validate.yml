@@ -2,9 +2,9 @@ name: Validation du code # Vérifications PostgreSQL et HTTP
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, android-native-foundation]
   push:
-    branches: [main, audit-et-stabilisation]
+    branches: [main, audit-et-stabilisation, android-native-foundation]
 
 jobs:
   validation:
@@ -41,3 +41,19 @@ jobs:
         run: npm run test:tenant-isolation
       - name: Tester les autorisations HTTP avec des sessions réelles
         run: npm run test:http-access
+
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Installer Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compiler l'application Android
+        run: gradle -p android-native :app:assembleDebug
