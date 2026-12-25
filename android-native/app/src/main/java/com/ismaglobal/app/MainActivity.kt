@@ -3943,10 +3943,11 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                                 try {
                                     val amount = paymentAmount.toDoubleOrNull()
                                     if (amount == null || !amount.isFinite() || amount <= 0) throw IOException("Saisissez un montant positif.")
-                                    IsmaApi.supplierPayment(paymentId!!, amount, paymentNote, supplierPaymentMethod, supplierPaymentRequestKey)
+                                    val paidSupplierId = paymentId!!
+                                    IsmaApi.supplierPayment(paidSupplierId, amount, paymentNote, supplierPaymentMethod, supplierPaymentRequestKey)
                                     supplierPaymentRequestKey = UUID.randomUUID().toString()
                                     paymentId = null; paymentAmount = ""; paymentNote = ""
-                                    if (selectedSupplier?.optInt("id") == paymentId) {
+                                    if (selectedSupplier?.optInt("id") == paidSupplierId) {
                                         supplierPurchaseHistory = IsmaApi.purchases()
                                         supplierPaymentHistory = IsmaApi.supplierPayments()
                                     }
