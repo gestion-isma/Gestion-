@@ -3633,6 +3633,11 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var balances by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedCustomer by remember { mutableStateOf<JSONObject?>(null) }
     var customerHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var customerPaymentInvoiceId by remember { mutableStateOf<Int?>(null) }
+    var customerPaymentAmount by remember { mutableStateOf("") }
+    var customerPaymentNote by remember { mutableStateOf("") }
+    var customerPaymentMethod by remember { mutableStateOf("Espèces") }
+    var customerPaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -3708,12 +3713,79 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
             Text("Téléphone : ${customer.optString("phone")}")
             Text("E-mail : ${customer.optString("email")}")
             Text("Adresse : ${customer.optString("address")}")
+            val customerTotal = customerHistory.sumOf { it.optDouble("total") }
+            val customerPaid = customerHistory.sumOf { it.optDouble("paid") }
+            val customerBalance = (customerTotal - customerPaid).coerceAtLeast(0.0)
+            Spacer(Modifier.height(8.dp))
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Total des factures : ${money(customerTotal)} GNF")
+                    Text("Total encaissé : ${money(customerPaid)} GNF")
+                    Text("Reste à payer : ${money(customerBalance)} GNF", fontWeight = FontWeight.Bold, color = if (customerBalance > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Text("Historique des factures", fontWeight = FontWeight.SemiBold)
             customerHistory.forEach { inv ->
-                Text("${inv.optString("invoice_no")} · ${money(inv.optDouble("total"))} GNF · payé ${money(inv.optDouble("paid"))} GNF", style = MaterialTheme.typography.bodySmall)
+                val invoiceId = inv.optInt("id")
+                val remaining = (inv.optDouble("total") - inv.optDouble("paid")).coerceAtLeast(0.0)
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(inv.optString("invoice_no"), fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${inv.optString("created_at").take(10)}")
+                        Text("Montant : ${money(inv.optDouble("total"))} GNF · Payé : ${money(inv.optDouble("paid"))} GNF")
+                        Text("Reste : ${money(remaining)} GNF", color = if (remaining > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        if (remaining > 0 && invoiceId > 0) {
+                            TextButton(onClick = {
+                                customerPaymentInvoiceId = invoiceId
+                                customerPaymentAmount = remaining.toLong().toString()
+                                customerPaymentNote = ""
+                            }, enabled = !saving) { Text("Encaisser un règlement") }
+                        }
+                    }
+                }
             }
             if (customerHistory.isEmpty() && !loading) Text("Aucune facture trouvée.", style = MaterialTheme.typography.bodySmall)
+            val targetInvoice = customerHistory.firstOrNull { it.optInt("id") == customerPaymentInvoiceId }
+            if (targetInvoice != null) {
+                Spacer(Modifier.height(12.dp))
+                Text("Règlement de la facture ${targetInvoice.optString("invoice_no")}", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(customerPaymentAmount, { customerPaymentAmount = it }, label = { Text("Montant à encaisser (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                var customerMethodMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { customerMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $customerPaymentMethod") }
+                    DropdownMenu(expanded = customerMethodMenu, onDismissRequest = { customerMethodMenu = false }) {
+                        listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                            DropdownMenuItem(text = { Text(method) }, onClick = { customerPaymentMethod = method; customerMethodMenu = false })
+                        }
+                    }
+                }
+                OutlinedTextField(customerPaymentNote, { customerPaymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { customerPaymentInvoiceId = null; customerPaymentAmount = ""; customerPaymentNote = "" }, enabled = !saving) { Text("Annuler") }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                saving = true; error = null; message = null
+                                try {
+                                    val amount = customerPaymentAmount.toDoubleOrNull()
+                                    val due = (targetInvoice.optDouble("total") - targetInvoice.optDouble("paid")).coerceAtLeast(0.0)
+                                    if (amount == null || !amount.isFinite() || amount <= 0 || amount % 1.0 != 0.0) throw IOException("Saisissez un montant entier positif.")
+                                    if (amount > due) throw IOException("Le règlement dépasse le reste à payer.")
+                                    IsmaApi.payInvoice(customerPaymentInvoiceId!!, amount, customerPaymentMethod, customerPaymentNote, customerPaymentRequestKey)
+                                    customerPaymentRequestKey = UUID.randomUUID().toString()
+                                    customerPaymentInvoiceId = null; customerPaymentAmount = ""; customerPaymentNote = ""
+                                    customerHistory = IsmaApi.customerHistory(customer.optInt("id"))
+                                    message = "Règlement client enregistré."
+                                } catch (e: Exception) { error = e.message ?: "Règlement impossible." }
+                                finally { saving = false }
+                            }
+                        },
+                        enabled = !saving && customerPaymentAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it % 1.0 == 0.0 } == true
+                    ) { Text(if (saving) "Validation..." else "Valider le règlement") }
+                }
+            }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null; error = customersLoadError }, label = { Text("Clients (${customers.size})") })
