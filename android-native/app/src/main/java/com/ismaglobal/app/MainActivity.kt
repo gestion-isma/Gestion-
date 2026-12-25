@@ -3452,6 +3452,7 @@ private fun SalesHistoryScreen(onBack: () -> Unit, canCancel: Boolean = false) {
     var sales by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
     var cancelTarget by remember { mutableStateOf<JSONObject?>(null) }
     var cancelReason by remember { mutableStateOf("") }
