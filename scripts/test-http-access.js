@@ -308,7 +308,7 @@ async function main() {
   check("deux ventes simultanées sur plusieurs produits terminent sans deadlock",concurrentSales.every(x=>x.status===201),true);
   const concurrentStock=await pool.query("SELECT id,stock FROM products WHERE company_id=$1 AND id=ANY($2::int[]) ORDER BY id",[companyA.id,[productA.rows[0].id,productC.rows[0].id]]);
   assert.equal(concurrentStock.rowCount,2);
-  assert.equal(Number(concurrentStock.rows[0].stock),9,"Le premier produit doit être décrémenté exactement deux fois.");
+  assert.equal(Number(concurrentStock.rows[0].stock),8,"Le premier produit doit être décrémenté exactement deux fois.");
   assert.equal(Number(concurrentStock.rows[1].stock),8,"Le deuxième produit doit être décrémenté exactement deux fois.");
   const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
