@@ -3633,7 +3633,10 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                         val reduction = discount.toDoubleOrNull() ?: throw IOException("Remise invalide.")
                         val paid = initialPaid.toDoubleOrNull() ?: throw IOException("Versement initial invalide.")
                         if (reduction < 0 || reduction > subtotal || paid < 0 || paid > subtotal - reduction) throw IOException("Vérifiez la remise et le versement initial.")
-                        if (invoiceDueDate.isNotBlank() && !invoiceDueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) throw IOException("La date d'échéance doit respecter le format AAAA-MM-JJ.")
+                        if (invoiceDueDate.isNotBlank()) {
+                            try { java.time.LocalDate.parse(invoiceDueDate) }
+                            catch (_: Exception) { throw IOException("Saisissez une date d'échéance valide au format AAAA-MM-JJ.") }
+                        }
                         val result = IsmaApi.createInvoice(customerName, invoiceDueDate, reduction, paid, createPaymentMethod, requestKey, draftLines)
                         message = "Facture ${result.optString("invoiceNo")} créée."
                         draftLines = emptyList(); customerName = ""; invoiceDueDate = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
