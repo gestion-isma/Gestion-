@@ -3816,6 +3816,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
 @Composable
 private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers", companyName: String = "ISMAGLOBAL") {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var kind by remember(initialKind) { mutableStateOf(initialKind) }
     var customers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
