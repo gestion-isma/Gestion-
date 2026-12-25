@@ -842,6 +842,14 @@ loadModule=async function(page){
   el.querySelector('#customerDirectoryRows').innerHTML=summary.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.phone||'—')+'</td><td>'+esc(x.email||'—')+'</td><td>'+customerDate(x.created_at)+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+'</td><td><button type="button" class="secondary small" data-customer-detail="'+x.id+'">Fiche</button> <button type="button" class="secondary small" data-archive-type="Client" data-archive-id="'+x.id+'">Corbeille</button></td></tr>').join('')||'<tr><td colspan="8">Aucun client enregistré.</td></tr>';
   const options=summary.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')||'<option value="">Aucun client</option>';el.querySelector('#customerStatementSelect').innerHTML=options;
   el.querySelector('#customerDebtRows').innerHTML=debtRows.map(x=>{const c=byName.get(String(x.customer_name).trim().toLocaleLowerCase('fr'));return '<tr><td>'+esc(x.customer_name)+'</td><td>'+esc(x.invoice_no)+'</td><td>'+customerDate(x.created_at)+'</td><td>'+money(x.total)+'</td><td>'+money(x.paid)+'</td><td>'+money(Number(x.total)-Number(x.paid))+'</td><td>'+customerDateOnly(x.due_date)+'</td><td>'+customerLate(x.due_date)+'</td><td><button type="button" class="primary small" data-customer-pay="'+x.id+'" data-remaining="'+(Number(x.total)-Number(x.paid))+'">Enregistrer un règlement</button>'+(c?' <button type="button" class="secondary small" data-customer-detail="'+c.id+'">Fiche</button>':'')+'</td></tr>'}).join('')||'<tr><td colspan="9">Aucune facture impayée.</td></tr>';
+  // Les actions des lignes sont liées directement après chaque rendu pour rester fiables
+  // même lorsque les tableaux sont reconstruits dynamiquement sur mobile.
+  el.querySelectorAll('[data-customer-pay]').forEach(button=>{
+   button.onclick=e=>{e.preventDefault();e.stopPropagation();openCustomerPaymentDialog(el,Number(button.dataset.customerPay),Number(button.dataset.remaining));};
+  });
+  el.querySelectorAll('[data-customer-detail]').forEach(button=>{
+   button.onclick=async e=>{e.preventDefault();e.stopPropagation();try{show('directory');await showCustomerDetail(el,Number(button.dataset.customerDetail));}catch(err){toast(err.message,true);}};
+  });
   el.querySelector('#customerDebtTotal').textContent=money(debtRows.reduce((n,x)=>n+Number(x.total)-Number(x.paid),0));
   el.querySelector('#customerDebtorCount').textContent=new Set(debtRows.map(x=>String(x.customer_name).toLocaleLowerCase('fr'))).size;
   el.querySelector('#customerPaymentsRows').innerHTML=payments.map(x=>'<tr><td>'+customerDate(x.created_at)+'</td><td>'+esc(x.customer_name||'—')+'</td><td>'+esc(x.invoice_no)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.method||'—')+'</td><td>'+esc(x.note||'—')+'</td></tr>').join('');
