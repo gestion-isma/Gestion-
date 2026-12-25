@@ -516,11 +516,13 @@ object IsmaApi {
     }
 
     suspend fun invoiceDetails(id: Int): JSONObject = request("/api/invoices/$id")
-    suspend fun createInvoice(customerName: String, discount: Double, paid: Double, paymentMethod: String, requestKey: String, items: List<InvoiceDraftLine>): JSONObject {
+    suspend fun createInvoice(customerName: String, dueDate: String, discount: Double, paid: Double, paymentMethod: String, requestKey: String, items: List<InvoiceDraftLine>): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitPrice", line.unitPrice)) }
-        return request("/api/invoices", "POST", JSONObject().put("customerName", customerName.trim()).put("discount", discount)
-            .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines))
+        val payload = JSONObject().put("customerName", customerName.trim()).put("discount", discount)
+            .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines)
+        payload.put("dueDate", dueDate.trim().ifBlank { JSONObject.NULL })
+        return request("/api/invoices", "POST", payload)
     }
 
     suspend fun payInvoice(id: Int, amount: Double, method: String, note: String, requestKey: String): JSONObject =
@@ -872,6 +874,8 @@ private class InvoicePrintAdapter(
                     canvas.drawText("$counterpartyLabel : ${invoice.optString("customer_name").ifBlank { "—" }}", margin, y, paint)
                     y += 16f
                     canvas.drawText("Date : ${invoice.optString("created_at")}", margin, y, paint)
+                    y += 16f
+                    canvas.drawText("Échéance : ${invoice.optString("due_date").ifBlank { "Non définie" }.take(10)}", margin, y, paint)
                     y += 26f
                     canvas.drawLine(margin, y, width - margin, y, paint)
                     y += 18f
@@ -3513,6 +3517,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var draftLines by remember { mutableStateOf<List<InvoiceDraftLine>>(emptyList()) }
     var customerName by remember { mutableStateOf("") }
+    var invoiceDueDate by remember { mutableStateOf("") }
     var discount by remember { mutableStateOf("0") }
     var initialPaid by remember { mutableStateOf("0") }
     var selectedProduct by remember { mutableStateOf<ProductItem?>(null) }
@@ -3573,6 +3578,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
         if (invoice == null) {
             Text("Créer une facture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(customerName, { customerName = it }, label = { Text("Nom du client (facultatif)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(invoiceDueDate, { invoiceDueDate = it }, label = { Text("Date d'échéance (AAAA-MM-JJ, facultative)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("2027-01-31") })
             Box {
                 OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(selectedProduct?.name ?: "Choisir un produit")
@@ -3627,9 +3633,10 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                         val reduction = discount.toDoubleOrNull() ?: throw IOException("Remise invalide.")
                         val paid = initialPaid.toDoubleOrNull() ?: throw IOException("Versement initial invalide.")
                         if (reduction < 0 || reduction > subtotal || paid < 0 || paid > subtotal - reduction) throw IOException("Vérifiez la remise et le versement initial.")
-                        val result = IsmaApi.createInvoice(customerName, reduction, paid, createPaymentMethod, requestKey, draftLines)
+                        if (invoiceDueDate.isNotBlank() && !invoiceDueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) throw IOException("La date d'échéance doit respecter le format AAAA-MM-JJ.")
+                        val result = IsmaApi.createInvoice(customerName, invoiceDueDate, reduction, paid, createPaymentMethod, requestKey, draftLines)
                         message = "Facture ${result.optString("invoiceNo")} créée."
-                        draftLines = emptyList(); customerName = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
+                        draftLines = emptyList(); customerName = ""; invoiceDueDate = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
                         invoices = IsmaApi.invoices()
                     } catch (e: Exception) { error = e.message ?: "Création de facture impossible." }
                     finally { saving = false }
@@ -3687,6 +3694,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                 manager.print("Facture ${invoice.optString("invoice_no")}", adapter, attributes)
             }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer / enregistrer en PDF (A4)") }
             Text("Client : ${invoice.optString("customer_name")}")
+            Text("Date d'échéance : ${invoice.optString("due_date").ifBlank { "Non définie" }.take(10)}")
             Text("Total : ${money(total)} GNF")
             Text("Déjà payé : ${money(paid)} GNF")
             Text("Reste à payer : ${money(remaining)} GNF", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
