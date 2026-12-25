@@ -3946,6 +3946,10 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                                     IsmaApi.supplierPayment(paymentId!!, amount, paymentNote, supplierPaymentMethod, supplierPaymentRequestKey)
                                     supplierPaymentRequestKey = UUID.randomUUID().toString()
                                     paymentId = null; paymentAmount = ""; paymentNote = ""
+                                    if (selectedSupplier?.optInt("id") == paymentId) {
+                                        supplierPurchaseHistory = IsmaApi.purchases()
+                                        supplierPaymentHistory = IsmaApi.supplierPayments()
+                                    }
                                     message = "Règlement fournisseur enregistré."
                                     refresh()
                                 } catch (e: Exception) { error = e.message ?: "Règlement impossible." }
