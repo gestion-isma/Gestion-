@@ -769,6 +769,15 @@ function ensureCustomerPaymentDialog(el){
  dialog=document.createElement('div');dialog.className='customer-payment-backdrop hidden';dialog.dataset.customerPaymentDialog='';
  dialog.innerHTML='<form class="customer-payment-dialog" data-customer-payment-form><div class="section-heading"><div><p class="eyebrow blue">ENCAISSEMENT CLIENT</p><h2>Enregistrer un règlement</h2><p class="muted" data-customer-payment-balance></p></div><button type="button" class="secondary small" data-customer-payment-close aria-label="Fermer">Fermer</button></div><input type="hidden" name="invoiceId"><label>Montant reçu (GNF)<input name="amount" type="number" min="1" step="1" required inputmode="numeric"></label><label>Mode de paiement<select name="method" required><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Visa</option><option>Mastercard</option><option>Virement</option><option>Autre</option></select></label><label>Note / référence<input name="note" maxlength="500" value="Règlement reçu depuis la rubrique Clients"></label><div class="form-actions"><button type="button" class="secondary" data-customer-payment-close>Annuler</button><button type="submit" class="primary">Confirmer le règlement</button></div><p class="muted" data-customer-payment-feedback role="status"></p></form>';
  el.append(dialog);
+ // Fermer et Annuler sont reliés directement au dialogue pour rester fiables
+ // même si la délégation de clic du module est interrompue.
+ dialog.querySelectorAll('[data-customer-payment-close]').forEach(button=>{
+  button.type='button';
+  button.onclick=e=>{e.preventDefault();e.stopPropagation();closeCustomerPaymentDialog(el)};
+ });
+ dialog.addEventListener('click',e=>{
+  if(e.target===dialog)closeCustomerPaymentDialog(el);
+ });
  const form=dialog.querySelector('form');
  form.addEventListener('submit',async e=>{
   e.preventDefault();const submit=form.querySelector('[type="submit"]');if(submit.disabled)return;
