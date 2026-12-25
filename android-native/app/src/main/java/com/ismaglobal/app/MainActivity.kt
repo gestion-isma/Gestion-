@@ -371,10 +371,18 @@ object IsmaApi {
 
     suspend fun purchaseDetails(id: Int): JSONObject = request("/api/purchases/$id")
 
-    suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, items: List<PurchaseDraftLine>): JSONObject {
+    suspend fun receivePurchase(purchaseId: Int, reference: String, requestKey: String, items: List<JSONObject>): JSONObject {
+        val lines = org.json.JSONArray()
+        items.forEach { lines.put(it) }
+        return request("/api/purchases/$purchaseId/receipts", "POST", JSONObject()
+            .put("reference", reference.trim()).put("requestKey", requestKey).put("items", lines))
+    }
+
+    suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, paymentMethod: String, requestKey: String, items: List<PurchaseDraftLine>): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitCost", line.unitCost)) }
-        val payload = JSONObject().put("reference", reference.trim()).put("note", note.trim()).put("paid", paid).put("items", lines)
+        val payload = JSONObject().put("reference", reference.trim()).put("note", note.trim()).put("paid", paid)
+            .put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines)
         if (supplierId != null) payload.put("supplierId", supplierId)
         return request("/api/purchases", "POST", payload)
     }
@@ -462,6 +470,8 @@ object IsmaApi {
         }
     }
 
+    suspend fun supplierPayments(): List<JSONObject> = jsonArray("/api/supplier-payments")
+
     suspend fun supplierBalances(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/suppliers/balances").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -478,8 +488,9 @@ object IsmaApi {
     suspend fun createContact(kind: String, name: String, phone: String, email: String, address: String): JSONObject =
         request("/api/$kind", "POST", JSONObject().put("name", name.trim()).put("phone", phone.trim()).put("email", email.trim()).put("address", address.trim()))
 
-    suspend fun supplierPayment(supplierId: Int, amount: Double, note: String): JSONObject =
-        request("/api/supplier-payments", "POST", JSONObject().put("supplierId", supplierId).put("amount", amount).put("note", note.trim()))
+    suspend fun supplierPayment(supplierId: Int, amount: Double, note: String, paymentMethod: String, requestKey: String): JSONObject =
+        request("/api/supplier-payments", "POST", JSONObject().put("supplierId", supplierId).put("amount", amount)
+            .put("note", note.trim()).put("paymentMethod", paymentMethod).put("requestKey", requestKey))
 
     suspend fun customerHistory(id: Int): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/customers/$id/history").header("Accept", "application/json").get().build()
@@ -505,16 +516,24 @@ object IsmaApi {
     }
 
     suspend fun invoiceDetails(id: Int): JSONObject = request("/api/invoices/$id")
-    suspend fun createInvoice(customerName: String, discount: Double, paid: Double, paymentMethod: String, requestKey: String, items: List<InvoiceDraftLine>): JSONObject {
+    suspend fun createInvoice(customerName: String, dueDate: String, discount: Double, paid: Double, paymentMethod: String, requestKey: String, items: List<InvoiceDraftLine>): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitPrice", line.unitPrice)) }
-        return request("/api/invoices", "POST", JSONObject().put("customerName", customerName.trim()).put("discount", discount)
-            .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines))
+        val payload = JSONObject().put("customerName", customerName.trim()).put("discount", discount)
+            .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines)
+        payload.put("dueDate", dueDate.trim().ifBlank { JSONObject.NULL })
+        return request("/api/invoices", "POST", payload)
     }
 
-    suspend fun payInvoice(id: Int, amount: Double, method: String, note: String): JSONObject =
+    suspend fun payInvoice(id: Int, amount: Double, method: String, note: String, requestKey: String): JSONObject =
         request("/api/invoices/$id/payments", "POST", JSONObject()
-            .put("amount", amount).put("method", method).put("note", note.trim()))
+            .put("amount", amount).put("method", method).put("note", note.trim()).put("requestKey", requestKey))
+
+    suspend fun cancelSale(type: String, id: Int, reason: String, refundConfirmed: Boolean): JSONObject {
+        require(type == "invoice" || type == "quick-sale")
+        return request("/api/sales/$type/$id/cancel", "POST", JSONObject()
+            .put("reason", reason.trim()).put("refundConfirmed", refundConfirmed))
+    }
 
     suspend fun salesHistory(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/sales-history").header("Accept", "application/json").get().build()
@@ -861,6 +880,8 @@ private class InvoicePrintAdapter(
                     canvas.drawText("$counterpartyLabel : ${invoice.optString("customer_name").ifBlank { "—" }}", margin, y, paint)
                     y += 16f
                     canvas.drawText("Date : ${invoice.optString("created_at")}", margin, y, paint)
+                    y += 16f
+                    canvas.drawText("Échéance : ${invoice.optString("due_date").ifBlank { "Non définie" }.take(10)}", margin, y, paint)
                     y += 26f
                     canvas.drawLine(margin, y, width - margin, y, paint)
                     y += 18f
@@ -906,6 +927,119 @@ private class InvoicePrintAdapter(
             callback.onWriteFinished(written.toTypedArray())
         } catch (e: Exception) {
             callback.onWriteFailed(e.message ?: "Échec de génération du PDF.")
+        } finally {
+            pdf.close()
+            document = null
+        }
+    }
+}
+
+private class SupplierStatementPrintAdapter(
+    private val context: Context,
+    private val companyName: String,
+    private val supplierName: String,
+    private val rows: List<JSONObject>
+) : PrintDocumentAdapter() {
+    private var document: PrintedPdfDocument? = null
+    private val rowsPerPage = 30
+
+    override fun onLayout(
+        oldAttributes: PrintAttributes?,
+        newAttributes: PrintAttributes,
+        cancellationSignal: CancellationSignal,
+        callback: LayoutResultCallback,
+        extras: android.os.Bundle?
+    ) {
+        if (cancellationSignal.isCanceled) {
+            callback.onLayoutCancelled()
+            return
+        }
+        document?.close()
+        document = PrintedPdfDocument(context, newAttributes)
+        val count = maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage)
+        val info = PrintDocumentInfo.Builder("Releve-fournisseur.pdf")
+            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+            .setPageCount(count)
+            .build()
+        callback.onLayoutFinished(info, true)
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal,
+        callback: WriteResultCallback
+    ) {
+        val pdf = document
+        if (pdf == null) {
+            callback.onWriteFailed("Document PDF non initialisé.")
+            return
+        }
+        try {
+            val regular = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f }
+            val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 10f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 19f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            val money = { value: Double -> "%,.0f".format(value).replace(',', ' ') }
+            var runningBalance = 0.0
+            val balances = rows.map { row ->
+                runningBalance += row.optDouble("debit") - row.optDouble("credit")
+                runningBalance
+            }
+            val written = mutableListOf<PageRange>()
+            for (range in pages) {
+                for (pageIndex in range.start..minOf(range.end, maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage) - 1)) {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    val page = pdf.startPage(pageIndex)
+                    val canvas = page.canvas
+                    val width = canvas.width.toFloat()
+                    val margin = 34f
+                    var y = 48f
+                    canvas.drawText("RELEVÉ FOURNISSEUR", margin, y, title); y += 24f
+                    canvas.drawText(companyName.take(55), margin, y, bold); y += 18f
+                    canvas.drawText("Fournisseur : " + supplierName.take(55), margin, y, regular); y += 16f
+                    canvas.drawText("Édité le : " + java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date()), margin, y, regular); y += 22f
+                    canvas.drawLine(margin, y, width - margin, y, regular); y += 17f
+                    canvas.drawText("Date", margin, y, bold)
+                    canvas.drawText("Opération / référence", margin + 72f, y, bold)
+                    canvas.drawText("Dette", width - 185f, y, bold)
+                    canvas.drawText("Payé", width - 125f, y, bold)
+                    canvas.drawText("Solde", width - 68f, y, bold); y += 10f
+                    canvas.drawLine(margin, y, width - margin, y, regular); y += 17f
+                    val start = pageIndex * rowsPerPage
+                    val end = minOf(rows.size, start + rowsPerPage)
+                    for (index in start until end) {
+                        val row = rows[index]
+                        canvas.drawText(row.optString("date").take(10), margin, y, regular)
+                        canvas.drawText(row.optString("label").take(27), margin + 72f, y, regular)
+                        canvas.drawText(if (row.optDouble("debit") > 0) money(row.optDouble("debit")) else "—", width - 185f, y, regular)
+                        canvas.drawText(if (row.optDouble("credit") > 0) money(row.optDouble("credit")) else "—", width - 125f, y, regular)
+                        canvas.drawText(money(balances[index]), width - 68f, y, regular)
+                        y += 18f
+                    }
+                    if (pageIndex == maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage) - 1) {
+                        y += 12f
+                        canvas.drawLine(width - 225f, y, width - margin, y, regular); y += 18f
+                        canvas.drawText("Solde final dû : " + money(runningBalance.coerceAtLeast(0.0)) + " GNF", width - 225f, y, bold)
+                        y += 18f
+                        canvas.drawText("Avance fournisseur : " + money((-runningBalance).coerceAtLeast(0.0)) + " GNF", width - 225f, y, regular)
+                    }
+                    pdf.finishPage(page)
+                    written.add(PageRange(pageIndex, pageIndex))
+                }
+            }
+            FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(it) }
+            callback.onWriteFinished(written.toTypedArray())
+        } catch (e: Exception) {
+            callback.onWriteFailed(e.message ?: "Échec de génération du relevé.")
         } finally {
             pdf.close()
             document = null
@@ -1325,9 +1459,9 @@ private fun IsmaGlobalApp() {
                                 )
                                 "products" -> ProductsScreen(onBack = { page = "dashboard" })
                                 "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
-                                "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
+                                "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" }, canCancel = user?.role == "Administrateur" || user?.role == "Gérant")
                                 "invoices" -> InvoicesScreen(onBack = { page = "dashboard" }, companyName = user?.company.orEmpty())
-                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers")
+                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers", companyName = user?.company.orEmpty())
                                 "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
@@ -3313,12 +3447,17 @@ private fun CashScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun SalesHistoryScreen(onBack: () -> Unit) {
+private fun SalesHistoryScreen(onBack: () -> Unit, canCancel: Boolean = false) {
     val scope = rememberCoroutineScope()
     var sales by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
+    var cancelTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var cancelReason by remember { mutableStateOf("") }
+    var refundConfirmed by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -3333,11 +3472,55 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { refresh() }
 
+    val target = cancelTarget
+    if (target != null) {
+        val electronicRefundRequired = target.optDouble("paid") > 0 && target.optString("payment_method") != "Espèces"
+        AlertDialog(
+            onDismissRequest = { if (!cancelling) { cancelTarget = null; cancelReason = ""; refundConfirmed = false } },
+            title = { Text("Confirmer l'annulation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cette opération réintégrera les quantités au stock général. Une vente déjà annulée ne pourra pas être annulée une deuxième fois.")
+                    OutlinedTextField(cancelReason, { cancelReason = it }, label = { Text("Motif obligatoire") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    if (electronicRefundRequired) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(refundConfirmed, { refundConfirmed = it })
+                            Text("Je confirme que le remboursement électronique a déjà été effectué au client.")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !cancelling && cancelReason.isNotBlank() && (!electronicRefundRequired || refundConfirmed),
+                    onClick = {
+                        val saleId = target.optInt("id")
+                        val type = if (target.optString("sale_type") == "Vente rapide") "quick-sale" else "invoice"
+                        scope.launch {
+                            cancelling = true; error = null
+                            try {
+                                val result = IsmaApi.cancelSale(type, saleId, cancelReason, refundConfirmed)
+                                cancelTarget = null; cancelReason = ""; refundConfirmed = false
+                                refresh()
+                                message = result.optString("message", "Vente annulée et stock restauré.")
+                            } catch (e: Exception) { error = e.message ?: "Annulation impossible." }
+                            finally { cancelling = false }
+                        }
+                    }
+                ) { Text(if (cancelling) "Annulation..." else "Confirmer l'annulation") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelTarget = null; cancelReason = ""; refundConfirmed = false }, enabled = !cancelling) { Text("Retour") }
+            }
+        )
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Retour") }
             Text("Historique des ventes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("${sales.size} opération(s) récentes", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
@@ -3373,6 +3556,14 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         Text(created.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    val cancelled = sale.optString("cancelled_at").isNotBlank() && sale.optString("cancelled_at") != "null"
+                    if (cancelled) {
+                        Text("ANNULÉE", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                    } else if (canCancel) {
+                        TextButton(onClick = { cancelTarget = sale; cancelReason = ""; refundConfirmed = false }) {
+                            Text("Annuler cette vente")
+                        }
+                    }
                 }
             }
         }
@@ -3389,6 +3580,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     var products by remember { mutableStateOf<List<ProductItem>>(emptyList()) }
     var draftLines by remember { mutableStateOf<List<InvoiceDraftLine>>(emptyList()) }
     var customerName by remember { mutableStateOf("") }
+    var invoiceDueDate by remember { mutableStateOf("") }
     var discount by remember { mutableStateOf("0") }
     var initialPaid by remember { mutableStateOf("0") }
     var selectedProduct by remember { mutableStateOf<ProductItem?>(null) }
@@ -3401,6 +3593,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     var paymentAmount by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("Espèces") }
     var paymentNote by remember { mutableStateOf("") }
+    var invoicePaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3448,6 +3641,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
         if (invoice == null) {
             Text("Créer une facture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(customerName, { customerName = it }, label = { Text("Nom du client (facultatif)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(invoiceDueDate, { invoiceDueDate = it }, label = { Text("Date d'échéance (AAAA-MM-JJ, facultative)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("2027-01-31") })
             Box {
                 OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(selectedProduct?.name ?: "Choisir un produit")
@@ -3502,9 +3696,13 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                         val reduction = discount.toDoubleOrNull() ?: throw IOException("Remise invalide.")
                         val paid = initialPaid.toDoubleOrNull() ?: throw IOException("Versement initial invalide.")
                         if (reduction < 0 || reduction > subtotal || paid < 0 || paid > subtotal - reduction) throw IOException("Vérifiez la remise et le versement initial.")
-                        val result = IsmaApi.createInvoice(customerName, reduction, paid, createPaymentMethod, requestKey, draftLines)
+                        if (invoiceDueDate.isNotBlank()) {
+                            try { java.time.LocalDate.parse(invoiceDueDate) }
+                            catch (_: Exception) { throw IOException("Saisissez une date d'échéance valide au format AAAA-MM-JJ.") }
+                        }
+                        val result = IsmaApi.createInvoice(customerName, invoiceDueDate, reduction, paid, createPaymentMethod, requestKey, draftLines)
                         message = "Facture ${result.optString("invoiceNo")} créée."
-                        draftLines = emptyList(); customerName = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
+                        draftLines = emptyList(); customerName = ""; invoiceDueDate = ""; discount = "0"; initialPaid = "0"; requestKey = UUID.randomUUID().toString()
                         invoices = IsmaApi.invoices()
                     } catch (e: Exception) { error = e.message ?: "Création de facture impossible." }
                     finally { saving = false }
@@ -3562,6 +3760,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                 manager.print("Facture ${invoice.optString("invoice_no")}", adapter, attributes)
             }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer / enregistrer en PDF (A4)") }
             Text("Client : ${invoice.optString("customer_name")}")
+            Text("Date d'échéance : ${invoice.optString("due_date").ifBlank { "Non définie" }.take(10)}")
             Text("Total : ${money(total)} GNF")
             Text("Déjà payé : ${money(paid)} GNF")
             Text("Reste à payer : ${money(remaining)} GNF", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -3595,7 +3794,8 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                             try {
                                 val amount = paymentAmount.toDoubleOrNull()
                                 if (amount == null || !amount.isFinite() || amount <= 0 || amount > remaining) throw IOException("Montant invalide ou supérieur au reste à payer.")
-                                IsmaApi.payInvoice(id, amount, paymentMethod, paymentNote)
+                                IsmaApi.payInvoice(id, amount, paymentMethod, paymentNote, invoicePaymentRequestKey)
+                                invoicePaymentRequestKey = UUID.randomUUID().toString()
                                 paymentAmount = ""; paymentNote = ""
                                 selected = IsmaApi.invoiceDetails(id)
                                 invoices = IsmaApi.invoices()
@@ -3614,14 +3814,23 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
 
 
 @Composable
-private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers") {
+private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers", companyName: String = "ISMAGLOBAL") {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var kind by remember(initialKind) { mutableStateOf(initialKind) }
     var customers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var balances by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedCustomer by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedSupplier by remember { mutableStateOf<JSONObject?>(null) }
+    var supplierPurchaseHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var supplierPaymentHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var customerHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var customerPaymentInvoiceId by remember { mutableStateOf<Int?>(null) }
+    var customerPaymentAmount by remember { mutableStateOf("") }
+    var customerPaymentNote by remember { mutableStateOf("") }
+    var customerPaymentMethod by remember { mutableStateOf("Espèces") }
+    var customerPaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -3629,6 +3838,8 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var paymentId by remember { mutableStateOf<Int?>(null) }
     var paymentAmount by remember { mutableStateOf("") }
     var paymentNote by remember { mutableStateOf("") }
+    var supplierPaymentMethod by remember { mutableStateOf("Espèces") }
+    var supplierPaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3680,8 +3891,14 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (selectedCustomer != null) selectedCustomer = null else onBack() }) {
-                Text(if (selectedCustomer != null) "← Clients" else "← Retour")
+            TextButton(onClick = {
+                when {
+                    selectedCustomer != null -> { selectedCustomer = null; customerPaymentInvoiceId = null }
+                    selectedSupplier != null -> selectedSupplier = null
+                    else -> onBack()
+                }
+            }) {
+                Text(if (selectedCustomer != null) "← Clients" else if (selectedSupplier != null) "← Fournisseurs" else "← Retour")
             }
             Text("Répertoire", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
@@ -3695,12 +3912,140 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
             Text("Téléphone : ${customer.optString("phone")}")
             Text("E-mail : ${customer.optString("email")}")
             Text("Adresse : ${customer.optString("address")}")
+            val customerTotal = customerHistory.sumOf { it.optDouble("total") }
+            val customerPaid = customerHistory.sumOf { it.optDouble("paid") }
+            val customerBalance = (customerTotal - customerPaid).coerceAtLeast(0.0)
+            Spacer(Modifier.height(8.dp))
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Total des factures : ${money(customerTotal)} GNF")
+                    Text("Total encaissé : ${money(customerPaid)} GNF")
+                    Text("Reste à payer : ${money(customerBalance)} GNF", fontWeight = FontWeight.Bold, color = if (customerBalance > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Text("Historique des factures", fontWeight = FontWeight.SemiBold)
             customerHistory.forEach { inv ->
-                Text("${inv.optString("invoice_no")} · ${money(inv.optDouble("total"))} GNF · payé ${money(inv.optDouble("paid"))} GNF", style = MaterialTheme.typography.bodySmall)
+                val invoiceId = inv.optInt("id")
+                val remaining = (inv.optDouble("total") - inv.optDouble("paid")).coerceAtLeast(0.0)
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(inv.optString("invoice_no"), fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${inv.optString("created_at").take(10)}")
+                        Text("Montant : ${money(inv.optDouble("total"))} GNF · Payé : ${money(inv.optDouble("paid"))} GNF")
+                        Text("Reste : ${money(remaining)} GNF", color = if (remaining > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        if (remaining > 0 && invoiceId > 0) {
+                            TextButton(onClick = {
+                                customerPaymentInvoiceId = invoiceId
+                                customerPaymentAmount = remaining.toLong().toString()
+                                customerPaymentNote = ""
+                            }, enabled = !saving) { Text("Encaisser un règlement") }
+                        }
+                    }
+                }
             }
             if (customerHistory.isEmpty() && !loading) Text("Aucune facture trouvée.", style = MaterialTheme.typography.bodySmall)
+            val targetInvoice = customerHistory.firstOrNull { it.optInt("id") == customerPaymentInvoiceId }
+            if (targetInvoice != null) {
+                Spacer(Modifier.height(12.dp))
+                Text("Règlement de la facture ${targetInvoice.optString("invoice_no")}", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(customerPaymentAmount, { customerPaymentAmount = it }, label = { Text("Montant à encaisser (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                var customerMethodMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { customerMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $customerPaymentMethod") }
+                    DropdownMenu(expanded = customerMethodMenu, onDismissRequest = { customerMethodMenu = false }) {
+                        listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                            DropdownMenuItem(text = { Text(method) }, onClick = { customerPaymentMethod = method; customerMethodMenu = false })
+                        }
+                    }
+                }
+                OutlinedTextField(customerPaymentNote, { customerPaymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { customerPaymentInvoiceId = null; customerPaymentAmount = ""; customerPaymentNote = "" }, enabled = !saving) { Text("Annuler") }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                saving = true; error = null; message = null
+                                try {
+                                    val amount = customerPaymentAmount.toDoubleOrNull()
+                                    val due = (targetInvoice.optDouble("total") - targetInvoice.optDouble("paid")).coerceAtLeast(0.0)
+                                    if (amount == null || !amount.isFinite() || amount <= 0 || amount % 1.0 != 0.0) throw IOException("Saisissez un montant entier positif.")
+                                    if (amount > due) throw IOException("Le règlement dépasse le reste à payer.")
+                                    IsmaApi.payInvoice(customerPaymentInvoiceId!!, amount, customerPaymentMethod, customerPaymentNote, customerPaymentRequestKey)
+                                    customerPaymentRequestKey = UUID.randomUUID().toString()
+                                    customerPaymentInvoiceId = null; customerPaymentAmount = ""; customerPaymentNote = ""
+                                    customerHistory = IsmaApi.customerHistory(customer.optInt("id"))
+                                    message = "Règlement client enregistré."
+                                } catch (e: Exception) { error = e.message ?: "Règlement impossible." }
+                                finally { saving = false }
+                            }
+                        },
+                        enabled = !saving && customerPaymentAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it % 1.0 == 0.0 } == true
+                    ) { Text(if (saving) "Validation..." else "Valider le règlement") }
+                }
+            }
+        } else if (selectedSupplier != null) {
+            val supplier = selectedSupplier!!
+            val supplierId = supplier.optInt("id")
+            val purchasesForSupplier = supplierPurchaseHistory.filter { it.optInt("supplier_id") == supplierId }
+            val paymentsForSupplier = supplierPaymentHistory.filter { it.optInt("supplier_id") == supplierId }
+            val purchasesTotal = purchasesForSupplier.sumOf { it.optDouble("total") }
+            val paymentsTotal = paymentsForSupplier.sumOf { it.optDouble("amount") }
+            val supplierBalance = (purchasesTotal - paymentsTotal).coerceAtLeast(0.0)
+            Text(supplier.optString("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Téléphone : ${supplier.optString("phone")}")
+            Text("E-mail : ${supplier.optString("email")}")
+            Text("Adresse : ${supplier.optString("address")}")
+            Spacer(Modifier.height(8.dp))
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Total des achats : ${money(purchasesTotal)} GNF")
+                    Text("Total déjà payé : ${money(paymentsTotal)} GNF")
+                    Text("Dette envers le fournisseur : ${money(supplierBalance)} GNF", fontWeight = FontWeight.Bold, color = if (supplierBalance > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    Text("Avance : ${money((paymentsTotal - purchasesTotal).coerceAtLeast(0.0))} GNF")
+                }
+            }
+            Text("Historique des achats", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            purchasesForSupplier.forEach { purchase ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(purchase.optString("reference").ifBlank { "Achat #${purchase.optInt("id")}" }, fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${purchase.optString("created_at").take(10)}")
+                        Text("Total : ${money(purchase.optDouble("total"))} GNF · Payé : ${money(purchase.optDouble("paid"))} GNF")
+                    }
+                }
+            }
+            if (purchasesForSupplier.isEmpty()) Text("Aucun achat enregistré pour ce fournisseur.")
+            Text("Historique des règlements", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            paymentsForSupplier.forEach { payment ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text("${money(payment.optDouble("amount"))} GNF", fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${payment.optString("created_at").take(10)} · ${payment.optString("payment_method", payment.optString("method"))}")
+                        Text(payment.optString("note"))
+                    }
+                }
+            }
+            if (paymentsForSupplier.isEmpty()) Text("Aucun règlement enregistré pour ce fournisseur.")
+            val statementRows = (purchasesForSupplier.map { purchase ->
+                JSONObject().put("date", purchase.optString("created_at"))
+                    .put("label", "Achat " + purchase.optString("reference").ifBlank { "#" + purchase.optInt("id") })
+                    .put("debit", purchase.optDouble("total")).put("credit", 0.0)
+            } + paymentsForSupplier.map { payment ->
+                JSONObject().put("date", payment.optString("created_at"))
+                    .put("label", "Règlement " + payment.optString("payment_method"))
+                    .put("debit", 0.0).put("credit", payment.optDouble("amount"))
+            }).sortedBy { it.optString("date") }
+            OutlinedButton(onClick = {
+                val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                manager.print(
+                    "Relevé fournisseur - ${supplier.optString("name")}",
+                    SupplierStatementPrintAdapter(context, companyName, supplier.optString("name"), statementRows),
+                    PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
+                )
+            }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer le relevé fournisseur (A4)") }
+            Button(onClick = { paymentId = supplierId }, modifier = Modifier.fillMaxWidth()) { Text("Enregistrer un règlement fournisseur") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null; error = customersLoadError }, label = { Text("Clients (${customers.size})") })
@@ -3746,6 +4091,19 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                         Text(item.optString("phone"), style = MaterialTheme.typography.bodySmall)
                         if (kind == "suppliers") {
                             Text("Solde fournisseur : ${money(balance?.optDouble("balance") ?: 0.0)} GNF", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    loading = true; error = null
+                                    try {
+                                        val loadedPurchases = IsmaApi.purchases()
+                                        val loadedPayments = IsmaApi.supplierPayments()
+                                        supplierPurchaseHistory = loadedPurchases
+                                        supplierPaymentHistory = loadedPayments
+                                        selectedSupplier = item
+                                    } catch (e: Exception) { error = e.message ?: "Fiche fournisseur indisponible." }
+                                    finally { loading = false }
+                                }
+                            }) { Text("Fiche fournisseur") }
                             TextButton(onClick = { paymentId = id }) { Text("Enregistrer un règlement") }
                         } else {
                             TextButton(onClick = {
@@ -3770,6 +4128,15 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                 Spacer(Modifier.height(12.dp))
                 Text("Règlement : ${supplier?.optString("name")}", fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(paymentAmount, { paymentAmount = it }, label = { Text("Montant (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                var supplierMethodMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { supplierMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $supplierPaymentMethod") }
+                    DropdownMenu(expanded = supplierMethodMenu, onDismissRequest = { supplierMethodMenu = false }) {
+                        listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                            DropdownMenuItem(text = { Text(method) }, onClick = { supplierPaymentMethod = method; supplierMethodMenu = false })
+                        }
+                    }
+                }
                 OutlinedTextField(paymentNote, { paymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
                 Row {
                     TextButton(onClick = { paymentId = null; paymentAmount = ""; paymentNote = "" }) { Text("Annuler") }
@@ -3781,8 +4148,14 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                                 try {
                                     val amount = paymentAmount.toDoubleOrNull()
                                     if (amount == null || !amount.isFinite() || amount <= 0) throw IOException("Saisissez un montant positif.")
-                                    IsmaApi.supplierPayment(paymentId!!, amount, paymentNote)
+                                    val paidSupplierId = paymentId!!
+                                    IsmaApi.supplierPayment(paidSupplierId, amount, paymentNote, supplierPaymentMethod, supplierPaymentRequestKey)
+                                    supplierPaymentRequestKey = UUID.randomUUID().toString()
                                     paymentId = null; paymentAmount = ""; paymentNote = ""
+                                    if (selectedSupplier?.optInt("id") == paidSupplierId) {
+                                        supplierPurchaseHistory = IsmaApi.purchases()
+                                        supplierPaymentHistory = IsmaApi.supplierPayments()
+                                    }
                                     message = "Règlement fournisseur enregistré."
                                     refresh()
                                 } catch (e: Exception) { error = e.message ?: "Règlement impossible." }
@@ -3813,6 +4186,12 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var reference by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("0") }
+    var purchasePaymentMethod by remember { mutableStateOf("Espèces") }
+    var purchaseRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var receiptRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var receiptReference by remember { mutableStateOf("") }
+    var receiptQuantities by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var receiptExpiries by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var selectedPurchase by remember { mutableStateOf<JSONObject?>(null) }
     var archivePurchase by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -3883,7 +4262,71 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             val lines = detail.optJSONArray("items")
             if (lines != null) for (i in 0 until lines.length()) {
                 val line = lines.optJSONObject(i) ?: continue
-                Text("${line.optString("product_name")} × ${formatQuantity(line.optDouble("quantity"))} · coût ${money(line.optDouble("unit_cost"))} GNF · total ${money(line.optDouble("line_total"))} GNF")
+                val itemId = line.optInt("id")
+                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                Text("${line.optString("product_name")} · commandé ${formatQuantity(line.optDouble("quantity"))} · reçu ${formatQuantity(line.optDouble("quantity_received"))} · restant ${formatQuantity(remainingQuantity.toDouble())}")
+                Text("Coût unitaire : ${money(line.optDouble("unit_cost"))} GNF · total : ${money(line.optDouble("line_total"))} GNF", style = MaterialTheme.typography.bodySmall)
+                if (remainingQuantity > 0) {
+                    OutlinedTextField(
+                        value = receiptQuantities[itemId] ?: remainingQuantity.toString(),
+                        onValueChange = { receiptQuantities = receiptQuantities + (itemId to it) },
+                        label = { Text("Quantité à réceptionner (maximum $remainingQuantity)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = receiptExpiries[itemId] ?: "",
+                        onValueChange = { receiptExpiries = receiptExpiries + (itemId to it) },
+                        label = { Text("Date d'expiration (AAAA-MM-JJ, facultatif)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            val receivableItems = if (lines == null) emptyList() else (0 until lines.length()).mapNotNull { index ->
+                val line = lines.optJSONObject(index) ?: return@mapNotNull null
+                val itemId = line.optInt("id")
+                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                val entered = (receiptQuantities[itemId] ?: remainingQuantity.toString()).toIntOrNull()
+                val expiry = receiptExpiries[itemId].orEmpty().trim()
+                if (entered == null || entered <= 0) return@mapNotNull null
+                if (entered > remainingQuantity) return@mapNotNull null
+                if (expiry.isNotBlank() && !expiry.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return@mapNotNull null
+                JSONObject().put("purchaseItemId", itemId).put("quantity", entered).put("expiryDate", expiry.ifBlank { JSONObject.NULL })
+            }
+            if (receivableItems.isNotEmpty()) {
+                Text("Réception des marchandises", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Seules les quantités réellement livrées seront ajoutées au stock. Chaque réception crée les lots correspondants.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(receiptReference, { receiptReference = it }, label = { Text("Référence de livraison (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    scope.launch {
+                        saving = true; error = null; message = null
+                        try {
+                            val hasInvalidQuantity = lines != null && (0 until lines.length()).any { index ->
+                                val line = lines.optJSONObject(index) ?: return@any false
+                                val itemId = line.optInt("id")
+                                val remainingQuantity = line.optInt("remaining_quantity", (line.optDouble("quantity") - line.optDouble("quantity_received")).toInt()).coerceAtLeast(0)
+                                val raw = receiptQuantities[itemId] ?: remainingQuantity.toString()
+                                val parsed = raw.toIntOrNull()
+                                parsed == null || parsed < 0 || parsed > remainingQuantity
+                            }
+                            val hasInvalidExpiry = receiptExpiries.values.any { it.isNotBlank() && !it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+                            if (hasInvalidQuantity || hasInvalidExpiry) throw IOException("Vérifiez les quantités et les dates d'expiration au format AAAA-MM-JJ.")
+                            if (receivableItems.isEmpty()) throw IOException("Saisissez au moins une quantité à réceptionner.")
+                            IsmaApi.receivePurchase(detail.optInt("id"), receiptReference, receiptRequestKey, receivableItems)
+                            receiptRequestKey = UUID.randomUUID().toString()
+                            receiptReference = ""; receiptQuantities = emptyMap(); receiptExpiries = emptyMap()
+                            selectedPurchase = IsmaApi.purchaseDetails(detail.optInt("id"))
+                            message = "Réception enregistrée. Le stock a été mis à jour avec les quantités livrées."
+                            purchases = IsmaApi.purchases()
+                        } catch (e: Exception) { error = e.message ?: "Réception impossible." }
+                        finally { saving = false }
+                    }
+                }, enabled = !saving && !loading, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (saving) "Réception en cours..." else "Valider la réception")
+                }
+            } else if (lines != null && (0 until lines.length()).all { (lines.optJSONObject(it)?.optInt("remaining_quantity") ?: 0) <= 0 }) {
+                Text("Toutes les quantités de cet achat ont été réceptionnées.", color = MaterialTheme.colorScheme.primary)
             }
             Text("Note : ${detail.optString("note").ifBlank { "Aucune" }}")
             OutlinedButton(onClick = {
@@ -3975,6 +4418,15 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             val total = draftLines.sumOf { it.quantity * it.unitCost }
             Text("Total achat : ${money(total)} GNF", fontWeight = FontWeight.Bold)
             OutlinedTextField(paid, { paid = it }, label = { Text("Montant déjà payé (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            var purchaseMethodMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { purchaseMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $purchasePaymentMethod") }
+                DropdownMenu(expanded = purchaseMethodMenu, onDismissRequest = { purchaseMethodMenu = false }) {
+                    listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                        DropdownMenuItem(text = { Text(method) }, onClick = { purchasePaymentMethod = method; purchaseMethodMenu = false })
+                    }
+                }
+            }
             OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 scope.launch {
@@ -3983,9 +4435,10 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                         val paidValue = paid.toDoubleOrNull()
                         if (draftLines.isEmpty()) throw IOException("Ajoutez au moins un article.")
                         if (paidValue == null || !paidValue.isFinite() || paidValue < 0 || paidValue > total) throw IOException("Le montant payé doit être compris entre 0 et le total.")
-                        IsmaApi.createPurchase(selectedSupplierId, reference, note, paidValue, draftLines.toList())
+                        IsmaApi.createPurchase(selectedSupplierId, reference, note, paidValue, purchasePaymentMethod, purchaseRequestKey, draftLines.toList())
+                        purchaseRequestKey = UUID.randomUUID().toString()
                         draftLines.clear(); reference = ""; note = ""; paid = "0"
-                        message = "Achat enregistré et stock mis à jour."
+                        message = "Achat enregistré. Enregistrez ensuite les réceptions pour mettre les quantités réellement livrées en stock."
                         refresh()
                     } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
                     finally { saving = false }
