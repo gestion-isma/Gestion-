@@ -529,6 +529,12 @@ object IsmaApi {
         request("/api/invoices/$id/payments", "POST", JSONObject()
             .put("amount", amount).put("method", method).put("note", note.trim()).put("requestKey", requestKey))
 
+    suspend fun cancelSale(type: String, id: Int, reason: String, refundConfirmed: Boolean): JSONObject {
+        require(type == "invoice" || type == "quick-sale")
+        return request("/api/sales/$type/$id/cancel", "POST", JSONObject()
+            .put("reason", reason.trim()).put("refundConfirmed", refundConfirmed))
+    }
+
     suspend fun salesHistory(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/sales-history").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -1453,7 +1459,7 @@ private fun IsmaGlobalApp() {
                                 )
                                 "products" -> ProductsScreen(onBack = { page = "dashboard" })
                                 "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
-                                "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
+                                "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" }, canCancel = user?.role == "Administrateur" || user?.role == "Gérant")
                                 "invoices" -> InvoicesScreen(onBack = { page = "dashboard" }, companyName = user?.company.orEmpty())
                                 "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers", companyName = user?.company.orEmpty())
                                 "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
@@ -3441,12 +3447,16 @@ private fun CashScreen(onBack: () -> Unit) {
 
 
 @Composable
-private fun SalesHistoryScreen(onBack: () -> Unit) {
+private fun SalesHistoryScreen(onBack: () -> Unit, canCancel: Boolean = false) {
     val scope = rememberCoroutineScope()
     var sales by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
+    var cancelTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var cancelReason by remember { mutableStateOf("") }
+    var refundConfirmed by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -3461,11 +3471,55 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { refresh() }
 
+    val target = cancelTarget
+    if (target != null) {
+        val electronicRefundRequired = target.optDouble("paid") > 0 && target.optString("payment_method") != "Espèces"
+        AlertDialog(
+            onDismissRequest = { if (!cancelling) { cancelTarget = null; cancelReason = ""; refundConfirmed = false } },
+            title = { Text("Confirmer l'annulation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cette opération réintégrera les quantités au stock général. Une vente déjà annulée ne pourra pas être annulée une deuxième fois.")
+                    OutlinedTextField(cancelReason, { cancelReason = it }, label = { Text("Motif obligatoire") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    if (electronicRefundRequired) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(refundConfirmed, { refundConfirmed = it })
+                            Text("Je confirme que le remboursement électronique a déjà été effectué au client.")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !cancelling && cancelReason.isNotBlank() && (!electronicRefundRequired || refundConfirmed),
+                    onClick = {
+                        val saleId = target.optInt("id")
+                        val type = if (target.optString("sale_type") == "Vente rapide") "quick-sale" else "invoice"
+                        scope.launch {
+                            cancelling = true; error = null
+                            try {
+                                val result = IsmaApi.cancelSale(type, saleId, cancelReason, refundConfirmed)
+                                cancelTarget = null; cancelReason = ""; refundConfirmed = false
+                                refresh()
+                                message = result.optString("message", "Vente annulée et stock restauré.")
+                            } catch (e: Exception) { error = e.message ?: "Annulation impossible." }
+                            finally { cancelling = false }
+                        }
+                    }
+                ) { Text(if (cancelling) "Annulation..." else "Confirmer l'annulation") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelTarget = null; cancelReason = ""; refundConfirmed = false }, enabled = !cancelling) { Text("Retour") }
+            }
+        )
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Retour") }
             Text("Historique des ventes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("${sales.size} opération(s) récentes", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualiser") }
@@ -3500,6 +3554,14 @@ private fun SalesHistoryScreen(onBack: () -> Unit) {
                     if (created.isNotBlank() && created != "null") {
                         Spacer(Modifier.height(4.dp))
                         Text(created.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val cancelled = sale.optString("cancelled_at").isNotBlank() && sale.optString("cancelled_at") != "null"
+                    if (cancelled) {
+                        Text("ANNULÉE", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                    } else if (canCancel) {
+                        TextButton(onClick = { cancelTarget = sale; cancelReason = ""; refundConfirmed = false }) {
+                            Text("Annuler cette vente")
+                        }
                     }
                 }
             }
