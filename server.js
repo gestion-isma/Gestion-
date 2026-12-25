@@ -28,6 +28,12 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
+// Les erreurs asynchrones des connexions PostgreSQL inactives doivent être observées.
+// Sans listener, un événement "error" du pool peut arrêter brutalement le processus Node.
+pool.on("error", error => {
+  console.error("Erreur inattendue sur une connexion PostgreSQL inactive :", error);
+});
+
 const PgSession = connectPgSimple(session);
 
 app.set("trust proxy", 1);
@@ -2118,20 +2124,49 @@ app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.
 
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
+let httpServer = null;
+let shuttingDown = false;
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Arrêt demandé (${signal}) : fermeture des connexions en cours.`);
+
+  try {
+    if (httpServer) {
+      await new Promise(resolve => httpServer.close(resolve));
+      httpServer = null;
+    }
+  } catch (error) {
+    console.error("Erreur pendant la fermeture du serveur HTTP :", error);
+  }
+
+  try {
+    await pool.end();
+  } catch (error) {
+    console.error("Erreur pendant la fermeture du pool PostgreSQL :", error);
+    process.exitCode = 1;
+  }
+}
+
 async function start() {
   try {
     await initDb();
-    app.listen(PORT, () => console.log(`ISMAGLOBAL écoute sur le port ${PORT}`));
+    httpServer = app.listen(PORT, () => console.log(`ISMAGLOBAL écoute sur le port ${PORT}`));
+    httpServer.on("error", error => {
+      console.error("Erreur du serveur HTTP :", error);
+      process.exitCode = 1;
+      void shutdown("http-error");
+    });
   } catch (error) {
     console.error("Impossible d'initialiser PostgreSQL :", error);
+    await pool.end().catch(() => {});
     process.exit(1);
   }
 }
 
-process.on("SIGTERM", async () => {
-  await pool.end();
-  process.exit(0);
-});
+process.on("SIGTERM", () => { void shutdown("SIGTERM"); });
+process.on("SIGINT", () => { void shutdown("SIGINT"); });
 
 if (require.main === module) start();
 
