@@ -371,10 +371,11 @@ object IsmaApi {
 
     suspend fun purchaseDetails(id: Int): JSONObject = request("/api/purchases/$id")
 
-    suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, items: List<PurchaseDraftLine>): JSONObject {
+    suspend fun createPurchase(supplierId: Int?, reference: String, note: String, paid: Double, paymentMethod: String, requestKey: String, items: List<PurchaseDraftLine>): JSONObject {
         val lines = org.json.JSONArray()
         items.forEach { line -> lines.put(JSONObject().put("productId", line.productId).put("quantity", line.quantity).put("unitCost", line.unitCost)) }
-        val payload = JSONObject().put("reference", reference.trim()).put("note", note.trim()).put("paid", paid).put("items", lines)
+        val payload = JSONObject().put("reference", reference.trim()).put("note", note.trim()).put("paid", paid)
+            .put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines)
         if (supplierId != null) payload.put("supplierId", supplierId)
         return request("/api/purchases", "POST", payload)
     }
@@ -478,8 +479,9 @@ object IsmaApi {
     suspend fun createContact(kind: String, name: String, phone: String, email: String, address: String): JSONObject =
         request("/api/$kind", "POST", JSONObject().put("name", name.trim()).put("phone", phone.trim()).put("email", email.trim()).put("address", address.trim()))
 
-    suspend fun supplierPayment(supplierId: Int, amount: Double, note: String): JSONObject =
-        request("/api/supplier-payments", "POST", JSONObject().put("supplierId", supplierId).put("amount", amount).put("note", note.trim()))
+    suspend fun supplierPayment(supplierId: Int, amount: Double, note: String, paymentMethod: String, requestKey: String): JSONObject =
+        request("/api/supplier-payments", "POST", JSONObject().put("supplierId", supplierId).put("amount", amount)
+            .put("note", note.trim()).put("paymentMethod", paymentMethod).put("requestKey", requestKey))
 
     suspend fun customerHistory(id: Int): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/customers/$id/history").header("Accept", "application/json").get().build()
@@ -512,9 +514,9 @@ object IsmaApi {
             .put("paid", paid).put("paymentMethod", paymentMethod).put("requestKey", requestKey).put("items", lines))
     }
 
-    suspend fun payInvoice(id: Int, amount: Double, method: String, note: String): JSONObject =
+    suspend fun payInvoice(id: Int, amount: Double, method: String, note: String, requestKey: String): JSONObject =
         request("/api/invoices/$id/payments", "POST", JSONObject()
-            .put("amount", amount).put("method", method).put("note", note.trim()))
+            .put("amount", amount).put("method", method).put("note", note.trim()).put("requestKey", requestKey))
 
     suspend fun salesHistory(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/sales-history").header("Accept", "application/json").get().build()
@@ -3401,6 +3403,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
     var paymentAmount by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("Espèces") }
     var paymentNote by remember { mutableStateOf("") }
+    var invoicePaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3595,7 +3598,8 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
                             try {
                                 val amount = paymentAmount.toDoubleOrNull()
                                 if (amount == null || !amount.isFinite() || amount <= 0 || amount > remaining) throw IOException("Montant invalide ou supérieur au reste à payer.")
-                                IsmaApi.payInvoice(id, amount, paymentMethod, paymentNote)
+                                IsmaApi.payInvoice(id, amount, paymentMethod, paymentNote, invoicePaymentRequestKey)
+                                invoicePaymentRequestKey = UUID.randomUUID().toString()
                                 paymentAmount = ""; paymentNote = ""
                                 selected = IsmaApi.invoiceDetails(id)
                                 invoices = IsmaApi.invoices()
@@ -3629,6 +3633,8 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var paymentId by remember { mutableStateOf<Int?>(null) }
     var paymentAmount by remember { mutableStateOf("") }
     var paymentNote by remember { mutableStateOf("") }
+    var supplierPaymentMethod by remember { mutableStateOf("Espèces") }
+    var supplierPaymentRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -3770,6 +3776,15 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                 Spacer(Modifier.height(12.dp))
                 Text("Règlement : ${supplier?.optString("name")}", fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(paymentAmount, { paymentAmount = it }, label = { Text("Montant (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                var supplierMethodMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { supplierMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $supplierPaymentMethod") }
+                    DropdownMenu(expanded = supplierMethodMenu, onDismissRequest = { supplierMethodMenu = false }) {
+                        listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                            DropdownMenuItem(text = { Text(method) }, onClick = { supplierPaymentMethod = method; supplierMethodMenu = false })
+                        }
+                    }
+                }
                 OutlinedTextField(paymentNote, { paymentNote = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
                 Row {
                     TextButton(onClick = { paymentId = null; paymentAmount = ""; paymentNote = "" }) { Text("Annuler") }
@@ -3781,7 +3796,8 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                                 try {
                                     val amount = paymentAmount.toDoubleOrNull()
                                     if (amount == null || !amount.isFinite() || amount <= 0) throw IOException("Saisissez un montant positif.")
-                                    IsmaApi.supplierPayment(paymentId!!, amount, paymentNote)
+                                    IsmaApi.supplierPayment(paymentId!!, amount, paymentNote, supplierPaymentMethod, supplierPaymentRequestKey)
+                                    supplierPaymentRequestKey = UUID.randomUUID().toString()
                                     paymentId = null; paymentAmount = ""; paymentNote = ""
                                     message = "Règlement fournisseur enregistré."
                                     refresh()
@@ -3813,6 +3829,8 @@ private fun PurchasesScreen(onBack: () -> Unit) {
     var reference by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var paid by remember { mutableStateOf("0") }
+    var purchasePaymentMethod by remember { mutableStateOf("Espèces") }
+    var purchaseRequestKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPurchase by remember { mutableStateOf<JSONObject?>(null) }
     var archivePurchase by remember { mutableStateOf<JSONObject?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -3975,6 +3993,15 @@ private fun PurchasesScreen(onBack: () -> Unit) {
             val total = draftLines.sumOf { it.quantity * it.unitCost }
             Text("Total achat : ${money(total)} GNF", fontWeight = FontWeight.Bold)
             OutlinedTextField(paid, { paid = it }, label = { Text("Montant déjà payé (GNF)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            var purchaseMethodMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { purchaseMethodMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mode de paiement : $purchasePaymentMethod") }
+                DropdownMenu(expanded = purchaseMethodMenu, onDismissRequest = { purchaseMethodMenu = false }) {
+                    listOf("Espèces","Orange Money","MTN Mobile Money","Visa","Mastercard","Virement","Autre").forEach { method ->
+                        DropdownMenuItem(text = { Text(method) }, onClick = { purchasePaymentMethod = method; purchaseMethodMenu = false })
+                    }
+                }
+            }
             OutlinedTextField(note, { note = it }, label = { Text("Note (facultatif)") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 scope.launch {
@@ -3983,9 +4010,10 @@ private fun PurchasesScreen(onBack: () -> Unit) {
                         val paidValue = paid.toDoubleOrNull()
                         if (draftLines.isEmpty()) throw IOException("Ajoutez au moins un article.")
                         if (paidValue == null || !paidValue.isFinite() || paidValue < 0 || paidValue > total) throw IOException("Le montant payé doit être compris entre 0 et le total.")
-                        IsmaApi.createPurchase(selectedSupplierId, reference, note, paidValue, draftLines.toList())
+                        IsmaApi.createPurchase(selectedSupplierId, reference, note, paidValue, purchasePaymentMethod, purchaseRequestKey, draftLines.toList())
+                        purchaseRequestKey = UUID.randomUUID().toString()
                         draftLines.clear(); reference = ""; note = ""; paid = "0"
-                        message = "Achat enregistré et stock mis à jour."
+                        message = "Achat enregistré. Enregistrez ensuite les réceptions pour mettre les quantités réellement livrées en stock."
                         refresh()
                     } catch (e: Exception) { error = e.message ?: "Enregistrement impossible." }
                     finally { saving = false }
