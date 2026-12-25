@@ -97,6 +97,7 @@ async function main() {
   );
   const productA = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-a"]);
   const productB = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,20,5,10) RETURNING id", [companyB.id, base + "-product-b"]);
+  const productC = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-c"]);
   const supplierA = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-supplier-a"]);
   const customerA = await pool.query("INSERT INTO customers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-customer-a"]);
   await pool.query("UPDATE invoices SET customer_id=$1,due_date=CURRENT_DATE+5 WHERE id=$2 AND company_id=$3", [customerA.rows[0].id, ownInvoice.rows[0].id, companyA.id]);
@@ -297,6 +298,18 @@ async function main() {
   assert.equal(Number(stockAfterDuplicateCancel.rows[0].stock),Number(stockBeforeInvoiceSale.rows[0].stock),"Une double annulation ne doit pas doubler le stock.");
 
   await pool.query("UPDATE stock_lots SET quantity_remaining=0 WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
+  // Deux ventes concurrentes avec les mêmes produits dans des ordres opposés
+  // doivent se terminer sans deadlock grâce au verrouillage trié par identifiant.
+  const concurrentSaleBodies=[
+    {requestKey:base+"-deadlock-a",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10},{productId:productC.rows[0].id,quantity:1,unitPrice:10}]},
+    {requestKey:base+"-deadlock-b",paymentMethod:"Orange Money",items:[{productId:productC.rows[0].id,quantity:1,unitPrice:10},{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}
+  ];
+  const concurrentSales=await Promise.all(concurrentSaleBodies.map(body=>request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body})));
+  check("deux ventes simultanées sur plusieurs produits terminent sans deadlock",concurrentSales.every(x=>x.status===201),true);
+  const concurrentStock=await pool.query("SELECT id,stock FROM products WHERE company_id=$1 AND id=ANY($2::int[]) ORDER BY id",[companyA.id,[productA.rows[0].id,productC.rows[0].id]]);
+  assert.equal(concurrentStock.rowCount,2);
+  assert.equal(Number(concurrentStock.rows[0].stock),9,"Le premier produit doit être décrémenté exactement deux fois.");
+  assert.equal(Number(concurrentStock.rows[1].stock),8,"Le deuxième produit doit être décrémenté exactement deux fois.");
   const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
   check("une vente rapide test est créée avant annulation",quickSale.status,201);
