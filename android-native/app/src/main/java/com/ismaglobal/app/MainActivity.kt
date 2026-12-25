@@ -470,6 +470,8 @@ object IsmaApi {
         }
     }
 
+    suspend fun supplierPayments(): List<JSONObject> = jsonArray("/api/supplier-payments")
+
     suspend fun supplierBalances(): List<JSONObject> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val req = Request.Builder().url(API_BASE + "/api/suppliers/balances").header("Accept", "application/json").get().build()
         client.newCall(req).execute().use { response ->
@@ -3632,6 +3634,9 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
     var suppliers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var balances by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedCustomer by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedSupplier by remember { mutableStateOf<JSONObject?>(null) }
+    var supplierPurchaseHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var supplierPaymentHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var customerHistory by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var customerPaymentInvoiceId by remember { mutableStateOf<Int?>(null) }
     var customerPaymentAmount by remember { mutableStateOf("") }
@@ -3698,8 +3703,14 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (selectedCustomer != null) selectedCustomer = null else onBack() }) {
-                Text(if (selectedCustomer != null) "← Clients" else "← Retour")
+            TextButton(onClick = {
+                when {
+                    selectedCustomer != null -> { selectedCustomer = null; customerPaymentInvoiceId = null }
+                    selectedSupplier != null -> selectedSupplier = null
+                    else -> onBack()
+                }
+            }) {
+                Text(if (selectedCustomer != null) "← Clients" else if (selectedSupplier != null) "← Fournisseurs" else "← Retour")
             }
             Text("Répertoire", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
@@ -3786,6 +3797,50 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                     ) { Text(if (saving) "Validation..." else "Valider le règlement") }
                 }
             }
+        } else if (selectedSupplier != null) {
+            val supplier = selectedSupplier!!
+            val supplierId = supplier.optInt("id")
+            val purchasesForSupplier = supplierPurchaseHistory.filter { it.optInt("supplier_id") == supplierId }
+            val paymentsForSupplier = supplierPaymentHistory.filter { it.optInt("supplier_id") == supplierId }
+            val purchasesTotal = purchasesForSupplier.sumOf { it.optDouble("total") }
+            val paymentsTotal = paymentsForSupplier.sumOf { it.optDouble("amount") }
+            val supplierBalance = (purchasesTotal - paymentsTotal).coerceAtLeast(0.0)
+            Text(supplier.optString("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Téléphone : ${supplier.optString("phone")}")
+            Text("E-mail : ${supplier.optString("email")}")
+            Text("Adresse : ${supplier.optString("address")}")
+            Spacer(Modifier.height(8.dp))
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Total des achats : ${money(purchasesTotal)} GNF")
+                    Text("Total déjà payé : ${money(paymentsTotal)} GNF")
+                    Text("Dette envers le fournisseur : ${money(supplierBalance)} GNF", fontWeight = FontWeight.Bold, color = if (supplierBalance > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    Text("Avance : ${money((paymentsTotal - purchasesTotal).coerceAtLeast(0.0))} GNF")
+                }
+            }
+            Text("Historique des achats", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            purchasesForSupplier.forEach { purchase ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(purchase.optString("reference").ifBlank { "Achat #${purchase.optInt("id")}" }, fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${purchase.optString("created_at").take(10)}")
+                        Text("Total : ${money(purchase.optDouble("total"))} GNF · Payé : ${money(purchase.optDouble("paid"))} GNF")
+                    }
+                }
+            }
+            if (purchasesForSupplier.isEmpty()) Text("Aucun achat enregistré pour ce fournisseur.")
+            Text("Historique des règlements", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            paymentsForSupplier.forEach { payment ->
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text("${money(payment.optDouble("amount"))} GNF", fontWeight = FontWeight.SemiBold)
+                        Text("Date : ${payment.optString("created_at").take(10)} · ${payment.optString("payment_method", payment.optString("method"))}")
+                        Text(payment.optString("note"))
+                    }
+                }
+            }
+            if (paymentsForSupplier.isEmpty()) Text("Aucun règlement enregistré pour ce fournisseur.")
+            Button(onClick = { paymentId = supplierId }, modifier = Modifier.fillMaxWidth()) { Text("Enregistrer un règlement fournisseur") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = kind == "customers", onClick = { kind = "customers"; message = null; error = customersLoadError }, label = { Text("Clients (${customers.size})") })
@@ -3831,6 +3886,19 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                         Text(item.optString("phone"), style = MaterialTheme.typography.bodySmall)
                         if (kind == "suppliers") {
                             Text("Solde fournisseur : ${money(balance?.optDouble("balance") ?: 0.0)} GNF", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    loading = true; error = null
+                                    try {
+                                        val loadedPurchases = IsmaApi.purchases()
+                                        val loadedPayments = IsmaApi.supplierPayments()
+                                        supplierPurchaseHistory = loadedPurchases
+                                        supplierPaymentHistory = loadedPayments
+                                        selectedSupplier = item
+                                    } catch (e: Exception) { error = e.message ?: "Fiche fournisseur indisponible." }
+                                    finally { loading = false }
+                                }
+                            }) { Text("Fiche fournisseur") }
                             TextButton(onClick = { paymentId = id }) { Text("Enregistrer un règlement") }
                         } else {
                             TextButton(onClick = {
