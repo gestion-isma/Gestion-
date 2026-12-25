@@ -1279,13 +1279,21 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    let total=0;
    const lines=[];
    const quantitiesByProduct=new Map();
+   // Verrouiller les produits dans un ordre global déterministe évite les interblocages
+   // lorsque deux ventes simultanées contiennent les mêmes produits dans un ordre différent.
+   const productIds=[...new Set(items.map(it=>Number(it?.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
+   const lockedProducts=await client.query(
+     'SELECT id,name,stock,suggested_price,purchase_price FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE',
+     [productIds,cid]
+   );
+   const productsById=new Map(lockedProducts.rows.map(product=>[Number(product.id),product]));
    for(const it of items){
      const id=Number(it.productId),qty=Number(it.quantity),requestedPrice=Number(it.unitPrice);
      if(!Number.isInteger(id)||id<=0||!Number.isInteger(qty)||qty<=0||!Number.isInteger(requestedPrice)||requestedPrice<=0)
        throw new Error('Produit, quantité ou prix invalide.');
-     const r=await client.query('SELECT id,name,stock,suggested_price,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[id,cid]);
-     if(!r.rowCount)throw new Error('Produit introuvable.');
-     const p=r.rows[0],price=requestedPrice;
+     const p=productsById.get(id);
+     if(!p)throw new Error('Produit introuvable.');
+     const price=requestedPrice;
      if(Math.abs(price-Number(p.suggested_price||0))>0.0001&&!(await hasPermission(req,'invoices.price_override')))
        throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      total+=price*qty;
@@ -1591,12 +1599,20 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
     const claim=await claimFinancialOperation(client,cid,requestKey,'purchase.create',payload);
     if(claim.duplicate){await client.query('COMMIT');return res.status(200).json({...claim.result,duplicate:true});}
     let total=0;const prepared=[];
+    // Même ordre de verrouillage que les ventes : réduit les deadlocks entre achats
+    // et ventes simultanés portant sur plusieurs produits.
+    const purchaseProductIds=[...new Set(items.map(it=>Number(it.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
+    const lockedPurchaseProducts=await client.query(
+      'SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 ORDER BY id FOR UPDATE',
+      [purchaseProductIds,cid]
+    );
+    const purchaseProductsById=new Map(lockedPurchaseProducts.rows.map(product=>[Number(product.id),product]));
     for(const it of items){
       const pid=Number(it.productId),q=Number(it.quantity),cost=Number(it.unitCost);
       if(!Number.isInteger(pid)||!Number.isInteger(q)||q<=0||!Number.isInteger(cost)||cost<0)throw new Error('Vérifiez les articles, quantités et coûts.');
-      const pr=await client.query('SELECT * FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);
-      if(!pr.rowCount)throw new Error('Produit introuvable dans cette entreprise.');
-      total+=q*cost;prepared.push({p:pr.rows[0],q,cost});
+      const product=purchaseProductsById.get(pid);
+      if(!product)throw new Error('Produit introuvable dans cette entreprise.');
+      total+=q*cost;prepared.push({p:product,q,cost});
     }
     const paidAmount=Number(paid);
     if(!Number.isInteger(paidAmount)||paidAmount<0||paidAmount>total)throw new Error("Le montant payé doit être un entier compris entre 0 et le total de l’achat.");
