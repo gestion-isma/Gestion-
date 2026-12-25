@@ -924,6 +924,119 @@ private class InvoicePrintAdapter(
     }
 }
 
+private class SupplierStatementPrintAdapter(
+    private val context: Context,
+    private val companyName: String,
+    private val supplierName: String,
+    private val rows: List<JSONObject>
+) : PrintDocumentAdapter() {
+    private var document: PrintedPdfDocument? = null
+    private val rowsPerPage = 30
+
+    override fun onLayout(
+        oldAttributes: PrintAttributes?,
+        newAttributes: PrintAttributes,
+        cancellationSignal: CancellationSignal,
+        callback: LayoutResultCallback,
+        extras: android.os.Bundle?
+    ) {
+        if (cancellationSignal.isCanceled) {
+            callback.onLayoutCancelled()
+            return
+        }
+        document?.close()
+        document = PrintedPdfDocument(context, newAttributes)
+        val count = maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage)
+        val info = PrintDocumentInfo.Builder("Releve-fournisseur.pdf")
+            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+            .setPageCount(count)
+            .build()
+        callback.onLayoutFinished(info, true)
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal,
+        callback: WriteResultCallback
+    ) {
+        val pdf = document
+        if (pdf == null) {
+            callback.onWriteFailed("Document PDF non initialisé.")
+            return
+        }
+        try {
+            val regular = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f }
+            val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 10f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 19f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            val money = { value: Double -> "%,.0f".format(value).replace(',', ' ') }
+            var runningBalance = 0.0
+            val balances = rows.map { row ->
+                runningBalance += row.optDouble("debit") - row.optDouble("credit")
+                runningBalance
+            }
+            val written = mutableListOf<PageRange>()
+            for (range in pages) {
+                for (pageIndex in range.start..minOf(range.end, maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage) - 1)) {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    val page = pdf.startPage(pageIndex)
+                    val canvas = page.canvas
+                    val width = canvas.width.toFloat()
+                    val margin = 34f
+                    var y = 48f
+                    canvas.drawText("RELEVÉ FOURNISSEUR", margin, y, title); y += 24f
+                    canvas.drawText(companyName.take(55), margin, y, bold); y += 18f
+                    canvas.drawText("Fournisseur : " + supplierName.take(55), margin, y, regular); y += 16f
+                    canvas.drawText("Édité le : " + java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date()), margin, y, regular); y += 22f
+                    canvas.drawLine(margin, y, width - margin, y, regular); y += 17f
+                    canvas.drawText("Date", margin, y, bold)
+                    canvas.drawText("Opération / référence", margin + 72f, y, bold)
+                    canvas.drawText("Dette", width - 185f, y, bold)
+                    canvas.drawText("Payé", width - 125f, y, bold)
+                    canvas.drawText("Solde", width - 68f, y, bold); y += 10f
+                    canvas.drawLine(margin, y, width - margin, y, regular); y += 17f
+                    val start = pageIndex * rowsPerPage
+                    val end = minOf(rows.size, start + rowsPerPage)
+                    for (index in start until end) {
+                        val row = rows[index]
+                        canvas.drawText(row.optString("date").take(10), margin, y, regular)
+                        canvas.drawText(row.optString("label").take(27), margin + 72f, y, regular)
+                        canvas.drawText(if (row.optDouble("debit") > 0) money(row.optDouble("debit")) else "—", width - 185f, y, regular)
+                        canvas.drawText(if (row.optDouble("credit") > 0) money(row.optDouble("credit")) else "—", width - 125f, y, regular)
+                        canvas.drawText(money(balances[index]), width - 68f, y, regular)
+                        y += 18f
+                    }
+                    if (pageIndex == maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage) - 1) {
+                        y += 12f
+                        canvas.drawLine(width - 225f, y, width - margin, y, regular); y += 18f
+                        canvas.drawText("Solde final dû : " + money(runningBalance.coerceAtLeast(0.0)) + " GNF", width - 225f, y, bold)
+                        y += 18f
+                        canvas.drawText("Avance fournisseur : " + money((-runningBalance).coerceAtLeast(0.0)) + " GNF", width - 225f, y, regular)
+                    }
+                    pdf.finishPage(page)
+                    written.add(PageRange(pageIndex, pageIndex))
+                }
+            }
+            FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(it) }
+            callback.onWriteFinished(written.toTypedArray())
+        } catch (e: Exception) {
+            callback.onWriteFailed(e.message ?: "Échec de génération du relevé.")
+        } finally {
+            pdf.close()
+            document = null
+        }
+    }
+}
+
 private fun shareInvoicePdf(context: Context, invoice: JSONObject, companyName: String, companyLogo: Bitmap? = null) {
     val items = invoice.optJSONArray("items") ?: org.json.JSONArray()
     val document = android.graphics.pdf.PdfDocument()
@@ -1338,7 +1451,7 @@ private fun IsmaGlobalApp() {
                                 "sales" -> QuickSalesScreen(onBack = { page = "dashboard" })
                                 "sales-history" -> SalesHistoryScreen(onBack = { page = "dashboard" })
                                 "invoices" -> InvoicesScreen(onBack = { page = "dashboard" }, companyName = user?.company.orEmpty())
-                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers")
+                                "customers", "suppliers" -> ContactsScreen(onBack = { page = "dashboard" }, initialKind = if (page == "suppliers") "suppliers" else "customers", companyName = user?.company.orEmpty())
                                 "expenses" -> ExpensesScreen(onBack = { page = "dashboard" })
                                 "purchases" -> PurchasesScreen(onBack = { page = "dashboard" })
                                 "cash" -> CashScreen(onBack = { page = "dashboard" })
@@ -3627,7 +3740,7 @@ private fun InvoicesScreen(onBack: () -> Unit, companyName: String) {
 
 
 @Composable
-private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers") {
+private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers", companyName: String = "ISMAGLOBAL") {
     val scope = rememberCoroutineScope()
     var kind by remember(initialKind) { mutableStateOf(initialKind) }
     var customers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -3840,6 +3953,23 @@ private fun ContactsScreen(onBack: () -> Unit, initialKind: String = "customers"
                 }
             }
             if (paymentsForSupplier.isEmpty()) Text("Aucun règlement enregistré pour ce fournisseur.")
+            val statementRows = (purchasesForSupplier.map { purchase ->
+                JSONObject().put("date", purchase.optString("created_at"))
+                    .put("label", "Achat " + purchase.optString("reference").ifBlank { "#" + purchase.optInt("id") })
+                    .put("debit", purchase.optDouble("total")).put("credit", 0.0)
+            } + paymentsForSupplier.map { payment ->
+                JSONObject().put("date", payment.optString("created_at"))
+                    .put("label", "Règlement " + payment.optString("payment_method"))
+                    .put("debit", 0.0).put("credit", payment.optDouble("amount"))
+            }).sortedBy { it.optString("date") }
+            OutlinedButton(onClick = {
+                val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                manager.print(
+                    "Relevé fournisseur - ${supplier.optString("name")}",
+                    SupplierStatementPrintAdapter(context, companyName, supplier.optString("name"), statementRows),
+                    PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
+                )
+            }, modifier = Modifier.fillMaxWidth()) { Text("Imprimer le relevé fournisseur (A4)") }
             Button(onClick = { paymentId = supplierId }, modifier = Modifier.fillMaxWidth()) { Text("Enregistrer un règlement fournisseur") }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
