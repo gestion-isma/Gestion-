@@ -20,7 +20,7 @@ assert(registerStart >= 0 && verifyStart > registerStart && forgotStart > verify
 if (registerStart >= 0 && verifyStart > registerStart) {
   const registerRoute = server.slice(registerStart, verifyStart);
   assert(registerRoute.includes("BEGIN") && registerRoute.includes("COMMIT"), "la création entreprise + utilisateur doit être transactionnelle");
-  assert(registerRoute.includes("email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL)"), "l'inscription directe ne doit pas prétendre que l'e-mail a été vérifié");
+  assert(registerRoute.includes("email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur',NULL,$5)"), "l'inscription directe ne doit pas prétendre que l'e-mail a été vérifié");
   assert(!registerRoute.includes('purpose:"register"'), "aucun code e-mail ne doit être envoyé pour l'inscription");
   assert(registerRoute.includes("register-ip") && registerRoute.includes("register-email"), "les limites anti-abus doivent rester actives");
   assert(registerRoute.includes("LOWER(email)=$1"), "l'unicité de l'e-mail doit être vérifiée");
