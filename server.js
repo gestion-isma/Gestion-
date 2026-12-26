@@ -2386,11 +2386,14 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
   const payload=req.body||{},cid=companyId(req);
   if(payload.format!=='ISMAGLOBAL-JSON-1'||Number(payload.company_id)!==Number(cid)||!payload.tables||typeof payload.tables!=='object'||Array.isArray(payload.tables))
     return res.status(400).json({error:'Archive invalide ou appartenant à une autre entreprise.'});
-  const order=['company_settings','company_locations','company_payment_methods','products','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','stock_lots','quick_sale_items','sale_lot_consumptions','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','sale_cancellations','role_permissions','notification_preferences','app_notifications'];
+  const order=['company_settings','company_locations','company_payment_methods','products','product_variants','product_serials','customers','suppliers','cash_sessions','invoices','purchases','quick_sales','invoice_items','purchase_items','stock_lots','quick_sale_items','sale_serials','sale_lot_consumptions','invoice_payments','supplier_payments','expenses','stock_movements','cash_movements','sale_cancellations','role_permissions','notification_preferences','app_notifications'];
   const child={
-    invoice_items:{invoice_id:'invoices',product_id:'products'},
+    invoice_items:{invoice_id:'invoices',product_id:'products',variant_id:'product_variants'},
     purchase_items:{purchase_id:'purchases',product_id:'products'},
-    quick_sale_items:{sale_id:'quick_sales',product_id:'products'},
+    quick_sale_items:{sale_id:'quick_sales',product_id:'products',variant_id:'product_variants'},
+    product_variants:{product_id:'products'},
+    product_serials:{product_id:'products',variant_id:'product_variants'},
+    sale_serials:{product_id:'products',serial_id:'product_serials'},
     invoice_payments:{invoice_id:'invoices',cash_session_id:'cash_sessions',created_by:'users'},
     supplier_payments:{supplier_id:'suppliers',purchase_id:'purchases',created_by:'users',cash_session_id:'cash_sessions'},
     stock_lots:{product_id:'products',purchase_id:'purchases',created_by:'users'},
@@ -2443,7 +2446,7 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
             if(!check.rowCount)throw new Error('L’archive référence un élément appartenant à une autre entreprise ou inexistant.');
           }
         }
-        if(['sale_lot_consumptions','sale_cancellations'].includes(table)){
+        if(['sale_lot_consumptions','sale_cancellations','sale_serials'].includes(table)){
           const saleTable=row.sale_type==='invoice'?'invoices':row.sale_type==='quick_sale'?'quick_sales':null;
           if(!saleTable)throw new Error('Type de vente invalide dans l’archive.');
           const linkedSale=await client.query(`SELECT 1 FROM ${saleTable} WHERE id=$1 AND company_id=$2`,[row.sale_id,cid]);
@@ -2463,7 +2466,7 @@ app.post('/api/data/restore',requireCompanyAdmin,async(req,res)=>{
         restored+=result.rowCount;
       }
     }
-    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_lots','id'],['stock_movements','id'],['sale_lot_consumptions','id'],['sale_cancellations','id'],['role_permissions','id']]){
+    for(const [table,seqcol] of [['products','id'],['invoices','id'],['invoice_items','id'],['purchase_items','id'],['quick_sales','id'],['quick_sale_items','id'],['customers','id'],['suppliers','id'],['purchases','id'],['expenses','id'],['company_locations','id'],['company_payment_methods','id'],['app_notifications','id'],['cash_sessions','id'],['cash_movements','id'],['invoice_payments','id'],['supplier_payments','id'],['stock_lots','id'],['stock_movements','id'],['sale_lot_consumptions','id'],['sale_cancellations','id'],['product_variants','id'],['product_serials','id'],['sale_serials','id'],['role_permissions','id']]){
       await client.query(`SELECT setval(pg_get_serial_sequence($1,$2),GREATEST(COALESCE((SELECT MAX(${seqcol}) FROM ${table}),1),1),true)`,[table,seqcol]).catch(()=>{});
     }
     // L'historique et la trace d'audit font partie de la même transaction que la restauration.
