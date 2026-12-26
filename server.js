@@ -1696,23 +1696,23 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    if(sale.cancelled_at)throw new Error('Cette vente est déjà annulée. Le stock ne sera pas restauré une deuxième fois.');
    let items=[],cashRefund=0,externalRefund=0,refundDetails=[];
    if(type==='invoice'){
-    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM invoice_items WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    items=(await c.query('SELECT product_id,product_name,quantity,COALESCE(stock_quantity,quantity) AS stock_quantity,variant_id,purchase_price FROM invoice_items WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
     const ps=await c.query('SELECT amount,method FROM invoice_payments WHERE invoice_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
     if(ps.rowCount){for(const p of ps.rows){const n=Number(p.amount);if(p.method==='Espèces')cashRefund+=n;else externalRefund+=n;refundDetails.push({method:p.method,amount:n});}}
     else if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
    }else{
-    items=(await c.query('SELECT product_id,product_name,quantity,purchase_price FROM quick_sale_items WHERE sale_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
+    items=(await c.query('SELECT product_id,product_name,quantity,COALESCE(stock_quantity,quantity) AS stock_quantity,variant_id,purchase_price FROM quick_sale_items WHERE sale_id=$1 AND company_id=$2 ORDER BY id',[id,cid])).rows;
     if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
    }
    if(!items.length)throw new Error('Aucun article associé à cette vente : annulation bloquée.');
    if(externalRefund>0&&req.body?.refundConfirmed!==true)throw new Error('Confirmez que le remboursement du paiement électronique a bien été effectué au client.');
    let cashSessionId=null;
    if(cashRefund>0){const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);if(!till.rowCount)throw new Error('Ouvrez une caisse avant d’annuler cette vente payée en espèces.');cashSessionId=till.rows[0].id;await c.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Remboursement annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,cashRefund,req.session.user.id]);}
-   const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.quantity);g.items.push(item);grouped.set(pid,g);}
+   const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.stock_quantity??item.quantity);g.items.push(item);grouped.set(pid,g);}
    for(const [pid,g] of grouped){
     const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
-    for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.quantity),Number(item.variant_id),cid]);
+    for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.stock_quantity??item.quantity),Number(item.variant_id),cid]);
    }
    await c.query("UPDATE product_serials ps SET status='available',sold_at=NULL,updated_at=NOW() FROM sale_serials ss WHERE ss.company_id=$1 AND ss.sale_type=$2 AND ss.sale_id=$3 AND ss.serial_id=ps.id AND ss.returned_at IS NULL",[cid,dbType,id]);
    await c.query("UPDATE sale_serials SET returned_at=NOW() WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND returned_at IS NULL",[cid,dbType,id]);
