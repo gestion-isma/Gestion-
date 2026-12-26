@@ -1955,7 +1955,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
   if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de requête invalide. Actualisez le formulaire et réessayez.'});
   const purchasePrefs=await pool.query('SELECT require_supplier_on_purchase FROM company_settings WHERE company_id=$1',[companyId(req)]);
   if(purchasePrefs.rows[0]?.require_supplier_on_purchase&&!supplierId)return res.status(400).json({error:'Le paramétrage exige de sélectionner un fournisseur pour chaque achat.'});
-  const payload={supplierId:supplierId?Number(supplierId):null,reference:String(reference||''),note:String(note||''),paid:Number(paid),paymentMethod,items:items.map(it=>({productId:Number(it.productId),quantity:Number(it.quantity),unitCost:Number(it.unitCost)}))};
+  const payload={supplierId:supplierId?Number(supplierId):null,reference:String(reference||''),note:String(note||''),paid:Number(paid),paymentMethod,items:items.map(it=>({productId:Number(it.productId),quantity:Number(it.quantity),unitCost:Number(it.unitCost),unitCode:it.unitCode||null}))};
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
@@ -1975,7 +1975,8 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
       if(!Number.isInteger(pid)||pid<=0||!Number.isInteger(q)||q<=0||!Number.isInteger(cost)||cost<0)throw new Error('Vérifiez les articles, quantités et coûts.');
       const product=purchaseProductsById.get(pid);
       if(!product)throw new Error('Produit introuvable dans cette entreprise.');
-      total+=q*cost;prepared.push({p:product,q,cost});
+      const unit=resolveProductUnit(product,it.unitCode),baseCost=Math.round(cost/unit.factor);
+      total+=q*cost;prepared.push({p:product,q,cost,unit,baseCost});
     }
     const paidAmount=Number(paid);
     if(!Number.isInteger(paidAmount)||paidAmount<0||paidAmount>total)throw new Error("Le montant payé doit être un entier compris entre 0 et le total de l’achat.");
@@ -1987,7 +1988,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
       cashSessionId=till.rows[0].id;
     }
     const pur=await client.query('INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
-    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,$5,$6,$7)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost]);
+    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost,x.unit.code,x.unit.factor]);
     if(supplierId&&paidAmount>0)await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement lors de l’enregistrement de l’achat',req.session.user.id,paymentMethod,cashSessionId]);
     if(paidAmount>0&&paymentMethod==='Espèces')await client.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Paiement achat '+(reference||('#'+pur.rows[0].id)),paidAmount,req.session.user.id]);
     await completeFinancialOperation(client,claim.id,pur.rows[0]);
@@ -2027,20 +2028,21 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
    for(const entry of items){
      const itemId=Number(entry.purchaseItemId),quantity=Number(entry.quantity),expiry=normalizeExpiryDate(entry.expiryDate);
      if(!Number.isInteger(itemId)||itemId<=0||!Number.isInteger(quantity)||quantity<=0)throw new Error('Chaque article doit avoir une quantité entière positive.');
-     const item=await c.query(`SELECT pi.id,pi.product_id,pi.product_name,pi.quantity,pi.quantity_received,pi.unit_cost,p.name AS current_product_name
+     const item=await c.query(`SELECT pi.id,pi.product_id,pi.product_name,pi.quantity,pi.quantity_received,pi.unit_cost,pi.unit_code,pi.unit_factor,p.name AS current_product_name
        FROM purchase_items pi JOIN products p ON p.id=pi.product_id AND p.company_id=pi.company_id
        WHERE pi.id=$1 AND pi.purchase_id=$2 AND pi.company_id=$3 AND p.deleted_at IS NULL FOR UPDATE OF pi,p`,[itemId,purchaseId,cid]);
      if(!item.rowCount)throw new Error('Un article de cet achat est introuvable ou n’est plus actif.');
-     const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received);
+     const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received),factor=Number(line.unit_factor||1),stockQuantity=quantity*factor,baseCost=Math.round(Number(line.unit_cost||0)/factor);
      if(quantity>remaining)throw new Error(`Quantité trop élevée pour ${line.product_name}. Il reste ${remaining} unité(s) à réceptionner.`);
+     if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0)throw new Error('Quantité convertie invalide.');
      const lotReference=reference||purchase.rows[0].reference||('Achat #'+purchaseId);
-     await c.query(`INSERT INTO stock_lots(company_id,product_id,purchase_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by)
-       VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8)`,[cid,line.product_id,purchaseId,quantity,line.unit_cost,expiry,lotReference,req.session.user.id]);
+     await c.query(`INSERT INTO stock_lots(company_id,product_id,purchase_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by,entered_quantity,unit_code,unit_factor)
+       VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11)`,[cid,line.product_id,purchaseId,stockQuantity,baseCost,expiry,lotReference,req.session.user.id,quantity,line.unit_code,factor]);
      await c.query('UPDATE purchase_items SET quantity_received=quantity_received+$1 WHERE id=$2 AND company_id=$3',[quantity,itemId,cid]);
-     await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4',[quantity,line.unit_cost,line.product_id,cid]);
-     await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
-       VALUES($1,$2,'receipt',$3,$4,$5)`,[cid,line.product_id,quantity,'Réception achat #'+purchaseId+' · '+lotReference+(expiry?' · expiration '+expiry:''),req.session.user.id]);
-     receivedLines++;totalReceived+=quantity;
+     await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4',[stockQuantity,baseCost,line.product_id,cid]);
+     await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by,entered_quantity,unit_code,unit_factor)
+       VALUES($1,$2,'receipt',$3,$4,$5,$6,$7,$8)`,[cid,line.product_id,stockQuantity,'Réception achat #'+purchaseId+' · '+lotReference+(expiry?' · expiration '+expiry:''),req.session.user.id,quantity,line.unit_code,factor]);
+     receivedLines++;totalReceived+=stockQuantity;
    }
    const pending=await c.query('SELECT COALESCE(SUM(quantity-quantity_received),0)::int AS pending_quantity FROM purchase_items WHERE purchase_id=$1 AND company_id=$2',[purchaseId,cid]);
    const result={ok:true,purchaseId,receivedLines,totalReceived,pendingQuantity:pending.rows[0].pending_quantity,message:pending.rows[0].pending_quantity===0?'Achat entièrement réceptionné.':'Réception enregistrée. Il reste '+pending.rows[0].pending_quantity+' unité(s) à recevoir.'};
