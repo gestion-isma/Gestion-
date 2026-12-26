@@ -460,7 +460,7 @@ function productUnitOptions(p){
  const c=p?.attributes?.unitConfig;
  if(!c)return [{code:'unit',label:'Unité',factor:1}];
  const list=[c.baseUnit,c.purchaseUnit,c.saleUnit].filter(Boolean);
- return list.filter((u,i)=>list.findIndex(x=>x.code===u.code)===i).map(u=>({code:String(u.code),label:String(u.label||u.code),factor:Number(u.factor)||1})).filter((u,i,all)=>all.findIndex(x=>x.label.toLowerCase()===u.label.toLowerCase()&&x.factor===u.factor)===i);
+ return list.filter((u,i)=>list.findIndex(x=>x.code===u.code)===i).map(u=>({code:String(u.code),label:String(u.label||u.code),factor:Number(u.factor)||1}));
 }
 function fillProductUnitSelect(select,p,preferred){
  if(!select)return;
@@ -480,7 +480,7 @@ function readProductUnitConfig(form){
  const baseLabel=value('baseUnitLabel')||'Unité',purchaseLabel=value('purchaseUnitLabel')||baseLabel,saleLabel=value('saleUnitLabel')||baseLabel;
  const purchaseFactor=factor('purchaseUnitFactor'),saleFactor=factor('saleUnitFactor');
  if(!Number.isSafeInteger(purchaseFactor)||purchaseFactor<1||!Number.isSafeInteger(saleFactor)||saleFactor<1)throw new Error('Les coefficients des unités doivent être des nombres entiers positifs.');
- return {baseUnit:{code:'base-'+slug(baseLabel),label:baseLabel,factor:1},purchaseUnit:{code:'purchase-'+slug(purchaseLabel),label:purchaseLabel,factor:purchaseFactor},saleUnit:{code:'sale-'+slug(saleLabel),label:saleLabel,factor:saleFactor}};
+ const purchaseCode='purchase-'+slug(purchaseLabel),saleCode=purchaseLabel.toLowerCase()===saleLabel.toLowerCase()&&purchaseFactor===saleFactor?purchaseCode:'sale-'+slug(saleLabel);return {baseUnit:{code:'base-'+slug(baseLabel),label:baseLabel,factor:1},purchaseUnit:{code:purchaseCode,label:purchaseLabel,factor:purchaseFactor},saleUnit:{code:saleCode,label:saleLabel,factor:saleFactor}};
 }
 function renderProductUnitConfig(form,config){
  const c=config||{},base=c.baseUnit||{label:'Pièce'},purchase=c.purchaseUnit||{label:base.label||'Pièce',factor:1},sale=c.saleUnit||{label:base.label||'Pièce',factor:1};
