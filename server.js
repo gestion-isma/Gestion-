@@ -839,6 +839,7 @@ app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) 
 app.get("/api/products", requirePermission("products.view"), async (req, res) => {
   try {
     const result = await pool.query(`SELECT p.*,
+      (SELECT pi.id FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=true ORDER BY pi.id LIMIT 1) AS primary_image_id,
       COALESCE((SELECT json_agg(v ORDER BY v.sku,v.id) FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true),'[]'::json) AS variants
       FROM products p WHERE p.company_id = $1 AND p.deleted_at IS NULL ORDER BY p.name`, [companyId(req)]);
     res.json(result.rows);
@@ -846,6 +847,90 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
     console.error("Erreur liste produits :", error);
     res.status(500).json({ error: "Impossible de charger les produits." });
   }
+});
+
+
+app.get("/api/products/:id/images", requirePermission("products.view"), async (req,res) => {
+  const productId=Number(req.params.id);
+  if(!Number.isSafeInteger(productId)||productId<1)return res.status(400).json({error:"Produit invalide."});
+  try{
+    const rows=await pool.query("SELECT id,mime_type,is_primary,created_at FROM product_images WHERE company_id=$1 AND product_id=$2 ORDER BY is_primary DESC,id",[companyId(req),productId]);
+    res.json(rows.rows.map(row=>({...row,url:`/api/products/${productId}/images/${row.id}`})));
+  }catch(error){console.error("Photos du produit :",error);res.status(500).json({error:"Impossible de charger les photos du produit."});}
+});
+app.get("/api/products/:id/images/:imageId", requirePermission("products.view"), async (req,res) => {
+  const productId=Number(req.params.id),imageId=Number(req.params.imageId);
+  if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(imageId)||imageId<1)return res.status(400).end();
+  try{
+    const row=await pool.query("SELECT mime_type,image_data FROM product_images WHERE id=$1 AND company_id=$2 AND product_id=$3",[imageId,companyId(req),productId]);
+    if(!row.rowCount)return res.status(404).end();
+    res.set("Cache-Control","private, max-age=86400");
+    res.type(row.rows[0].mime_type).send(row.rows[0].image_data);
+  }catch(error){console.error("Lecture photo produit :",error);res.status(500).end();}
+});
+app.post("/api/products/:id/images", requirePermission("products.manage"), async (req,res) => {
+  const productId=Number(req.params.id),images=Array.isArray(req.body?.images)?req.body.images:[];
+  if(!Number.isSafeInteger(productId)||productId<1)return res.status(400).json({error:"Produit invalide."});
+  if(!images.length||images.length>5)return res.status(400).json({error:"Ajoutez entre 1 et 5 photos par envoi."});
+  const prepared=[];
+  for(const dataUrl of images){
+    if(typeof dataUrl!=="string")return res.status(400).json({error:"Format de photo invalide."});
+    const match=/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+    if(!match)return res.status(400).json({error:"Format accepté : JPG, PNG ou WebP."});
+    const bytes=Buffer.from(match[2],"base64");
+    if(!bytes.length||bytes.length>500*1024)return res.status(413).json({error:"Chaque photo optimisée doit faire 500 Ko maximum."});
+    prepared.push({mime:match[1],bytes});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const cid=companyId(req);
+    const product=await client.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+    if(!product.rowCount)throw Object.assign(new Error("Produit introuvable dans votre entreprise."),{status:404});
+    const count=await client.query("SELECT COUNT(*)::int AS count FROM product_images WHERE company_id=$1 AND product_id=$2",[cid,productId]);
+    if(count.rows[0].count+prepared.length>5)throw Object.assign(new Error("Un produit peut contenir au maximum 5 photos."),{status:400});
+    const saved=[];
+    for(let i=0;i<prepared.length;i++){
+      const item=prepared[i],primary=count.rows[0].count===0&&i===0;
+      const row=await client.query("INSERT INTO product_images(company_id,product_id,mime_type,image_data,is_primary) VALUES($1,$2,$3,$4,$5) RETURNING id,mime_type,is_primary,created_at",[cid,productId,item.mime,item.bytes,primary]);
+      saved.push({...row.rows[0],url:`/api/products/${productId}/images/${row.rows[0].id}`});
+    }
+    await client.query("COMMIT");
+    res.status(201).json(saved);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    res.status(error.status||500).json({error:error.status?error.message:"Impossible d’enregistrer les photos du produit."});
+  }finally{client.release();}
+});
+app.put("/api/products/:id/images/:imageId/primary", requirePermission("products.manage"), async (req,res) => {
+  const productId=Number(req.params.id),imageId=Number(req.params.imageId),cid=companyId(req);
+  if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(imageId)||imageId<1)return res.status(400).json({error:"Photo invalide."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const selected=await client.query("SELECT id FROM product_images WHERE id=$1 AND company_id=$2 AND product_id=$3",[imageId,cid,productId]);
+    if(!selected.rowCount)throw Object.assign(new Error("Photo introuvable."),{status:404});
+    await client.query("UPDATE product_images SET is_primary=false WHERE company_id=$1 AND product_id=$2",[cid,productId]);
+    await client.query("UPDATE product_images SET is_primary=true WHERE id=$1 AND company_id=$2 AND product_id=$3",[imageId,cid,productId]);
+    await client.query("COMMIT");res.json({success:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});res.status(error.status||500).json({error:error.status?error.message:"Impossible de définir la photo principale."});}
+  finally{client.release();}
+});
+app.delete("/api/products/:id/images/:imageId", requirePermission("products.manage"), async (req,res) => {
+  const productId=Number(req.params.id),imageId=Number(req.params.imageId),cid=companyId(req);
+  if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(imageId)||imageId<1)return res.status(400).json({error:"Photo invalide."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const removed=await client.query("DELETE FROM product_images WHERE id=$1 AND company_id=$2 AND product_id=$3 RETURNING is_primary",[imageId,cid,productId]);
+    if(!removed.rowCount)throw Object.assign(new Error("Photo introuvable."),{status:404});
+    if(removed.rows[0].is_primary){
+      const next=await client.query("SELECT id FROM product_images WHERE company_id=$1 AND product_id=$2 ORDER BY id LIMIT 1",[cid,productId]);
+      if(next.rowCount)await client.query("UPDATE product_images SET is_primary=true WHERE id=$1",[next.rows[0].id]);
+    }
+    await client.query("COMMIT");res.json({success:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});res.status(error.status||500).json({error:error.status?error.message:"Impossible de supprimer cette photo."});}
+  finally{client.release();}
 });
 
 app.get("/api/products/:id/variants",requirePermission("products.view"),async(req,res)=>{
