@@ -372,6 +372,82 @@ async function main() {
   const quickLotCount=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(quickLotCount.rows[0].n),Number(lotCountAfterInvoiceCancel.rows[0].n),"L’annulation de vente rapide ne doit pas créer de doublon de lot.");
 
+  // Test complet des conversions commerciales : réception en cartons, ventes en pièces/paquets, annulations.
+  const convertedProduct = await pool.query(
+    "INSERT INTO products(company_id,name,stock,purchase_price,suggested_price,attributes) VALUES($1,$2,0,10,15,$3::jsonb) RETURNING id",
+    [companyA.id, base + "-produit-conversion", JSON.stringify({ unitConfig: {
+      baseUnit: { code: "piece", label: "Pièce", factor: 1 },
+      purchaseUnit: { code: "carton", label: "Carton", factor: 24 },
+      saleUnit: { code: "piece", label: "Pièce", factor: 1 },
+      additionalUnits: [{ code: "paquet", label: "Paquet", factor: 6 }]
+    } })]
+  );
+  const convertedProductId = convertedProduct.rows[0].id;
+  const cartonReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-conversion-carton-receipt", productId: convertedProductId,
+    quantity: 5, unitCode: "carton", unitCost: 240, reference: "TEST-CARTONS"
+  }});
+  check("réception de 5 cartons convertie en 120 pièces", cartonReceipt.status, 201);
+  assert.equal(Number(cartonReceipt.data.stock), 120);
+  const cartonLot = await pool.query(
+    "SELECT quantity_received,quantity_remaining,entered_quantity,unit_code,unit_factor,unit_cost FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND reference='TEST-CARTONS'",
+    [companyA.id, convertedProductId]
+  );
+  assert.equal(cartonLot.rowCount, 1);
+  assert.equal(Number(cartonLot.rows[0].quantity_received), 120);
+  assert.equal(Number(cartonLot.rows[0].entered_quantity), 5);
+  assert.equal(cartonLot.rows[0].unit_code, "Carton");
+  assert.equal(Number(cartonLot.rows[0].unit_factor), 24);
+  assert.equal(Number(cartonLot.rows[0].unit_cost), 10);
+
+  const invalidUnitReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-conversion-invalid-unit", productId: convertedProductId,
+    quantity: 1, unitCode: "palette-inconnue", unitCost: 240
+  }});
+  check("une unité non configurée est refusée à la réception", invalidUnitReceipt.status, 400);
+  const stockAfterInvalidUnit = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [convertedProductId, companyA.id]);
+  assert.equal(Number(stockAfterInvalidUnit.rows[0].stock), 120);
+
+  const pieceSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-conversion-sale-pieces", paymentMethod: "Orange Money",
+    items: [{ productId: convertedProductId, quantity: 3, unitCode: "piece", unitPrice: 15 }]
+  }});
+  check("vente de 3 pièces déduit 3 unités de référence", pieceSale.status, 201);
+  const packSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-conversion-sale-packs", paymentMethod: "Orange Money",
+    items: [{ productId: convertedProductId, quantity: 2, unitCode: "paquet", unitPrice: 90 }]
+  }});
+  check("vente de 2 paquets de 6 déduit 12 pièces", packSale.status, 201);
+  const stockAfterConvertedSales = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [convertedProductId, companyA.id]);
+  assert.equal(Number(stockAfterConvertedSales.rows[0].stock), 105);
+  const convertedLines = await pool.query(
+    "SELECT quantity,stock_quantity,unit_code,unit_factor FROM quick_sale_items WHERE company_id=$1 AND product_id=$2 ORDER BY id",
+    [companyA.id, convertedProductId]
+  );
+  assert.equal(convertedLines.rowCount, 2);
+  assert.deepEqual(convertedLines.rows.map(x => [Number(x.quantity), Number(x.stock_quantity), x.unit_code, Number(x.unit_factor)]), [
+    [3, 3, "Pièce", 1], [2, 12, "Paquet", 6]
+  ]);
+
+  const cancelPackSale = await request("/api/sales/quick-sale/" + packSale.data.sale.id + "/cancel", {
+    cookie: ownerCookie, method: "POST", body: { reason: "Test restauration conversion paquet", refundConfirmed: true }
+  });
+  check("annulation de la vente en paquets restaure 12 pièces", cancelPackSale.status, 200);
+  const stockAfterPackCancel = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [convertedProductId, companyA.id]);
+  assert.equal(Number(stockAfterPackCancel.rows[0].stock), 117);
+  const cancelPieceSale = await request("/api/sales/quick-sale/" + pieceSale.data.sale.id + "/cancel", {
+    cookie: ownerCookie, method: "POST", body: { reason: "Test restauration conversion pièce", refundConfirmed: true }
+  });
+  check("annulation de la vente en pièces restaure 3 pièces", cancelPieceSale.status, 200);
+  const stockAfterAllConversionCancels = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2", [convertedProductId, companyA.id]);
+  assert.equal(Number(stockAfterAllConversionCancels.rows[0].stock), 120);
+  const conversionLotAfterCancel = await pool.query(
+    "SELECT quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND reference='TEST-CARTONS'",
+    [companyA.id, convertedProductId]
+  );
+  assert.equal(Number(conversionLotAfterCancel.rows[0].quantity_remaining), 120);
+  console.log("Tests de conversion réussis : carton ×24, paquet ×6, pièce ×1, unités invalides refusées et annulations restaurées.");
+
   const supplierPaymentBody = { requestKey: base + "-supplier-pay-cash", supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" };
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody })).status, 201);
   const duplicateSupplierPayment = await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody });
