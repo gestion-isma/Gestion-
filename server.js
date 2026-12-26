@@ -883,9 +883,35 @@ app.put("/api/products/:id/variants",requirePermission("products.manage"),async(
  }catch(e){await c.query("ROLLBACK").catch(()=>{});res.status(400).json({error:e.message||"Impossible d’enregistrer les variantes."});}
  finally{c.release();}
 });
+function resolveProductUnit(product, requestedCode) {
+  const config=product?.attributes?.unitConfig;
+  const base={code:String(config?.baseUnit?.code||'unit'),label:String(config?.baseUnit?.label||'Unité'),factor:1};
+  if(!config)return base;
+  const options=[base,config.purchaseUnit,config.saleUnit].filter(Boolean);
+  const code=String(requestedCode||base.code);
+  const unit=options.find(x=>String(x.code)===code);
+  if(!unit)throw new Error('Unité non autorisée pour ce produit. Actualisez la fiche produit.');
+  const factor=Number(unit.factor);
+  if(!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Coefficient de conversion invalide.');
+  return {code:String(unit.code),label:String(unit.label||unit.code),factor};
+}
+function getProductUnitConfig(attributes) {
+  const cfg=attributes?.unitConfig;
+  if(!cfg)return null;
+  const clean=(unit)=>({code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)});
+  const base=clean({...cfg.baseUnit,factor:1}),purchase=clean(cfg.purchaseUnit),sale=clean(cfg.saleUnit);
+  if(!base.code||!base.label||!purchase.code||!purchase.label||!sale.code||!sale.label||
+     ![purchase.factor,sale.factor].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100000000))
+    throw new Error('Configurez correctement les unités et leurs coefficients.');
+  if(new Set([base.code,purchase.code,sale.code]).size!==3 && !(base.code===purchase.code&&base.code===sale.code&&purchase.factor===1&&sale.factor===1))
+    throw new Error('Chaque unité doit avoir un code distinct, sauf lorsque tout est exprimé dans la même unité.');
+  return {baseUnit:base,purchaseUnit:purchase,saleUnit:sale};
+}
+
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
   const { name, productCode, sku, category, barcode, minStock, purchasePrice, suggestedPrice, attributes } = req.body || {};
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
+  try{if(attributes?.unitConfig)attributes.unitConfig=getProductUnitConfig(attributes);}catch(e){return res.status(400).json({error:e.message});}
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
   if(![min,purchase,sale].every(Number.isFinite)||min<0||purchase<0||sale<0)
     return res.status(400).json({error:"Vérifiez le seuil et les prix."});
@@ -923,6 +949,7 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
 
 app.put("/api/products/:id", requirePermission("products.manage"), async (req, res) => {
   const {name,productCode,sku,category,barcode,minStock,purchasePrice,suggestedPrice,attributes}=req.body||{};
+  try{if(attributes?.unitConfig)attributes.unitConfig=getProductUnitConfig(attributes);}catch(e){return res.status(400).json({error:e.message});}
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
   if(![min,purchase,sale].every(Number.isFinite)||![min,purchase,sale].every(Number.isInteger)||min<0||purchase<0||sale<0)
@@ -1758,6 +1785,7 @@ app.get('/api/stock/lots',requirePermission('stock.view'),async(req,res)=>{const
 app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  const productCode=String(req.body.productCode||'').trim(),productId=Number(req.body.productId),variantId=Number(req.body.variantId)||null;
  const quantity=Number(req.body.quantity),unitCost=Number(req.body.unitCost||0),reference=String(req.body.reference||'').trim().slice(0,160),batchNumber=String(req.body.batchNumber||'').trim().slice(0,100);
+
  const requestKey=String(req.body.requestKey||'').trim();
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
@@ -1776,17 +1804,22 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const p=await c.query('SELECT id,attributes FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
+  const unit=resolveProductUnit({attributes:p.rows[0].attributes},req.body.unitCode);
+  const stockQuantity=quantity*unit.factor;
+  if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0)throw new Error('Quantité convertie invalide ou trop élevée.');
+  const baseUnitCost=Math.round(unitCost/unit.factor);
   const rawSerials=Array.isArray(req.body.serialNumbers)?req.body.serialNumbers:String(req.body.serialNumbers||'').split(/[\\n,;]+/);
   const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
-  if(serialNumbers.length&&serialNumbers.length!==quantity)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité reçue.");
-  if(p.rows[0].attributes?.track_serials&&serialNumbers.length!==quantity)throw new Error("Saisissez le numéro de série/IMEI de chaque appareil reçu.");
+  if((serialNumbers.length||p.rows[0].attributes?.track_serials)&&unit.factor!==1)throw new Error('Les appareils suivis par IMEI doivent être réceptionnés à l’unité de référence.');
+  if(serialNumbers.length&&serialNumbers.length!==stockQuantity)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité convertie.");
+  if(p.rows[0].attributes?.track_serials&&serialNumbers.length!==stockQuantity)throw new Error("Saisissez le numéro de série/IMEI de chaque appareil reçu.");
   let resolvedVariantId=null;
   if(variantId){const v=await c.query("SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,resolvedProductId]);if(!v.rowCount)throw new Error("Cette variante n’appartient pas au produit sélectionné.");resolvedVariantId=variantId;}
-  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10) RETURNING *',[cid,resolvedProductId,resolvedVariantId,quantity,unitCost,expiry,reference,batchNumber,manufactured,req.session.user.id]);
-  if(resolvedVariantId)await c.query("UPDATE product_variants SET stock=stock+$1,purchase_price=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4",[quantity,unitCost,resolvedVariantId,cid]);
+  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',[cid,resolvedProductId,resolvedVariantId,stockQuantity,baseUnitCost,expiry,reference,batchNumber,manufactured,req.session.user.id,quantity,unit.code,unit.factor]);
+  if(resolvedVariantId)await c.query("UPDATE product_variants SET stock=stock+$1,purchase_price=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4",[stockQuantity,baseUnitCost,resolvedVariantId,cid]);
   if(serialNumbers.length){for(const serialNumber of serialNumbers){const normalized=serialNumber.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!normalized)throw new Error('Numéro de série/IMEI invalide.');await c.query("INSERT INTO product_serials(company_id,product_id,variant_id,serial_number,normalized_serial,status,received_at) VALUES($1,$2,$3,$4,$5,'available',NOW())",[cid,resolvedProductId,resolvedVariantId,serialNumber,normalized]);}}
-  const updated=await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4 RETURNING stock',[quantity,unitCost,resolvedProductId,cid]);
-  await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'receipt',$3,$4,$5)",[cid,resolvedProductId,quantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id]);
+  const updated=await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4 RETURNING stock',[stockQuantity,baseUnitCost,resolvedProductId,cid]);
+  await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,'receipt',$3,$4,$5,$6,$7,$8)",[cid,resolvedProductId,stockQuantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id,quantity,unit.code,unit.factor]);
   const result={...lot.rows[0],stock:Number(updated.rows[0].stock)};
   await c.query('UPDATE stock_operation_requests SET result=$1::jsonb WHERE id=$2',[JSON.stringify(result),claim.rows[0].id]);
   await c.query('COMMIT');res.status(201).json(result);
