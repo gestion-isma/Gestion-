@@ -879,9 +879,6 @@ app.put("/api/products/:id/variants",requirePermission("products.manage"),async(
    saved.push(row.rows[0]);
   }
   await c.query("UPDATE product_variants SET active=false,updated_at=NOW() WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::int[]))",[cid,productId,saved.map(x=>Number(x.id))]);
-  const aggregate=await c.query("SELECT COALESCE(SUM(stock),0)::int AS stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
-  const activeCount=await c.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
-  if(activeCount.rows[0].count>0)await c.query("UPDATE products SET stock=$1 WHERE id=$2 AND company_id=$3",[aggregate.rows[0].stock,productId,cid]);
   await c.query("COMMIT");res.json(saved);
  }catch(e){await c.query("ROLLBACK").catch(()=>{});res.status(400).json({error:e.message||"Impossible d’enregistrer les variantes."});}
  finally{c.release();}
