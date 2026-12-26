@@ -215,7 +215,7 @@ async function main() {
   assert.ok(restoredCookie, "Le changement d’espace doit renouveler la session.");
   const switchedBackMe = await request("/api/me", { cookie: restoredCookie });
   assert.equal(Number(switchedBackMe.data.user.companyId), companyC.id);
-  const expiredPaidCookie = await login(expiredPaidOwner.email);
+
   const semiannualPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',280000,'semiannual','Orange Money','manual','pending') RETURNING id",[companyB.id]);
   const concurrentApprovals = await Promise.all([
     request("/api/platform/payments/"+semiannualPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}}),
