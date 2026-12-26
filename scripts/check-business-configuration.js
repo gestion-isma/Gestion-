@@ -20,7 +20,7 @@ const checks = [
   ["variantes chargées avec les produits", server.includes("AS variants")],
   ["API variantes limitée à l’entreprise et au produit", server.includes("WHERE id=$1 AND company_id=$2 AND product_id=$3")],
   ["réception incrémente le stock de la variante", server.includes("UPDATE product_variants SET stock=stock+$1")],
-  ["factures et ventes rapides utilisent les variantes", server.includes("line.variant?.id||null") && server.includes("x.variant?.id||null")],
+  ["factures et ventes rapides utilisent les variantes", server.includes("line.variant?.id||null") && server.includes("x.variant?.id||null") && server.includes("line.qty,line.variant.id")],
   ["annulation restaure le stock des variantes", server.includes("g.items.filter(x=>x.variant_id)")],
   ["catalogue gère les variantes", html.includes("productVariantsEditor") && app.includes("collectProductVariants")],
   ["facturation sélectionne les variantes", app.includes('class="line-variant"') && app.includes('variantId:r.querySelector(".line-variant")')],
