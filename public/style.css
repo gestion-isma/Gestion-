@@ -1044,3 +1044,6 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .stock-expiry{display:inline-block;padding:3px 7px;border-radius:20px;background:#e8f5ec;color:#176b35;font-size:.75rem;font-weight:600}.stock-expiry.soon{background:#fff4dc;color:#8a5600}.stock-expiry.expired{background:#fde8e8;color:#a32222}
 
 .variant-editor{margin-top:18px;padding-top:14px;border-top:1px solid var(--border,#dbe3ec)}.variant-editor-row{margin:10px 0;padding:12px;border:1px solid var(--border,#dbe3ec);border-radius:12px;background:var(--surface,#fff)}.variant-editor-row .remove-product-variant{justify-self:start}.variant-editor-row input:disabled{opacity:.75}.line-variant{min-width:130px}
+
+
+.unit-config-card{margin:18px 0;padding:14px;border:1px solid var(--border,#dbe3ec);border-radius:12px;background:var(--surface,#fff)}.unit-config-card h4{margin:0 0 6px}.unit-config-card .form-grid{margin-top:12px}.line-unit{min-width:110px}
