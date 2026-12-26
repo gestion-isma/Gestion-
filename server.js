@@ -1604,6 +1604,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
      for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
+     for(const line of lines.filter(x=>Number(x.p.id)===Number(id)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.qty,line.variant.id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
    }
