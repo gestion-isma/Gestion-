@@ -146,8 +146,10 @@ async function bootstrapPlatformAdmin() {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const account = await client.query('INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id',[email,name,hash]);
     const c = await client.query(`INSERT INTO companies(name, owner_name, email, status, plan) VALUES($1,$2,$3,'active','platform') RETURNING id`, ['ISMAGLOBAL Administration', name, 'platform-admin@gestora.internal']);
-    await client.query(`INSERT INTO users(company_id, full_name, email, password_hash, role, is_platform_admin, email_verified_at) VALUES($1,$2,$3,$4,'Administrateur central',TRUE,NOW())`, [c.rows[0].id, name, email, hash]);
+    const user = await client.query(`INSERT INTO users(company_id, full_name, email, password_hash, role, is_platform_admin, email_verified_at, personal_account_id) VALUES($1,$2,$3,$4,'Administrateur central',TRUE,NOW(),$5) RETURNING id`, [c.rows[0].id, name, email, hash, account.rows[0].id]);
+    await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'owner')",[account.rows[0].id,user.rows[0].id,c.rows[0].id]);
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
