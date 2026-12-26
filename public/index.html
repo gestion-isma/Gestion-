@@ -157,7 +157,7 @@
           <div class="section-heading"><div><p class="eyebrow blue">CATALOGUE</p><h1>Catalogue des produits</h1><p class="muted">Créez et gérez les fiches produits indépendamment des livraisons.</p></div><button type="button" class="primary" id="showProductForm">＋ Nouveau produit</button></div>
           <form id="productForm" class="form-card hidden">
             <h3 id="productFormTitle">Ajouter un produit</h3><input type="hidden" name="id">
-            <div class="form-grid"><label>Nom du produit<input name="name" required placeholder="Ex. Riz 50 kg"></label><label>Code produit<input name="productCode" placeholder="Automatique si vide"></label><label>Référence<input name="sku" placeholder="Référence interne ou fournisseur"></label></div>
+            <div class="form-grid"><label>Nom du produit<input name="name" required placeholder="Ex. Riz 50 kg"></label><label>Code produit<input name="productCode" placeholder="Automatique si vide"></label><label>Référence<input name="sku" placeholder="Référence interne ou fournisseur"></label></div><h4 class="product-attributes-heading">Caractéristiques de votre secteur</h4><div id="productAttributesFields" class="form-grid"></div>
             <div class="form-actions"><button type="button" class="secondary" id="cancelProduct">Annuler</button><button class="primary" type="submit">Enregistrer</button></div>
           </form>
           <div class="table-card"><div class="table-toolbar"><h3>Votre catalogue</h3><input id="productSearch" class="search" placeholder="Rechercher un produit…"></div><div class="table-wrap"><table><thead><tr><th>Produit</th><th>Code produit</th><th>Référence</th><th>Actions</th></tr></thead><tbody id="productsBody"></tbody></table></div><div id="emptyProducts" class="empty-state">Aucun produit pour le moment. Ajoutez votre premier article.</div></div>
@@ -246,6 +246,6 @@
       <div class="settings-side-foot">Les paramètres de l’entreprise sont réservés aux administrateurs et gérants autorisés.</div>
     </aside>
   </div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="/pwa.js" defer></script><script src="/app.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="/pwa.js" defer></script><script src="/product-sector.js"></script><script src="/app.js"></script>
 </body>
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             </html>
