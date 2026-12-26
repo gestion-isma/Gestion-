@@ -171,7 +171,15 @@ const BUSINESS_SECTORS = {
   ecommerce: { label: "Commerce en ligne", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","orders","deliveries","online_payments"] },
   services: { label: "Prestations de services", modules: ["customers","invoices","expenses","cash","reports","service_catalog","appointments","interventions"] }
 };
-const buildBusinessConfig = (type) => ({ modules: [...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules)] });
+const CONSTRUCTION_ACTIVITIES = new Set(['materials_trade','construction_projects','equipment_rental','materials_delivery','labor_services']);
+const normalizeBusinessActivities = (value, businessType) => {
+  const incoming = Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
+  const allowed = businessType === 'construction' ? CONSTRUCTION_ACTIVITIES : new Set(['retail','wholesale','online_sales','services','equipment_rental','materials_delivery']);
+  const activities = [...new Set(incoming.map(item => String(item).trim()).filter(Boolean))];
+  if (activities.length > 8 || activities.some(item => !allowed.has(item))) throw Object.assign(new Error('Une ou plusieurs activités sélectionnées ne sont pas valides pour ce secteur.'), { status: 400 });
+  return activities;
+};
+const buildBusinessConfig = (type, activities = []) => ({ modules: [...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules)], activities: [...activities] });
 
 const safeUser = (u) => ({
   id: u.id,
@@ -420,6 +428,8 @@ app.post("/api/register", async (req,res) => {
   const { company,name,email,phone,address,password }=req.body||{};
   const businessType=String(req.body?.businessType||"general").trim();
   const businessSubtype=String(req.body?.businessSubtype||"").trim();
+  let businessActivities=[];
+  try { businessActivities=normalizeBusinessActivities(req.body?.businessActivities,businessType); } catch(error) { return res.status(error.status||400).json({error:error.message}); }
   const cleanEmail=normalizeEmail(email);
   const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
   const [ipLimit,emailLimit]=await Promise.all([
@@ -447,7 +457,7 @@ app.post("/api/register", async (req,res) => {
     const accountResult=await client.query("INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[cleanEmail,name.trim(),passwordHash]);
     const companyResult=await client.query(
       "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id",
-      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim(),businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType))]
+      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim(),businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType,businessActivities))]
     );
     const userResult=await client.query(
       "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur',NULL,$5) RETURNING id",
@@ -668,6 +678,8 @@ app.post("/api/account/workspaces", async (req,res) => {
   const company=String(req.body?.company||"").trim();
   const businessType=String(req.body?.businessType||"general").trim();
   const businessSubtype=String(req.body?.businessSubtype||"").trim();
+  let businessActivities=[];
+  try { businessActivities=normalizeBusinessActivities(req.body?.businessActivities,businessType); } catch(error) { return res.status(error.status||400).json({error:error.message}); }
   const phone=String(req.body?.phone||"").trim();
   const address=String(req.body?.address||"").trim();
   if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(401).json({error:"Compte personnel introuvable. Reconnectez-vous."});
@@ -684,7 +696,7 @@ app.post("/api/account/workspaces", async (req,res) => {
     const companyResult=await client.query(
       `INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config)
        VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id`,
-      [company,ownerName,account.rows[0].email,phone,address,businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType))]
+      [company,ownerName,account.rows[0].email,phone,address,businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType,businessActivities))]
     );
     const userResult=await client.query(
       `INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id)
@@ -758,7 +770,8 @@ app.patch("/api/business-profile", async (req,res) => {
   if(!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
   if(businessSubtype.length>120)return res.status(400).json({error:"La précision du secteur ne doit pas dépasser 120 caractères."});
   try {
-    const config=buildBusinessConfig(businessType);
+    const businessActivities=normalizeBusinessActivities(req.body?.businessActivities,businessType);
+    const config=buildBusinessConfig(businessType,businessActivities);
     const result=await pool.query("UPDATE companies SET business_type=$1,business_subtype=$2,business_config=$3::jsonb WHERE id=$4 RETURNING business_type,business_subtype,business_config",[businessType,businessSubtype,JSON.stringify(config),companyId(req)]);
     if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
     Object.assign(req.session.user,{businessType:result.rows[0].business_type,businessSubtype:result.rows[0].business_subtype||"",businessConfig:result.rows[0].business_config||config});
