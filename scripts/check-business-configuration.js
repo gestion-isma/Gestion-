@@ -11,6 +11,7 @@ const unitMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzz_unit_co
 const unitFollowupMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzzz_unit_conversion_followup.sql", "utf8");
 const sectorLogos = { food_retail: "food", fashion: "fashion", electronics: "electronics", cosmetics: "beauty", construction: "construction", furniture: "home", automotive: "auto", general: "store" };
 const sectorKeys = Object.keys(sectorLogos);
+const active = ["general","food_retail","fashion","electronics","cosmetics","automotive","construction","furniture"];
 const checks = [
   ["enregistrement produit et variantes dans une transaction unique", server.includes('app.post("/api/products/save"') && server.includes("Impossible d’enregistrer le produit et ses variantes.")],
   ["prix et seuils validés en nombres entiers GNF", server.includes("Le seuil et les prix doivent être des nombres entiers positifs ou nuls (GNF sans décimales).")],
