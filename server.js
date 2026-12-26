@@ -1065,6 +1065,9 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const productResult = await client.query("SELECT * FROM products WHERE id = $1 AND company_id = $2 FOR UPDATE", [productId, cid]);
       const product = productResult.rows[0];
       if (!product || product.deleted_at) throw new Error("Un produit sélectionné est introuvable.");
+      const unit=resolveProductUnit(product,item.unitCode);
+      const stockQty=qty*unit.factor;
+      if(!Number.isSafeInteger(stockQty)||stockQty<=0)throw new Error("Quantité convertie invalide ou trop élevée.");
       const variantId=item.variantId?Number(item.variantId):null;
       let variant=null;
       if(variantId){
@@ -1073,7 +1076,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       }else{
         const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
         if(active.rows[0].count>0){
-          const standardTotal=(quantitiesByProductStandard.get(productId)||0)+qty;
+          const standardTotal=(quantitiesByProductStandard.get(productId)||0)+stockQty;
           const generalStock=Math.max(0,Number(product.stock)-Number(active.rows[0].variant_stock));
           quantitiesByProductStandard.set(productId,standardTotal);
           if(standardTotal>generalStock)throw new Error("Stock général insuffisant pour "+product.name+". Choisissez une variante ou réceptionnez le stock correspondant.");
@@ -1081,17 +1084,18 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       }
       const rawSerials=Array.isArray(item.serialNumbers)?item.serialNumbers:String(item.serialNumbers||'').split(/[\\n,;]+/);
       const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
-      if(serialNumbers.length&&serialNumbers.length!==qty)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité vendue pour "+product.name+".");
-      if(product.attributes?.track_serials&&serialNumbers.length!==qty)throw new Error("Saisissez un numéro de série/IMEI pour chaque unité de "+product.name+".");
+      if((serialNumbers.length||product.attributes?.track_serials)&&unit.factor!==1)throw new Error("Les appareils suivis par IMEI doivent être vendus à l’unité de référence.");
+      if(serialNumbers.length&&serialNumbers.length!==stockQty)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité convertie pour "+product.name+".");
+      if(product.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error("Saisissez un numéro de série/IMEI pour chaque unité de "+product.name+".");
       let serialRows=[];
       if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,productId,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error("Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de "+product.name+".");serialRows=sr.rows;}
-      const expectedPrice=variant?Number(variant.sale_price):Number(product.suggested_price||0);
+      const expectedPrice=(variant?Number(variant.sale_price):Number(product.suggested_price||0))*unit.factor;
       if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
       const lineTotal = qty * price;
       subtotal += lineTotal;
-      prepared.push({ product, variant, qty, price, lineTotal, serialRows });
-      quantitiesByProduct.set(productId, (quantitiesByProduct.get(productId) || 0) + qty);
-      if(variant){const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
+      prepared.push({ product, variant, qty, stockQty, unit, price, lineTotal, serialRows });
+      quantitiesByProduct.set(productId, (quantitiesByProduct.get(productId) || 0) + stockQty);
+      if(variant){const variantTotal=(quantitiesByVariant.get(variantId)||0)+stockQty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
     }
 
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
@@ -1142,15 +1146,15 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
       for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
-      for(const line of prepared.filter(x=>Number(x.product.id)===Number(productId)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.qty,line.variant.id,cid]);
+      for(const line of prepared.filter(x=>Number(x.product.id)===Number(productId)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.stockQty,line.variant.id,cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
     for (const line of prepared) {
       for(const serial of line.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'invoice',$2,$3,$4)",[cid,invoiceId,line.product.id,serial.id]);}
       await client.query(
-        `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal]
+        `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total, stock_quantity, unit_code, unit_factor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.code, line.unit.factor]
       );
     }
 
@@ -1790,7 +1794,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
  let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
