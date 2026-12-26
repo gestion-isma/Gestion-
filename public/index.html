@@ -19,11 +19,11 @@
   <div id="toast" class="toast" role="status"></div>
   <div id="workspaceModal" class="workspace-modal hidden" aria-hidden="true">
     <section class="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspaceModalTitle">
-      <header class="workspace-dialog-head"><div class="workspace-home-brand"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><div><span class="eyebrow blue">VOTRE COMPTE PERSONNEL</span><h2 id="workspaceModalTitle">Bienvenue sur ISMAGLOBAL</h2><p class="muted">Choisissez un commerce pour continuer ou créez un nouvel espace indépendant.</p></div></div><button type="button" id="workspaceModalClose" class="workspace-modal-close" aria-label="Fermer">×</button></header><div class="workspace-home-section-title"><h3>Mes commerces</h3><p class="muted">Chaque espace possède ses propres produits, ventes, stocks et paramètres.</p></div>
+      <header class="workspace-dialog-head"><div class="workspace-home-brand"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><div><span class="eyebrow blue">VOTRE COMPTE PERSONNEL</span><h2 id="workspaceModalTitle">Bienvenue sur ISMAGLOBAL</h2><p class="muted">Choisissez un commerce pour continuer ou créez un nouvel espace indépendant.</p></div></div><button type="button" id="workspaceModalClose" class="workspace-modal-close" aria-label="Fermer">×</button></header><div class="workspace-home-section-title"><span class="eyebrow blue">VOTRE ACTIVITÉ</span><h3>Vos espaces de commerce</h3><p class="muted">Retrouvez vos entreprises et reprenez votre travail là où vous l’avez laissé.</p></div>
       <div id="workspaceList" class="workspace-list"><p class="muted">Chargement de vos espaces…</p></div>
-      <form id="workspaceCreateForm" class="workspace-create-form">
-        <h3>Créer un nouvel espace</h3>
-        <p class="sector-picker-intro">Quel secteur souhaitez-vous gérer dans ce nouvel espace ?</p>
+      <form id="workspaceCreateForm" class="workspace-create-form" aria-labelledby="workspaceCreateTitle">
+        <div class="workspace-create-heading"><span class="eyebrow blue">NOUVEAU COMMERCE</span><h3 id="workspaceCreateTitle">Ajouter un espace de gestion</h3><p class="muted">Sélectionnez le domaine de votre activité. Vous pourrez ensuite renseigner le nom et les informations de votre entreprise.</p></div>
+        <p class="sector-picker-intro">1. Choisissez votre secteur</p>
         <div class="sector-picker" role="group" aria-label="Choisissez votre secteur d’activité">
   <button type="button" class="sector-choice" data-sector-choice="food_retail" aria-pressed="false"><svg aria-hidden="true"><use href="/images/sector-logos.svg#food"></use></svg><strong>Alimentation</strong><small>Épicerie, boissons, supermarché</small></button>
   <button type="button" class="sector-choice" data-sector-choice="fashion" aria-pressed="false"><svg aria-hidden="true"><use href="/images/sector-logos.svg#fashion"></use></svg><strong>Mode et accessoires</strong><small>Vêtements, chaussures, sacs</small></button>
@@ -34,7 +34,7 @@
   <button type="button" class="sector-choice" data-sector-choice="automotive" aria-pressed="false"><svg aria-hidden="true"><use href="/images/sector-logos.svg#auto"></use></svg><strong>Automobile</strong><small>Pièces, pneus, accessoires</small></button>
   <button type="button" class="sector-choice" data-sector-choice="general" aria-pressed="false"><svg aria-hidden="true"><use href="/images/sector-logos.svg#store"></use></svg><strong>Commerce général</strong><small>Produits variés et multisectoriels</small></button>
 </div>
-        <div class="form-grid">
+        <div class="form-grid workspace-company-fields">
           <label>Nom de l’entreprise<input name="company" required maxlength="160" placeholder="Ex. Boutique Diallo"></label>
           <label class="sector-type-field">Secteur d’activité<select name="businessType" required>
             <option value="general">Commerce général</option><option value="food_retail">Alimentation et boissons</option><option value="fashion">Vêtements, chaussures et accessoires</option><option value="electronics">Électronique et électroménager</option><option value="cosmetics">Cosmétique et beauté</option><option value="pharmacy">Pharmacie et parapharmacie</option><option value="automotive">Automobile et pièces détachées</option><option value="construction">Matériaux de construction</option><option value="furniture">Meubles et équipements de maison</option><option value="agriculture">Agriculture et intrants agricoles</option><option value="wholesale">Commerce de gros et demi-gros</option><option value="supermarket">Supérette et supermarché</option><option value="ecommerce">Commerce en ligne</option><option value="services">Prestations de services</option>
