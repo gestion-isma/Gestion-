@@ -1634,12 +1634,12 @@ app.put('/api/team/permissions/:role',requireCompanyAdmin,async(req,res)=>{
 app.get('/api/stock/lots',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT l.*,p.name product_name,p.product_code FROM stock_lots l JOIN products p ON p.id=l.product_id WHERE l.company_id=$1 AND p.deleted_at IS NULL ORDER BY l.expires_at ASC NULLS LAST,l.received_at DESC`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  const productCode=String(req.body.productCode||'').trim(),productId=Number(req.body.productId);
- const quantity=Number(req.body.quantity),unitCost=Number(req.body.unitCost||0),reference=String(req.body.reference||'').trim().slice(0,160);
+ const quantity=Number(req.body.quantity),unitCost=Number(req.body.unitCost||0),reference=String(req.body.reference||'').trim().slice(0,160),batchNumber=String(req.body.batchNumber||'').trim().slice(0,100);
  const requestKey=String(req.body.requestKey||'').trim();
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
- let expiry=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);}catch(e){return res.status(400).json({error:e.message});}
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,quantity,unitCost,expiry,reference})).digest('hex');
+ let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeExpiryDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,quantity,unitCost,expiry,manufactured,batchNumber,reference})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
@@ -1653,7 +1653,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const p=await c.query('SELECT id FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
-  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,$5,$6,$7) RETURNING *',[cid,resolvedProductId,quantity,unitCost,expiry,reference,req.session.user.id]);
+  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[cid,resolvedProductId,quantity,unitCost,expiry,reference,batchNumber,manufactured,req.session.user.id]);
   const updated=await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4 RETURNING stock',[quantity,unitCost,resolvedProductId,cid]);
   await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'receipt',$3,$4,$5)",[cid,resolvedProductId,quantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id]);
   const result={...lot.rows[0],stock:Number(updated.rows[0].stock)};
