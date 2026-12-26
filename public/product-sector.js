@@ -2,7 +2,7 @@
   const fields={
     food_retail:[["unit","Unité de vente","text"],["brand","Marque","text"],["expiry_tracking","Suivre la péremption","checkbox"],["batch_tracking","Suivre les lots","checkbox"],["weight","Poids / volume","text"]],
     fashion:[["brand","Marque","text"],["size","Taille","text"],["color","Couleur","text"],["material","Matière","text"],["season","Collection / saison","text"]],
-    electronics:[["brand","Marque","text"],["model","Modèle","text"],["serial_number","Numéro de série / IMEI","text"],["warranty_months","Garantie (mois)","number"],["condition","État","select:Neuf|Reconditionné|Occasion"]],
+    electronics:[["brand","Marque","text"],["model","Modèle","text"],["serial_number","Référence / modèle de série","text"],["track_serials","Suivre chaque appareil par IMEI / numéro de série","checkbox"],["warranty_months","Garantie (mois)","number"],["condition","État","select:Neuf|Reconditionné|Occasion"]],
     cosmetics:[["brand","Marque","text"],["volume","Contenance","text"],["skin_type","Type de peau","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"]],
     pharmacy:[["active_ingredient","Principe actif","text"],["dosage","Dosage","text"],["form","Forme","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"],["prescription_required","Ordonnance obligatoire","checkbox"]],
     automotive:[["brand","Marque","text"],["vehicle_compatibility","Compatibilité véhicule","text"],["part_number","Référence constructeur","text"],["serial_number","Numéro de série","text"],["warranty_months","Garantie (mois)","number"]],
