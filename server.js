@@ -801,7 +801,7 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
 });
 
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
-  const { name, productCode, sku, category, barcode, minStock, purchasePrice, suggestedPrice } = req.body || {};
+  const { name, productCode, sku, category, barcode, minStock, purchasePrice, suggestedPrice, attributes } = req.body || {};
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
   if(![min,purchase,sale].every(Number.isFinite)||min<0||purchase<0||sale<0)
@@ -825,9 +825,9 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
     if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Ce code produit ou cette référence existe déjà dans votre entreprise."});}
     await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
     const result=await client.query(
-      `INSERT INTO products(company_id,product_code,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0) RETURNING *`,
-      [cid,finalCode,String(name).trim(),finalSku,String(category||""),barcode||null,min,purchase,sale]
+      `INSERT INTO products(company_id,product_code,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock,attributes)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10::jsonb) RETURNING *`,
+      [cid,finalCode,String(name).trim(),finalSku,String(category||""),barcode||null,min,purchase,sale,JSON.stringify(attributes&&typeof attributes==="object"&&!Array.isArray(attributes)?attributes:{})]
     );
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
@@ -839,7 +839,7 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
 });
 
 app.put("/api/products/:id", requirePermission("products.manage"), async (req, res) => {
-  const {name,productCode,sku,category,barcode,minStock,purchasePrice,suggestedPrice}=req.body||{};
+  const {name,productCode,sku,category,barcode,minStock,purchasePrice,suggestedPrice,attributes}=req.body||{};
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
   if(![min,purchase,sale].every(Number.isFinite)||![min,purchase,sale].every(Number.isInteger)||min<0||purchase<0||sale<0)
@@ -859,9 +859,9 @@ app.put("/api/products/:id", requirePermission("products.manage"), async (req, r
       const duplicate=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND id<>$2 AND deleted_at IS NULL AND (LOWER(BTRIM(product_code))=LOWER($3) OR ($4<>'' AND LOWER(BTRIM(COALESCE(sku,'')))=LOWER($4))) LIMIT 1",[cid,Number(req.params.id),finalCode,finalSku]);
       if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Ce code produit ou cette référence existe déjà dans votre entreprise."});}
       result=await client.query(
-        `UPDATE products SET product_code=$1,name=$2,sku=$3,category=$4,barcode=$5,min_stock=$6,purchase_price=$7,suggested_price=$8
-         WHERE id=$9 AND company_id=$10 AND deleted_at IS NULL RETURNING id`,
-        [finalCode,String(name).trim(),finalSku,String(category||""),barcode||null,min,purchase,sale,Number(req.params.id),cid]
+        `UPDATE products SET product_code=$1,name=$2,sku=$3,category=$4,barcode=$5,min_stock=$6,purchase_price=$7,suggested_price=$8,attributes=$9::jsonb
+         WHERE id=$10 AND company_id=$11 AND deleted_at IS NULL RETURNING id`,
+        [finalCode,String(name).trim(),finalSku,String(category||""),barcode||null,min,purchase,sale,JSON.stringify(attributes&&typeof attributes==="object"&&!Array.isArray(attributes)?attributes:{}),Number(req.params.id),cid]
       );
       await client.query("COMMIT");
     }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
