@@ -6,6 +6,7 @@ const fields = fs.readFileSync("public/product-sector.js", "utf8");
 const html = fs.readFileSync("public/index.html", "utf8");
 const migration = fs.readFileSync("migrations/1006_product_variants.sql", "utf8");
 const variantStockMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzz_product_variant_stock_lots.sql", "utf8");
+const unitMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzz_unit_conversions.sql", "utf8");
 const checks = [
   ["activités reconnues côté serveur", server.includes("const BUSINESS_ACTIVITIES = new Set(")],
   ["modules métier ajoutés selon les activités", server.includes("const ACTIVITY_MODULES = {") && server.includes("equipment_rental:") && server.includes("construction_projects:")],
@@ -27,7 +28,13 @@ const checks = [
   ["vente rapide sélectionne les variantes", html.includes('id="quickVariant"') && app.includes("variantId:variant?.id")],
   ["réception de stock sélectionne les variantes", html.includes('name="variantId"') && app.includes("elements.variantId")],
   ["inventaire permet les ajustements par variante", app.includes("adjustVariant") && server.includes("variantStock:variant?")],
-  ["stock général existant reste vendable à côté des variantes", server.includes("quantitiesByProductStandard") && app.includes("productGeneralStock(p)")]
+  ["stock général existant reste vendable à côté des variantes", server.includes("quantitiesByProductStandard") && app.includes("productGeneralStock(p)")],
+  ["métadonnées de conversion ajoutées sans supprimer les quantités historiques", unitMigration.includes("ADD COLUMN IF NOT EXISTS stock_quantity") && unitMigration.includes("UPDATE invoice_items SET stock_quantity=quantity") && unitMigration.includes("ADD COLUMN IF NOT EXISTS unit_factor")],
+  ["unités de référence, achat et vente configurables", server.includes("function resolveProductUnit") && server.includes("function getProductUnitConfig") && html.includes('name="purchaseUnitFactor"') && html.includes('name="saleUnitFactor"')],
+  ["réceptions de stock converties en unité de référence", server.includes("const stockQuantity=quantity*unit.factor") && server.includes("entered_quantity,unit_code,unit_factor")],
+  ["achats fournisseurs et réceptions convertis", server.includes("const unit=resolveProductUnit(product,it.unitCode)") && server.includes("quantity*factor") && app.includes("purchase-unit")],
+  ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty,line.unit.label,line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
+  ["annulation restitue les quantités converties et les lots", server.includes("COALESCE(stock_quantity,quantity) AS stock_quantity") && server.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity")]
 ];
 let failed = false;
 for (const [label, ok] of checks) {
