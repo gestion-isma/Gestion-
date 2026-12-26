@@ -903,8 +903,10 @@ function getProductUnitConfig(attributes) {
   if(!base.code||!base.label||!purchase.code||!purchase.label||!sale.code||!sale.label||
      ![purchase.factor,sale.factor].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100000000))
     throw new Error('Configurez correctement les unités et leurs coefficients.');
-  if(base.code===purchase.code||base.code===sale.code||(purchase.code===sale.code&&(purchase.label!==sale.label||purchase.factor!==sale.factor)))
-    throw new Error('Les unités doivent être distinctes de l’unité de référence. Une unité d’achat et de vente commune doit avoir le même libellé et le même coefficient.');
+  if((base.code===purchase.code&&(base.label!==purchase.label||purchase.factor!==1))||
+     (base.code===sale.code&&(base.label!==sale.label||sale.factor!==1))||
+     (purchase.code===sale.code&&(purchase.label!==sale.label||purchase.factor!==sale.factor)))
+    throw new Error('Une unité partagée doit conserver le même libellé et le même coefficient de conversion.');
   return {baseUnit:base,purchaseUnit:purchase,saleUnit:sale};
 }
 
