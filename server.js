@@ -173,6 +173,7 @@ const buildBusinessConfig = (type) => ({ modules: [...(BUSINESS_SECTORS[type]?.m
 
 const safeUser = (u) => ({
   id: u.id,
+  accountId: u.personal_account_id ? Number(u.personal_account_id) : null,
   companyId: u.company_id,
   companyName: u.company_name,
   businessType: u.business_type || 'general',
@@ -194,18 +195,23 @@ const requireAuth = async (req, res, next) => {
     const r = await pool.query(`
       SELECT c.status, c.plan, c.subscription_status, c.trial_ends_at, c.current_period_end,
              u.active AS user_active, u.role AS user_role, u.is_platform_admin AS user_is_platform_admin,
-             u.platform_admin_type, u.company_id AS user_company_id, c.owner_user_id
+             u.platform_admin_type, u.company_id AS user_company_id, u.personal_account_id,
+             a.active AS account_active, m.active AS membership_active, c.owner_user_id
       FROM users u
       JOIN companies c ON c.id = u.company_id
+      LEFT JOIN personal_accounts a ON a.id = u.personal_account_id
+      LEFT JOIN personal_account_memberships m
+        ON m.user_id = u.id AND m.company_id = u.company_id AND m.personal_account_id = u.personal_account_id
       WHERE u.id = $1 AND u.company_id = $2
     `, [req.session.user.id, req.session.user.companyId]);
-    if (!r.rowCount || !r.rows[0].user_active || r.rows[0].status !== 'active') {
+    if (!r.rowCount || !r.rows[0].user_active || !r.rows[0].account_active || !r.rows[0].membership_active || r.rows[0].status !== 'active') {
       req.session.destroy(() => {});
       return res.status(403).json({ error: "Votre compte ou votre espace entreprise est suspendu ou désactivé. Contactez l'administration ISMAGLOBAL." });
     }
     const current = r.rows[0];
     // Synchronise les autorisations courantes avec la session pour éviter les rôles obsolètes.
     req.session.user.role = current.user_role;
+    req.session.user.accountId = Number(current.personal_account_id);
     req.session.user.isPlatformAdmin = Boolean(current.user_is_platform_admin);
     req.session.user.platformAdminType = current.platform_admin_type || 'owner';
     req.session.user.isCompanyOwner = Number(current.owner_user_id) === Number(req.session.user.id);
@@ -417,17 +423,19 @@ app.post("/api/register", async (req,res) => {
   try {
     const passwordHash=await bcrypt.hash(password,12);
     await client.query("BEGIN");
-    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});}
+    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
+    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous pour créer un nouvel espace."});}
+    const accountResult=await client.query("INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[cleanEmail,name.trim(),passwordHash]);
     const companyResult=await client.query(
       "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id",
       [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim(),businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType))]
     );
     const userResult=await client.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL) RETURNING id",
-      [companyResult.rows[0].id,name.trim(),cleanEmail,passwordHash]
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur',NULL,$5) RETURNING id",
+      [companyResult.rows[0].id,name.trim(),cleanEmail,passwordHash,accountResult.rows[0].id]
     );
     await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
+    await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'owner')",[accountResult.rows[0].id,userResult.rows[0].id,companyResult.rows[0].id]);
     const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
     await client.query("COMMIT");committed=true;
     req.session.regenerate(error=>{
@@ -502,7 +510,7 @@ app.post("/api/password/forgot",async(req,res)=>{
   if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
   const genericMessage="Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé.";
   try{
-    const found=await pool.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
+    const found=await pool.query("SELECT id FROM personal_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
     if(found.rowCount){
       const sent=await createAndSendOtp({email,purpose:"reset",ip:req.ip});
       if(sent.limited)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
@@ -524,12 +532,13 @@ app.post("/api/password/reset",async(req,res)=>{
     const challenge=await getValidOtpForUpdate(client,email,"reset",code);
     if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
     if(challenge===false){await client.query("COMMIT");return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
-    const user=await client.query("SELECT id FROM users WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
-    if(!user.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
+    const account=await client.query("SELECT id FROM personal_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
+    if(!account.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
     const hash=await bcrypt.hash(password,12);
-    await client.query("UPDATE users SET password_hash=$1 WHERE id=$2",[hash,user.rows[0].id]);
+    await client.query("UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,account.rows[0].id]);
+    await client.query("UPDATE users SET password_hash=$1 WHERE personal_account_id=$2",[hash,account.rows[0].id]);
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
-    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(user.rows[0].id)]);
+    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountId'=$1 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$1)",[String(account.rows[0].id)]);
     await client.query("COMMIT");
     res.json({ok:true,message:"Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter."});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("Erreur réinitialisation mot de passe :",error);res.status(500).json({error:"Impossible de réinitialiser le mot de passe."});}
@@ -550,10 +559,22 @@ app.post("/api/login",async(req,res)=>{
     }
     if(!validEmail(email)||password.length<1||password.length>128)
       return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
-    const result=await pool.query(publicUserQuery+" WHERE LOWER(u.email)=$1",[email]);
+    const result=await pool.query(`
+      SELECT u.*, a.id AS personal_account_id, c.name AS company_name, c.status AS status,
+             c.owner_user_id, c.business_type, c.business_subtype, c.business_config
+      FROM personal_accounts a
+      JOIN personal_account_memberships m ON m.personal_account_id=a.id AND m.active=TRUE
+      JOIN users u ON u.id=m.user_id AND u.personal_account_id=a.id AND u.company_id=m.company_id
+      JOIN companies c ON c.id=m.company_id
+      WHERE LOWER(a.email)=$1 AND a.active=TRUE AND u.active=TRUE AND c.status='active'
+      ORDER BY (m.membership_type='owner') DESC, u.created_at ASC, u.id ASC
+      LIMIT 1
+    `,[email]);
     const user=result.rows[0];
-    const matches=await bcrypt.compare(password,user?.password_hash||DUMMY_PASSWORD_HASH);
-    if(!user||!user.active||(user.status&&user.status!=="active")||!matches)
+    const accountResult=await pool.query("SELECT id,password_hash,active FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
+    const account=accountResult.rows[0];
+    const matches=await bcrypt.compare(password,account?.password_hash||DUMMY_PASSWORD_HASH);
+    if(!user||!account?.active||!user.active||!matches)
       return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
@@ -580,7 +601,11 @@ app.post("/api/logout", (req, res) => {
 app.get("/api/me", async (req,res) => {
   if(!req.session.user?.id||!req.session.user?.companyId)return res.json({user:null});
   try{
-    const result=await pool.query(publicUserQuery+" WHERE u.id=$1 AND u.company_id=$2",[req.session.user.id,req.session.user.companyId]);
+    const result=await pool.query(publicUserQuery+`
+      JOIN personal_account_memberships m ON m.user_id=u.id AND m.company_id=u.company_id AND m.personal_account_id=u.personal_account_id AND m.active=TRUE
+      JOIN personal_accounts a ON a.id=u.personal_account_id AND a.active=TRUE
+      WHERE u.id=$1 AND u.company_id=$2
+    `,[req.session.user.id,req.session.user.companyId]);
     if(!result.rowCount||!result.rows[0].active||result.rows[0].status!=="active"){
       req.session.destroy(()=>{});
       return res.json({user:null});
