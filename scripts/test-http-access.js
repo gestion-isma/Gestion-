@@ -149,6 +149,38 @@ async function main() {
   const secondaryCookie = await login(secondary.email);
   const founderCookie = await login(founder.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
+
+  const initialWorkspaces = await request("/api/account/workspaces", { cookie: ownerCCookie });
+  check("un compte personnel consulte ses espaces autorisés", initialWorkspaces.status, 200);
+  assert.equal(initialWorkspaces.data.length, 1, "Le compte de test doit commencer avec un seul espace.");
+  const secondWorkspace = await request("/api/account/workspaces", {
+    cookie: ownerCCookie, method: "POST",
+    body: { company: base + " boutique mode", businessType: "fashion", businessSubtype: "Vêtements et chaussures" }
+  });
+  check("un compte personnel crée un deuxième espace sectoriel", secondWorkspace.status, 201);
+  const secondWorkspaceId = Number(secondWorkspace.data.user.companyId);
+  fixture.companyIds.push(secondWorkspaceId);
+  const secondWorkspaceCookie = (secondWorkspace.response.headers.getSetCookie?.() || [])
+    .map(value => value.split(";")[0]).find(value => value.startsWith("ismaglobal.sid="));
+  assert.ok(secondWorkspaceCookie, "La création d’un espace doit ouvrir une session dans ce nouvel espace.");
+  const secondWorkspaceMe = await request("/api/me", { cookie: secondWorkspaceCookie });
+  assert.equal(Number(secondWorkspaceMe.data.user.companyId), secondWorkspaceId);
+  check("le nouvel espace possède son propre catalogue vide", (await request("/api/products", { cookie: secondWorkspaceCookie })).status, 200);
+  const secondWorkspaceProducts = await request("/api/products", { cookie: secondWorkspaceCookie });
+  assert.equal(secondWorkspaceProducts.data.length, 0, "Le catalogue du nouvel espace ne doit pas reprendre les produits d'une autre entreprise.");
+  const updatedWorkspaces = await request("/api/account/workspaces", { cookie: secondWorkspaceCookie });
+  assert.equal(updatedWorkspaces.data.length, 2, "Le compte doit retrouver ses deux espaces.");
+  check("un compte ne peut pas basculer vers une entreprise dont il n’est pas membre",
+    (await request("/api/account/workspaces/switch", { cookie: secondWorkspaceCookie, method: "POST", body: { companyId: companyA.id } })).status, 403);
+  const switchedBack = await request("/api/account/workspaces/switch", {
+    cookie: secondWorkspaceCookie, method: "POST", body: { companyId: companyC.id }
+  });
+  check("le propriétaire peut revenir à son premier espace", switchedBack.status, 200);
+  const restoredCookie = (switchedBack.response.headers.getSetCookie?.() || [])
+    .map(value => value.split(";")[0]).find(value => value.startsWith("ismaglobal.sid="));
+  assert.ok(restoredCookie, "Le changement d’espace doit renouveler la session.");
+  const switchedBackMe = await request("/api/me", { cookie: restoredCookie });
+  assert.equal(Number(switchedBackMe.data.user.companyId), companyC.id);
   const expiredPaidCookie = await login(expiredPaidOwner.email);
 
   check("un essai expiré bloque les API métier", (await request("/api/products", { cookie: expiredTrialCookie })).status, 402);
