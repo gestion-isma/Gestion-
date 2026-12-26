@@ -878,7 +878,10 @@ app.put("/api/products/:id/variants",requirePermission("products.manage"),async(
    }
    saved.push(row.rows[0]);
   }
-  await c.query("UPDATE product_variants SET active=false,updated_at=NOW() WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::int[]))",[cid,productId,saved.map(x=>Number(x.id))]);
+  const savedIds=saved.map(x=>Number(x.id));
+  const omitted=await c.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::bigint[])) AND stock>0",[cid,productId,savedIds]);
+  if(omitted.rows[0].count)throw new Error("Impossible de retirer une variante qui possède encore du stock. Écoulez ou ajustez son stock depuis Gestion du stock avant de la retirer.");
+  await c.query("UPDATE product_variants SET active=false,updated_at=NOW() WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::bigint[]))",[cid,productId,savedIds]);
   await c.query("COMMIT");res.json(saved);
  }catch(e){await c.query("ROLLBACK").catch(()=>{});res.status(400).json({error:e.message||"Impossible d’enregistrer les variantes."});}
  finally{c.release();}
@@ -1004,8 +1007,8 @@ app.post("/api/products", requirePermission("products.manage"), async (req, res)
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
   try{if(attributes?.unitConfig)attributes.unitConfig=getProductUnitConfig(attributes);}catch(e){return res.status(400).json({error:e.message});}
   if(!String(name||"").trim())return res.status(400).json({error:"Le nom du produit est obligatoire."});
-  if(![min,purchase,sale].every(Number.isFinite)||min<0||purchase<0||sale<0)
-    return res.status(400).json({error:"Vérifiez le seuil et les prix."});
+  if(![min,purchase,sale].every(Number.isSafeInteger)||min<0||purchase<0||sale<0)
+    return res.status(400).json({error:"Le seuil et les prix doivent être des nombres entiers positifs ou nuls (GNF sans décimales)."});
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
