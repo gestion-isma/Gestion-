@@ -1994,7 +1994,10 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const p=await c.query('SELECT id,attributes FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
-  const unit=resolveProductUnit({attributes:p.rows[0].attributes},req.body.unitCode);
+  const productAttributes=p.rows[0].attributes||{};
+  if(productAttributes.batch_tracking&&!batchNumber)throw new Error('Le numéro de lot est obligatoire pour ce produit.');
+  if(productAttributes.expiry_tracking&&!expiry)throw new Error('La date d’expiration est obligatoire pour ce produit.');
+  const unit=resolveProductUnit({attributes:productAttributes},req.body.unitCode);
   const stockQuantity=quantity*unit.factor;
   if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0||stockQuantity>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
   const baseUnitCost=Math.round(unitCost/unit.factor);
