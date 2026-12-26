@@ -52,6 +52,25 @@
           <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required autocomplete="email"></label>
           <label>Téléphone <span class="optional">(facultatif)</span><input name="phone" type="tel" placeholder="+224 ..."></label>
           <label>Adresse <span class="optional">(facultatif)</span><input name="address" placeholder="Ville, quartier"></label>
+          <label>Secteur d’activité
+            <select name="businessType" required>
+              <option value="general">Commerce général</option>
+              <option value="food_retail">Alimentation et boissons</option>
+              <option value="fashion">Vêtements, chaussures et accessoires</option>
+              <option value="electronics">Électronique et électroménager</option>
+              <option value="cosmetics">Cosmétique et beauté</option>
+              <option value="pharmacy">Pharmacie et parapharmacie</option>
+              <option value="automotive">Automobile et pièces détachées</option>
+              <option value="construction">Matériaux de construction</option>
+              <option value="furniture">Meubles et équipements de maison</option>
+              <option value="agriculture">Agriculture et intrants agricoles</option>
+              <option value="wholesale">Commerce de gros et demi-gros</option>
+              <option value="supermarket">Supérette et supermarché</option>
+              <option value="ecommerce">Commerce en ligne</option>
+              <option value="services">Prestations de services</option>
+            </select>
+          </label>
+          <label>Précision de l’activité <span class="optional">(facultatif)</span><input name="businessSubtype" maxlength="120" placeholder="Ex. Vente de pièces pour motos"></label>
           <label>Mot de passe <span class="optional">(8 caractères minimum)</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
           <button class="primary full" type="submit">Créer mon compte <span>→</span></button>
         </form>
@@ -203,6 +222,7 @@
       <button class="settings-entry" data-page="profile" type="button"><span>♙</span><span><b>Mon profil</b><small>Informations personnelles et compte</small></span><strong>›</strong></button>
       <button class="settings-entry" data-page="subscription" type="button"><span>◇</span><span><b>Mon abonnement</b><small>Formule, paiements et échéances</small></span><strong>›</strong></button>
       <div class="settings-side-section">GESTION DE L’ENTREPRISE</div>
+      <button class="settings-entry" data-page="businessProfile" type="button"><span>▦</span><span><b>Secteur d’activité</b><small>Adapter ISMAGLOBAL à votre métier</small></span><strong>›</strong></button>
       <button class="settings-entry hidden" id="appearanceSettingsEntry" data-page="settings" type="button"><span>◐</span><span><b>Apparence et personnalisation</b><small>Thème, écriture et affichage</small></span><strong>›</strong></button><button class="settings-entry" id="settingsNav" data-page="settings" type="button"><span>⚙</span><span><b>Paramètres de l’entreprise</b><small>Identité, fonctionnement, accès, paiements et sécurité</small></span><strong>›</strong></button>
       <div class="settings-side-foot">Les paramètres de l’entreprise sont réservés aux administrateurs et gérants autorisés.</div>
     </aside>
