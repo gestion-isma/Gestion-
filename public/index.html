@@ -23,9 +23,20 @@
       <div id="workspaceList" class="workspace-list"><p class="muted">Chargement de vos espaces…</p></div>
       <form id="workspaceCreateForm" class="workspace-create-form">
         <h3>Créer un nouvel espace</h3>
+        <p class="sector-picker-intro">Quel secteur souhaitez-vous gérer dans ce nouvel espace ?</p>
+        <div class="sector-picker" role="group" aria-label="Choisissez votre secteur d’activité">
+  <button type="button" class="sector-choice" data-sector-choice="food_retail" aria-pressed="false"><img src="/images/sector-logos.svg#food" alt=""><strong>Alimentation</strong><small>Épicerie, boissons, supermarché</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="fashion" aria-pressed="false"><img src="/images/sector-logos.svg#fashion" alt=""><strong>Mode et accessoires</strong><small>Vêtements, chaussures, sacs</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="electronics" aria-pressed="false"><img src="/images/sector-logos.svg#electronics" alt=""><strong>Électronique</strong><small>Téléphones, informatique, appareils</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="cosmetics" aria-pressed="false"><img src="/images/sector-logos.svg#beauty" alt=""><strong>Beauté et soins</strong><small>Cosmétiques, parfums, soins</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="construction" aria-pressed="false"><img src="/images/sector-logos.svg#construction" alt=""><strong>Construction</strong><small>Matériaux, outils, équipements</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="furniture" aria-pressed="false"><img src="/images/sector-logos.svg#home" alt=""><strong>Maison et équipements</strong><small>Meubles, décoration, literie</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="automotive" aria-pressed="false"><img src="/images/sector-logos.svg#auto" alt=""><strong>Automobile</strong><small>Pièces, pneus, accessoires</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="general" aria-pressed="false"><img src="/images/sector-logos.svg#store" alt=""><strong>Commerce général</strong><small>Produits variés et multisectoriels</small></button>
+</div>
         <div class="form-grid">
           <label>Nom de l’entreprise<input name="company" required maxlength="160" placeholder="Ex. Boutique Diallo"></label>
-          <label>Secteur d’activité<select name="businessType" required>
+          <label class="sector-type-field">Secteur d’activité<select name="businessType" required>
             <option value="general">Commerce général</option><option value="food_retail">Alimentation et boissons</option><option value="fashion">Vêtements, chaussures et accessoires</option><option value="electronics">Électronique et électroménager</option><option value="cosmetics">Cosmétique et beauté</option><option value="pharmacy">Pharmacie et parapharmacie</option><option value="automotive">Automobile et pièces détachées</option><option value="construction">Matériaux de construction</option><option value="furniture">Meubles et équipements de maison</option><option value="agriculture">Agriculture et intrants agricoles</option><option value="wholesale">Commerce de gros et demi-gros</option><option value="supermarket">Supérette et supermarché</option><option value="ecommerce">Commerce en ligne</option><option value="services">Prestations de services</option>
           </select></label>
           <label>Précision de l’activité <span class="optional">(facultatif)</span><input name="businessSubtype" maxlength="120" placeholder="Ex. Vente de pièces pour motos"></label><label>Activités exercées <span class="optional">(plusieurs choix possibles)</span><select name="businessActivities" multiple size="6" aria-label="Activités exercées"><option value="retail">Vente au détail</option><option value="wholesale">Vente en gros et demi-gros</option><option value="online_sales">Vente en ligne</option><option value="distribution">Distribution et approvisionnement</option><option value="delivery">Livraison aux clients</option><option value="services">Prestations et services</option><option value="repair">Réparation et maintenance</option><option value="equipment_rental">Location d’équipements</option><option value="materials_trade">Vente de matériaux</option><option value="construction_projects">Gestion de chantiers</option><option value="materials_delivery">Livraison de matériaux</option><option value="labor_services">Main-d’œuvre et travaux</option></select><small class="muted">Choisissez toutes les activités réellement exercées dans cet espace : détail, gros, vente en ligne, livraison, réparation, location ou autres services. Vous pourrez en combiner plusieurs.</small></label>
@@ -66,12 +77,23 @@
         </form>
         <form id="registerForm" class="auth-form hidden">
           <h2>Créer votre espace</h2><p class="muted">Votre entreprise disposera de son propre espace privé. Créez votre compte directement avec votre adresse e-mail.</p>
+          <p class="sector-picker-intro">Commencez par choisir le secteur de votre commerce.</p>
+          <div class="sector-picker" role="group" aria-label="Choisissez votre secteur d’activité">
+  <button type="button" class="sector-choice" data-sector-choice="food_retail" aria-pressed="false"><img src="/images/sector-logos.svg#food" alt=""><strong>Alimentation</strong><small>Épicerie, boissons, supermarché</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="fashion" aria-pressed="false"><img src="/images/sector-logos.svg#fashion" alt=""><strong>Mode et accessoires</strong><small>Vêtements, chaussures, sacs</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="electronics" aria-pressed="false"><img src="/images/sector-logos.svg#electronics" alt=""><strong>Électronique</strong><small>Téléphones, informatique, appareils</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="cosmetics" aria-pressed="false"><img src="/images/sector-logos.svg#beauty" alt=""><strong>Beauté et soins</strong><small>Cosmétiques, parfums, soins</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="construction" aria-pressed="false"><img src="/images/sector-logos.svg#construction" alt=""><strong>Construction</strong><small>Matériaux, outils, équipements</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="furniture" aria-pressed="false"><img src="/images/sector-logos.svg#home" alt=""><strong>Maison et équipements</strong><small>Meubles, décoration, literie</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="automotive" aria-pressed="false"><img src="/images/sector-logos.svg#auto" alt=""><strong>Automobile</strong><small>Pièces, pneus, accessoires</small></button>
+  <button type="button" class="sector-choice" data-sector-choice="general" aria-pressed="false"><img src="/images/sector-logos.svg#store" alt=""><strong>Commerce général</strong><small>Produits variés et multisectoriels</small></button>
+</div>
           <label>Nom de l'entreprise<input name="company" placeholder="Ex. Boutique Diallo" required></label>
           <label>Nom complet du responsable<input name="name" placeholder="Votre nom complet" required></label>
           <label>Adresse e-mail<input name="email" type="email" placeholder="nom@entreprise.com" required autocomplete="email"></label>
           <label>Téléphone <span class="optional">(facultatif)</span><input name="phone" type="tel" placeholder="+224 ..."></label>
           <label>Adresse <span class="optional">(facultatif)</span><input name="address" placeholder="Ville, quartier"></label>
-          <label>Secteur d’activité
+          <label class="sector-type-field">Secteur d’activité
             <select name="businessType" required>
               <option value="general">Commerce général</option>
               <option value="food_retail">Alimentation et boissons</option>
