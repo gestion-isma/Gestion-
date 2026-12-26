@@ -12,6 +12,11 @@ const unitFollowupMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzz
 const sectorLogos = { food_retail: "food", fashion: "fashion", electronics: "electronics", cosmetics: "beauty", construction: "construction", furniture: "home", automotive: "auto", general: "store" };
 const sectorKeys = Object.keys(sectorLogos);
 const checks = [
+  ["enregistrement produit et variantes dans une transaction unique", server.includes('app.post("/api/products/save"') && server.includes("Impossible d’enregistrer le produit et ses variantes.")],
+  ["prix et seuils validés en nombres entiers GNF", server.includes("Le seuil et les prix doivent être des nombres entiers positifs ou nuls (GNF sans décimales).")],
+  ["retrait d’une variante avec stock empêché", server.includes("Impossible de retirer une variante qui possède encore du stock.")],
+  ["contrôle des doublons de code-barres", server.includes("LOWER(BTRIM(COALESCE(barcode,'')))=LOWER($5)")],
+  ["description, marque, fabricant et garantie persistés", server.includes("attributes.productInfo") && app.includes('attributes.productInfo={brand:d.brand||"",manufacturer:d.manufacturer||"",description:d.description||"",warranty:d.warranty||""}') && html.includes('name="description"') && html.includes('name="brand"')],
   ["les huit secteurs affichés sont exactement les profils prévus", [...html.matchAll(/data-sector-choice="([^"]+)"/g)].map(match => match[1]).join(",") === [...sectorKeys, ...sectorKeys].join(",")],
   ["chaque secteur possède un profil métier serveur", sectorKeys.every(key => server.includes("  " + key + ": { label:"))],
   ["chaque secteur possède ses champs produits spécialisés", sectorKeys.every(key => fields.includes("    " + key + ":["))],
