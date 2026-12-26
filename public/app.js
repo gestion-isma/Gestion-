@@ -989,9 +989,12 @@ function setupSectorPickers(){
  forms.forEach(form=>{
   const select=form.querySelector('select[name="businessType"]');
   if(!select)return;
-  const current=select.value;
-  const selectedCard=form.querySelector('[data-sector-choice="'+CSS.escape(current)+'"]');
-  if(selectedCard){selectedCard.setAttribute("aria-pressed","true");return;}
+  if(!Array.from(select.options).some(option=>option.value==="")){
+   const placeholder=document.createElement("option");
+   placeholder.value="";placeholder.textContent="Choisissez un secteur";placeholder.disabled=true;
+   select.insertBefore(placeholder,select.firstChild);
+  }
+  select.value="";
   form.classList.add("sector-step");
  });
  document.addEventListener("click",event=>{
