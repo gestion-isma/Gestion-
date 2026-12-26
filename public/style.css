@@ -1006,3 +1006,7 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .customer-payment-dialog .section-heading{margin:0;align-items:flex-start}
 .customer-payment-dialog .form-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 @media(max-width:520px){.customer-payment-backdrop{align-items:flex-end;padding:8px}.customer-payment-dialog{width:100%;max-height:88vh;border-radius:18px 18px 12px 12px;padding:16px}}
+
+/* Présentation des capacités du profil multisectoriel. */
+.business-feature-list{display:flex;flex-wrap:wrap;gap:9px;padding:16px;}
+.business-feature-chip{display:inline-flex;align-items:center;border:1px solid var(--line,#dbe3ee);border-radius:999px;padding:8px 12px;background:var(--surface,#f8fafc);color:var(--text,#243449);font-size:.88rem;}
