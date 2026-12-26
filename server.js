@@ -2004,7 +2004,7 @@ app.get('/api/purchases/:id', requirePermission('purchases.view'), async(req,res
  const cid=companyId(req);
  const purchase=await pool.query(`SELECT p.*,s.name supplier_name,s.phone supplier_phone,s.email supplier_email,s.address supplier_address FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=$1 AND p.company_id=$2 AND p.deleted_at IS NULL`,[id,cid]);
  if(!purchase.rowCount)return res.status(404).json({error:'Achat introuvable.'});
- const items=await pool.query('SELECT id,product_id,product_name,quantity,quantity_received,(quantity-quantity_received)::int AS remaining_quantity,unit_cost,line_total FROM purchase_items WHERE purchase_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
+ const items=await pool.query('SELECT id,product_id,product_name,quantity,quantity_received,(quantity-quantity_received)::int AS remaining_quantity,unit_cost,line_total,unit_code,unit_factor FROM purchase_items WHERE purchase_id=$1 AND company_id=$2 ORDER BY id',[id,cid]);
  res.json({...purchase.rows[0],items:items.rows});
 });
 app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(req,res)=>{
