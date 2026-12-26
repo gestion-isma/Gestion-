@@ -116,7 +116,7 @@ $("#workspaceList")?.addEventListener("click",async e=>{
 $("#workspaceCreateForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;
  button.disabled=true;button.textContent="Création…";
- try{const payload=formData(form);payload.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(payload)});if(d.user){currentUser=d.user;form.reset();closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
+ try{const payload=formData(form);payload.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(payload)});if(d.user){currentUser=d.user;form.reset();const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
  catch(error){toast(error.message,true)}finally{button.disabled=false;button.textContent="＋ Créer cet espace";}
 });
 $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp();if(!currentUser?.isPlatformAdmin)openWorkspaceModal(true)}catch(err){toast(err.message,true)}});
