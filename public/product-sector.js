@@ -1,18 +1,18 @@
 (function(){
   const fields={
     food_retail:[["unit","Unité de vente","text"],["brand","Marque","text"],["expiry_tracking","Suivre la péremption","checkbox"],["batch_tracking","Suivre les lots","checkbox"],["weight","Poids / volume","text"]],
-    fashion:[["brand","Marque","text"],["size","Taille","text"],["color","Couleur","text"],["material","Matière","text"],["season","Collection / saison","text"]],
+    fashion:[["brand","Marque","text"],["size","Taille","text"],["color","Couleur","text"],["material","Matière","text"],["season","Collection / saison","text"],["batch_tracking","Suivre les lots de réception (facultatif)","checkbox"]],
     electronics:[["brand","Marque","text"],["model","Modèle","text"],["serial_number","Référence / modèle de série","text"],["track_serials","Suivre chaque appareil par IMEI / numéro de série","checkbox"],["warranty_months","Garantie (mois)","number"],["condition","État","select:Neuf|Reconditionné|Occasion"]],
     cosmetics:[["brand","Marque","text"],["volume","Contenance","text"],["skin_type","Type de peau","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"]],
     pharmacy:[["active_ingredient","Principe actif","text"],["dosage","Dosage","text"],["form","Forme","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"],["prescription_required","Ordonnance obligatoire","checkbox"]],
-    automotive:[["brand","Marque","text"],["vehicle_compatibility","Compatibilité véhicule","text"],["part_number","Référence constructeur","text"],["serial_number","Numéro de série","text"],["warranty_months","Garantie (mois)","number"]],
-    construction:[["unit","Unité (sac, m³, tonne…)","text"],["packaging","Conditionnement","text"],["weight","Poids / volume","text"],["bulk_price","Prix gros","number"],["delivery_required","Livraison nécessaire","checkbox"]],
-    furniture:[["brand","Marque","text"],["material","Matière","text"],["color","Couleur","text"],["dimensions","Dimensions","text"],["assembly_required","Montage nécessaire","checkbox"]],
+    automotive:[["brand","Marque","text"],["vehicle_compatibility","Compatibilité véhicule","text"],["part_number","Référence constructeur","text"],["serial_number","Numéro de série","text"],["warranty_months","Garantie (mois)","number"],["batch_tracking","Suivre les lots de réception (facultatif)","checkbox"]],
+    construction:[["unit","Unité (sac, m³, tonne…)","text"],["packaging","Conditionnement","text"],["weight","Poids / volume","text"],["bulk_price","Prix gros","number"],["delivery_required","Livraison nécessaire","checkbox"],["batch_tracking","Suivre les lots de livraison (facultatif)","checkbox"]],
+    furniture:[["brand","Marque","text"],["material","Matière","text"],["color","Couleur","text"],["dimensions","Dimensions","text"],["assembly_required","Montage nécessaire","checkbox"],["batch_tracking","Suivre les lots de réception (facultatif)","checkbox"]],
     agriculture:[["unit","Unité (kg, litre, sac…)","text"],["crop_type","Culture concernée","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"],["active_substance","Substance active","text"]],
     wholesale:[["unit","Unité de base","text"],["wholesale_unit","Unité de gros","text"],["wholesale_quantity","Quantité par lot","number"],["wholesale_price","Prix de gros","number"],["minimum_order","Commande minimum","number"]],
     supermarket:[["barcode","Code-barres","text"],["unit","Unité de vente","text"],["brand","Marque","text"],["batch_tracking","Suivre les lots","checkbox"],["expiry_tracking","Suivre la péremption","checkbox"]],
     ecommerce:[["brand","Marque","text"],["weight","Poids d’expédition","text"],["dimensions","Dimensions colis","text"],["online_description","Description en ligne","text"],["shipping_required","Livraison nécessaire","checkbox"]],
-    general:[["brand","Marque","text"],["unit","Unité de vente","text"],["description","Description","text"]]
+    general:[["brand","Marque","text"],["unit","Unité de vente","text"],["description","Description","text"],["batch_tracking","Suivre les lots de réception (facultatif)","checkbox"]]
   };
   const activityFields={
     wholesale:[["wholesale_unit","Unité de gros","text"],["wholesale_quantity","Quantité par lot","number"],["wholesale_price","Prix de gros (GNF)","number"],["minimum_order","Commande minimum","number"]],
