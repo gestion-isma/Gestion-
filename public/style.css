@@ -1612,3 +1612,38 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
   #registerForm .sector-choice,
   #workspaceCreateForm .sector-choice{transition:none!important}
 }
+
+
+/* Parcours guidé — progression claire et cartes plus confortables */
+.sector-progress{
+  display:flex;align-items:center;gap:10px;
+  margin:0 0 14px;padding:11px 13px;
+  border:1px solid #e5ebf3;border-radius:12px;
+  background:#fbfcfe;
+}
+.sector-progress-step{display:flex;align-items:center;gap:7px;color:#8390a2;font-size:11px;font-weight:700;white-space:nowrap}
+.sector-progress-step b{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#e9eef5;color:#627187;font-size:11px}
+.sector-progress-step.active{color:#1f5fc4}
+.sector-progress-step.active b{background:#2463d8;color:white;box-shadow:0 0 0 3px rgba(36,99,216,.12)}
+.sector-progress-step.complete{color:#16845b}
+.sector-progress-step.complete b{background:#e0f5eb;color:#16845b}
+.sector-progress>i{height:1px;flex:1;min-width:18px;background:#dce4ef}
+#registerForm .sector-picker,
+#workspaceCreateForm .sector-picker{margin-top:0!important}
+#registerForm .sector-choice,
+#workspaceCreateForm .sector-choice{min-height:122px!important}
+#registerForm .sector-choice:active,
+#workspaceCreateForm .sector-choice:active{transform:scale(.985)}
+#registerForm .sector-choice.selected,
+#workspaceCreateForm .sector-choice.selected{border-color:#2463d8!important}
+#registerForm:not(.sector-step) .sector-progress,
+#workspaceCreateForm:not(.sector-step) .sector-progress{background:#f7fbff;border-color:#dce8f8}
+#registerForm .sector-picker-intro,
+#workspaceCreateForm .sector-picker-intro{margin-top:0!important}
+@media(max-width:480px){
+ .sector-progress{padding:9px 10px;margin-bottom:11px}
+ .sector-progress-step{font-size:10px}
+ .sector-progress-step b{width:23px;height:23px}
+ #registerForm .sector-choice,
+ #workspaceCreateForm .sector-choice{min-height:112px!important}
+}
