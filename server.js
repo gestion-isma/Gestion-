@@ -838,7 +838,9 @@ app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) 
 
 app.get("/api/products", requirePermission("products.view"), async (req, res) => {
   try {
-    const result = await pool.query("SELECT * FROM products WHERE company_id = $1 AND deleted_at IS NULL ORDER BY name", [companyId(req)]);
+    const result = await pool.query(`SELECT p.*,
+      COALESCE((SELECT json_agg(v ORDER BY v.sku,v.id) FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true),'[]'::json) AS variants
+      FROM products p WHERE p.company_id = $1 AND p.deleted_at IS NULL ORDER BY p.name`, [companyId(req)]);
     res.json(result.rows);
   } catch (error) {
     console.error("Erreur liste produits :", error);
@@ -846,6 +848,44 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
   }
 });
 
+app.get("/api/products/:id/variants",requirePermission("products.view"),async(req,res)=>{
+ const r=await pool.query("SELECT * FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true ORDER BY sku,id",[companyId(req),Number(req.params.id)]);
+ res.json(r.rows);
+});
+app.put("/api/products/:id/variants",requirePermission("products.manage"),async(req,res)=>{
+ const productId=Number(req.params.id),items=Array.isArray(req.body?.variants)?req.body.variants:[];
+ if(!Number.isInteger(productId)||productId<=0||items.length>200)return res.status(400).json({error:"Produit ou liste de variantes invalide."});
+ const c=await pool.connect();
+ try{
+  await c.query("BEGIN");
+  const cid=companyId(req);
+  const product=await c.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+  if(!product.rowCount)throw new Error("Produit introuvable dans cette entreprise.");
+  const seen=new Set(),saved=[];
+  for(const item of items){
+   const sku=String(item.sku||"").trim().slice(0,80),label=String(item.label||"").trim().slice(0,120);
+   const stock=Number(item.stock??0),minStock=Number(item.minStock??0),purchase=Number(item.purchasePrice??0),sale=Number(item.salePrice??0);
+   if(!label||!sku||seen.has(sku.toLowerCase())||![stock,minStock,purchase,sale].every(Number.isInteger)||![stock,minStock,purchase,sale].every(Number.isFinite)||stock<0||minStock<0||purchase<0||sale<0)throw new Error("Chaque variante doit avoir un libellé, une référence unique, des quantités et des prix entiers positifs ou nuls.");
+   seen.add(sku.toLowerCase());
+   const optionValues=item.optionValues&&typeof item.optionValues==="object"&&!Array.isArray(item.optionValues)?item.optionValues:{};
+   let row;
+   if(item.id){
+    row=await c.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6,active=true,updated_at=NOW() WHERE id=$7 AND company_id=$8 AND product_id=$9 RETURNING *",[sku,label,JSON.stringify(optionValues),minStock,purchase,sale,Number(item.id),cid,productId]);
+    if(!row.rowCount)throw new Error("Une variante sélectionnée n’appartient pas à ce produit.");
+    if(Number(row.rows[0].stock)!==stock)throw new Error("Le stock d’une variante existante se modifie uniquement depuis Gestion du stock, pas depuis le catalogue.");
+   }else{
+    row=await c.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING *",[cid,productId,sku,label,JSON.stringify(optionValues),stock,minStock,purchase,sale]);
+   }
+   saved.push(row.rows[0]);
+  }
+  await c.query("UPDATE product_variants SET active=false,updated_at=NOW() WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::int[]))",[cid,productId,saved.map(x=>Number(x.id))]);
+  const aggregate=await c.query("SELECT COALESCE(SUM(stock),0)::int AS stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
+  const activeCount=await c.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
+  if(activeCount.rows[0].count>0)await c.query("UPDATE products SET stock=$1 WHERE id=$2 AND company_id=$3",[aggregate.rows[0].stock,productId,cid]);
+  await c.query("COMMIT");res.json(saved);
+ }catch(e){await c.query("ROLLBACK").catch(()=>{});res.status(400).json({error:e.message||"Impossible d’enregistrer les variantes."});}
+ finally{c.release();}
+});
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
   const { name, productCode, sku, category, barcode, minStock, purchasePrice, suggestedPrice, attributes } = req.body || {};
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
@@ -999,13 +1039,22 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const productResult = await client.query("SELECT * FROM products WHERE id = $1 AND company_id = $2 FOR UPDATE", [productId, cid]);
       const product = productResult.rows[0];
       if (!product || product.deleted_at) throw new Error("Un produit sélectionné est introuvable.");
-      if (Math.abs(price - Number(product.suggested_price || 0)) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) {
-        throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
+      const variantId=item.variantId?Number(item.variantId):null;
+      let variant=null;
+      if(variantId){
+        const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,productId]);
+        variant=vr.rows[0];if(!variant)throw new Error("La variante sélectionnée est introuvable.");
+      }else{
+        const active=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
+        if(active.rows[0].count>0)throw new Error("Choisissez une variante pour "+product.name+".");
       }
+      const expectedPrice=variant?Number(variant.sale_price):Number(product.suggested_price||0);
+      if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
       const lineTotal = qty * price;
       subtotal += lineTotal;
-      prepared.push({ product, qty, price, lineTotal });
+      prepared.push({ product, variant, qty, price, lineTotal });
       quantitiesByProduct.set(productId, (quantitiesByProduct.get(productId) || 0) + qty);
+      if(variant){variant.remainingToSell=(variant.remainingToSell||0)+qty;if(variant.remainingToSell>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
     }
 
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
@@ -1056,13 +1105,14 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
       for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
+      for(const line of prepared.filter(x=>Number(x.product.id)===Number(productId)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.qty,line.variant.id,cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
     for (const line of prepared) {
       await client.query(
-        `INSERT INTO invoice_items (invoice_id, company_id, product_id, product_name, quantity, unit_price, purchase_price, line_total)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [invoiceId, cid, line.product.id, line.product.name, line.qty, line.price, actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price, line.lineTotal]
+        `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal]
       );
     }
 
@@ -1527,11 +1577,13 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        throw new Error('Produit, quantité ou prix invalide.');
      const p=productsById.get(id);
      if(!p)throw new Error('Produit introuvable.');
-     const price=requestedPrice;
-     if(Math.abs(price-Number(p.suggested_price||0))>0.0001&&!(await hasPermission(req,'invoices.price_override')))
-       throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
-     total+=price*qty;
-     lines.push({p,qty,price});
+     const variantId=it.variantId?Number(it.variantId):null;let variant=null;
+     if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');variant.remainingToSell=(variant.remainingToSell||0)+qty;if(variant.remainingToSell>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
+     else{const active=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0)throw new Error('Choisissez une variante pour '+p.name+'.');}
+     const expected=variant?Number(variant.sale_price):Number(p.suggested_price||0);
+     if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
+     total+=requestedPrice*qty;
+     lines.push({p,variant,qty,price:requestedPrice});
      quantitiesByProduct.set(id,(quantitiesByProduct.get(id)||0)+qty);
    }
    for(const [id,qty] of quantitiesByProduct){
@@ -1557,8 +1609,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
    }
    for(const x of lines){
-     await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-       [sale.rows[0].id,cid,x.p.id,x.p.name,x.qty,x.price,actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0),x.qty*x.price]);
+     await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
