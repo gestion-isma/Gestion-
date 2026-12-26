@@ -1063,3 +1063,80 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .auth-form.sector-step>label,.auth-form.sector-step>button[type=submit]{display:none!important}
 .workspace-create-form.sector-step>.form-grid,.workspace-create-form.sector-step>.form-actions{display:none!important}
 @media(max-width:560px){.sector-picker{gap:9px}.sector-choice{min-height:118px;padding:12px}.sector-choice[aria-pressed=true]{padding:11px}.sector-choice svg{width:36px;height:36px}.sector-choice strong{font-size:13px}.sector-choice small{font-size:10px}}
+
+
+/* Correctif ferme des cartes secteurs — inscription et accueil multi-commerces */
+#registerForm .sector-picker,
+#workspaceModal .sector-picker{
+  display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:10px!important;
+  width:100%!important;
+  margin:16px 0 22px!important;
+}
+#registerForm .sector-choice,
+#workspaceModal .sector-choice{
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:flex-start!important;
+  justify-content:center!important;
+  gap:6px!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:112px!important;
+  height:auto!important;
+  padding:12px!important;
+  overflow:hidden!important;
+  border:1px solid #dce5ef!important;
+  border-radius:13px!important;
+  background:#fff!important;
+  color:#18283d!important;
+  text-align:left!important;
+  white-space:normal!important;
+  writing-mode:horizontal-tb!important;
+  box-shadow:0 3px 12px rgba(16,42,67,.05)!important;
+}
+#registerForm .sector-choice svg,
+#workspaceModal .sector-choice svg{
+  display:block!important;
+  flex:0 0 38px!important;
+  width:38px!important;
+  min-width:38px!important;
+  max-width:38px!important;
+  height:38px!important;
+  min-height:38px!important;
+  max-height:38px!important;
+  margin:0 0 2px!important;
+}
+#registerForm .sector-choice strong,
+#workspaceModal .sector-choice strong{
+  display:block!important;
+  width:100%!important;
+  margin:0!important;
+  font-size:13px!important;
+  line-height:1.25!important;
+  font-weight:750!important;
+  white-space:normal!important;
+}
+#registerForm .sector-choice small,
+#workspaceModal .sector-choice small{
+  display:block!important;
+  width:100%!important;
+  margin:0!important;
+  font-size:10px!important;
+  line-height:1.35!important;
+  color:#718096!important;
+  white-space:normal!important;
+}
+#registerForm .sector-choice[aria-pressed="true"],
+#workspaceModal .sector-choice[aria-pressed="true"]{
+  border:2px solid #2563eb!important;
+  padding:11px!important;
+  background:#f1f6ff!important;
+}
+@media(max-width:380px){
+  #registerForm .sector-picker,
+  #workspaceModal .sector-picker{grid-template-columns:1fr!important}
+  #registerForm .sector-choice,
+  #workspaceModal .sector-choice{min-height:96px!important}
+}
