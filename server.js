@@ -174,7 +174,7 @@ const BUSINESS_SECTORS = {
 const CONSTRUCTION_ACTIVITIES = new Set(['materials_trade','construction_projects','equipment_rental','materials_delivery','labor_services']);
 const normalizeBusinessActivities = (value, businessType) => {
   const incoming = Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
-  const allowed = businessType === 'construction' ? CONSTRUCTION_ACTIVITIES : new Set(['retail','wholesale','online_sales','services','equipment_rental','materials_delivery']);
+  const allowed = new Set([...CONSTRUCTION_ACTIVITIES,'retail','wholesale','online_sales','services']);
   const activities = [...new Set(incoming.map(item => String(item).trim()).filter(Boolean))];
   if (activities.length > 8 || activities.some(item => !allowed.has(item))) throw Object.assign(new Error('Une ou plusieurs activités sélectionnées ne sont pas valides pour ce secteur.'), { status: 400 });
   return activities;
