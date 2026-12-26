@@ -460,7 +460,7 @@ function productUnitOptions(p){
  const c=p?.attributes?.unitConfig;
  if(!c)return [{code:'unit',label:'Unité',factor:1}];
  const list=[c.baseUnit,c.purchaseUnit,c.saleUnit].filter(Boolean);
- return list.filter((u,i)=>list.findIndex(x=>x.code===u.code)===i).map(u=>({code:String(u.code),label:String(u.label||u.code),factor:Number(u.factor)||1}));
+ return list.filter((u,i)=>list.findIndex(x=>x.code===u.code)===i).map(u=>({code:String(u.code),label:String(u.label||u.code),factor:Number(u.factor)||1})).filter((u,i,all)=>all.findIndex(x=>x.label.toLowerCase()===u.label.toLowerCase()&&x.factor===u.factor)===i);
 }
 function fillProductUnitSelect(select,p,preferred){
  if(!select)return;
