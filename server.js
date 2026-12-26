@@ -1714,6 +1714,9 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
     for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.stock_quantity??item.quantity),Number(item.variant_id),cid]);
    }
+   await c.query(`UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity
+     FROM sale_lot_consumptions slc WHERE slc.company_id=$1 AND slc.sale_type=$2 AND slc.sale_id=$3
+     AND slc.stock_lot_id=sl.id AND sl.company_id=$1`,[cid,dbType,id]);
    await c.query("UPDATE product_serials ps SET status='available',sold_at=NULL,updated_at=NOW() FROM sale_serials ss WHERE ss.company_id=$1 AND ss.sale_type=$2 AND ss.sale_id=$3 AND ss.serial_id=ps.id AND ss.returned_at IS NULL",[cid,dbType,id]);
    await c.query("UPDATE sale_serials SET returned_at=NOW() WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND returned_at IS NULL",[cid,dbType,id]);
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
