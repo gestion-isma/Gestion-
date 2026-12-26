@@ -1578,9 +1578,9 @@ app.patch('/api/platform/companies/:id/subscription', requirePlatformAdmin, asyn
 });
 
 // Historique commun : les ventes rapides et les factures sont visibles ensemble, sans double comptage.
-app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items,cancelled_at FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id),cancelled_at FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
+app.get('/api/sales-history',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM (SELECT 'Vente rapide' sale_type,id,'VR-'||id::text reference,'Client comptoir' customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text||' '||COALESCE(unit_code,'unité'),' · ') FROM quick_sale_items qi WHERE qi.sale_id=qs.id) items,cancelled_at FROM quick_sales qs WHERE company_id=$1 UNION ALL SELECT 'Facture',id,invoice_no,customer_name,total,paid,payment_method,created_at,(SELECT string_agg(product_name||' × '||round(quantity)::text,' · ') FROM invoice_items ii WHERE ii.invoice_id=i.id),cancelled_at FROM invoices i WHERE company_id=$1 AND deleted_at IS NULL) history ORDER BY created_at DESC LIMIT 200`,[companyId(req)]);res.json(r.rows)});
 // Ventes rapides : transaction atomique, stock décrémenté une seule fois, sans facture A4.
-app.get('/api/quick-sales',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT s.*,u.full_name cashier, (SELECT json_agg(json_build_object('product_name',i.product_name,'quantity',i.quantity,'unit_price',i.unit_price,'line_total',i.line_total)) FROM quick_sale_items i WHERE i.sale_id=s.id) items FROM quick_sales s LEFT JOIN users u ON u.id=s.created_by WHERE s.company_id=$1 ORDER BY s.created_at DESC LIMIT 150`,[companyId(req)]);res.json(r.rows)});
+app.get('/api/quick-sales',requirePermission('invoices.view'),async(req,res)=>{const r=await pool.query(`SELECT s.*,u.full_name cashier, (SELECT json_agg(json_build_object('product_name',i.product_name,'quantity',i.quantity,'unit_code',i.unit_code,'unit_factor',i.unit_factor,'unit_price',i.unit_price,'line_total',i.line_total)) FROM quick_sale_items i WHERE i.sale_id=s.id) items FROM quick_sales s LEFT JOIN users u ON u.id=s.created_by WHERE s.company_id=$1 ORDER BY s.created_at DESC LIMIT 150`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=>{
  const {items,paymentMethod='Espèces'}=req.body||{};
  const requestKey=String(req.body?.requestKey||'').trim();
@@ -1598,7 +1598,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        await client.query('ROLLBACK');
        return res.status(409).json({error:'Cette clé de vente a déjà été utilisée pour un contenu différent. Actualisez la vente avant de réessayer.'});
      }
-     const oldItems=await client.query('SELECT product_name AS name,quantity,unit_price AS "unitPrice",line_total AS "lineTotal" FROM quick_sale_items WHERE sale_id=$1 ORDER BY id',[prior.rows[0].id]);
+     const oldItems=await client.query('SELECT product_name AS name,quantity,unit_code AS "unitCode",unit_factor AS "unitFactor",unit_price AS "unitPrice",line_total AS "lineTotal" FROM quick_sale_items WHERE sale_id=$1 ORDER BY id',[prior.rows[0].id]);
      await client.query('COMMIT');
      return res.json({sale:prior.rows[0],items:oldItems.rows,duplicate:true});
    }
