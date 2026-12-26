@@ -1667,3 +1667,10 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 .product-thumb-placeholder{display:grid;place-items:center;color:#94a3b8;font-size:8px;font-weight:800}
 .product-cell>div{min-width:0}
 @media(max-width:600px){.product-images-section{padding:12px}.product-image-previews{grid-template-columns:repeat(2,minmax(0,1fr))}.product-image-card img{height:115px}.product-cell{min-width:155px;gap:7px}.product-thumb,.product-thumb-placeholder{flex-basis:40px;width:40px;height:40px}}
+
+
+/* Modèles de conditionnement par secteur dans la fiche produit. */
+.product-unit-suggestions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 18px;padding:12px;border:1px dashed var(--line,#d7e0ea);border-radius:12px;background:var(--surface-soft,#f7f9fc)}
+.product-unit-suggestions p{flex-basis:100%;margin:0;font-size:.88rem}
+.product-unit-suggestions .product-unit-preset{white-space:normal}
+.product-unit-suggestions .product-unit-preset.primary{background:var(--blue,#2563eb);color:#fff;border-color:var(--blue,#2563eb)}
