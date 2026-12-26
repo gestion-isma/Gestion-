@@ -7,6 +7,8 @@ const checks = [
   ["middleware global des API", /app\.use\('\/api',\s*\(req,\s*res,\s*next\)\s*=>/.test(server) || /app\.use\("\/api",\s*\(req,\s*res,\s*next\)\s*=>/.test(server)],
   ["liste d'exceptions d'authentification explicite", /API_ACCESS_EXEMPT_PATHS\s*=\s*new Set\(/.test(server)],
   ["révalidation de l'utilisateur et de son entreprise en base", /WHERE u\.id\s*=\s*\$1 AND u\.company_id\s*=\s*\$2/.test(server)],
+  ["appartenance à l’espace vérifiée en base", /personal_account_memberships m[\s\S]{0,250}m\.user_id = u\.id[\s\S]{0,180}m\.active AS membership_active/.test(server)],
+  ["changement d’espace protégé par l’appartenance au compte", /app\.post\("\/api\/account\/workspaces\/switch"[\s\S]{0,1800}WHERE m\.personal_account_id=\$1 AND m\.company_id=\$2 AND m\.active=TRUE/.test(server)],
   ["désactivation des sessions des comptes suspendus", /req\.session\.destroy\(\(\)\s*=>\s*\{\}\)/.test(server)],
   ["permissions personnalisées liées à company_id", /FROM role_permissions WHERE company_id=\$1 AND role=\$2/.test(server)],
   ["permissions refusées par défaut", /return res\.status\(403\)\.json\(\{error:'Votre rôle ne possède pas cette permission\.'/ .test(server)],
