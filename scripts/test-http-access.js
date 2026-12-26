@@ -107,6 +107,9 @@ async function main() {
   const productA = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-a"]);
   const productB = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,20,5,10) RETURNING id", [companyB.id, base + "-product-b"]);
   const productC = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-c"]);
+  // Produit témoin du premier espace du même compte personnel que le nouvel espace sectoriel.
+  const sectorProductC = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,7,3,8) RETURNING id", [companyC.id, base + "-produit-espace-initial"]);
+  const sectorProductImage = await pool.query("INSERT INTO product_images(company_id,product_id,mime_type,image_data,is_primary) VALUES($1,$2,'image/png',$3,TRUE) RETURNING id", [companyC.id, sectorProductC.rows[0].id, Buffer.from([137,80,78,71,13,10,26,10])]);
   const supplierA = await pool.query("INSERT INTO suppliers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-supplier-a"]);
   const customerA = await pool.query("INSERT INTO customers(company_id,name) VALUES($1,$2) RETURNING id", [companyA.id, base + "-customer-a"]);
   await pool.query("UPDATE invoices SET customer_id=$1,due_date=CURRENT_DATE+5 WHERE id=$2 AND company_id=$3", [customerA.rows[0].id, ownInvoice.rows[0].id, companyA.id]);
@@ -202,6 +205,8 @@ async function main() {
   check("le nouvel espace possède son propre catalogue vide", (await request("/api/products", { cookie: secondWorkspaceCookie })).status, 200);
   const secondWorkspaceProducts = await request("/api/products", { cookie: secondWorkspaceCookie });
   assert.equal(secondWorkspaceProducts.data.length, 0, "Le catalogue du nouvel espace ne doit pas reprendre les produits d'une autre entreprise.");
+  check("une photo du premier espace est inaccessible depuis le deuxième espace sectoriel",
+    (await request("/api/products/"+sectorProductC.rows[0].id+"/images/"+sectorProductImage.rows[0].id,{cookie:secondWorkspaceCookie})).status,404);
   const updatedWorkspaces = await request("/api/account/workspaces", { cookie: secondWorkspaceCookie });
   assert.equal(updatedWorkspaces.data.length, 2, "Le compte doit retrouver ses deux espaces.");
   check("un compte ne peut pas basculer vers une entreprise dont il n’est pas membre",
@@ -215,6 +220,10 @@ async function main() {
   assert.ok(restoredCookie, "Le changement d’espace doit renouveler la session.");
   const switchedBackMe = await request("/api/me", { cookie: restoredCookie });
   assert.equal(Number(switchedBackMe.data.user.companyId), companyC.id);
+  const restoredSectorProducts = await request("/api/products", { cookie: restoredCookie });
+  assert.equal(restoredSectorProducts.status,200);
+  assert.equal(restoredSectorProducts.data.length,1,"Le premier espace doit retrouver uniquement son propre produit après le changement d’espace.");
+  assert.equal(Number(restoredSectorProducts.data[0].id),Number(sectorProductC.rows[0].id),"Le catalogue du premier espace doit retrouver son produit et ne pas reprendre celui du deuxième espace.");
 
   const semiannualPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',280000,'semiannual','Orange Money','manual','pending') RETURNING id",[companyB.id]);
   const concurrentApprovals = await Promise.all([
