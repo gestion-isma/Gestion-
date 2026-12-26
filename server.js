@@ -171,12 +171,11 @@ const BUSINESS_SECTORS = {
   ecommerce: { label: "Commerce en ligne", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","orders","deliveries","online_payments"] },
   services: { label: "Prestations de services", modules: ["customers","invoices","expenses","cash","reports","service_catalog","appointments","interventions"] }
 };
-const CONSTRUCTION_ACTIVITIES = new Set(['materials_trade','construction_projects','equipment_rental','materials_delivery','labor_services']);
+const BUSINESS_ACTIVITIES = new Set(['retail','wholesale','online_sales','distribution','delivery','services','repair','equipment_rental','materials_trade','construction_projects','materials_delivery','labor_services']);
 const normalizeBusinessActivities = (value, businessType) => {
   const incoming = Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
-  const allowed = new Set([...CONSTRUCTION_ACTIVITIES,'retail','wholesale','online_sales','services']);
   const activities = [...new Set(incoming.map(item => String(item).trim()).filter(Boolean))];
-  if (activities.length > 8 || activities.some(item => !allowed.has(item))) throw Object.assign(new Error('Une ou plusieurs activités sélectionnées ne sont pas valides pour ce secteur.'), { status: 400 });
+  if (activities.length > 8 || activities.some(item => !BUSINESS_ACTIVITIES.has(item))) throw Object.assign(new Error('Une ou plusieurs activités sélectionnées ne sont pas valides.'), { status: 400 });
   return activities;
 };
 const buildBusinessConfig = (type, activities = []) => ({ modules: [...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules)], activities: [...activities] });
