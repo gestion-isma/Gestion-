@@ -153,10 +153,31 @@ async function bootstrapPlatformAdmin() {
 }
 
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 10);
+const BUSINESS_SECTORS = {
+  general: { label: "Commerce général", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports"] },
+  food_retail: { label: "Alimentation et boissons", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","lots","expiry_dates","units"] },
+  fashion: { label: "Vêtements, chaussures et accessoires", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","sizes","colors","variants"] },
+  electronics: { label: "Électronique et électroménager", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","serial_numbers","warranties","repairs"] },
+  cosmetics: { label: "Cosmétique et beauté", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","lots","expiry_dates"] },
+  pharmacy: { label: "Pharmacie et parapharmacie", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","lots","expiry_dates","traceability"] },
+  automotive: { label: "Automobile et pièces détachées", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","vehicles","serial_numbers","repairs"] },
+  construction: { label: "Matériaux de construction", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","units","bulk_pricing","deliveries"] },
+  furniture: { label: "Meubles et équipements de maison", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","variants","orders","deliveries"] },
+  agriculture: { label: "Agriculture et intrants agricoles", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","lots","units","harvests"] },
+  wholesale: { label: "Commerce de gros et demi-gros", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","bulk_pricing","multiple_units"] },
+  supermarket: { label: "Supérette et supermarché", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","barcode","lots","expiry_dates","pos"] },
+  ecommerce: { label: "Commerce en ligne", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","orders","deliveries","online_payments"] },
+  services: { label: "Prestations de services", modules: ["customers","invoices","expenses","cash","reports","service_catalog","appointments","interventions"] }
+};
+const buildBusinessConfig = (type) => ({ modules: [...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules)] });
+
 const safeUser = (u) => ({
   id: u.id,
   companyId: u.company_id,
   companyName: u.company_name,
+  businessType: u.business_type || 'general',
+  businessSubtype: u.business_subtype || '',
+  businessConfig: u.business_config || {},
   name: u.full_name,
   email: u.email,
   role: u.role,
@@ -266,7 +287,8 @@ async function completeFinancialOperation(client, id, result) {
   await client.query('UPDATE financial_operation_requests SET result=$1::jsonb WHERE id=$2', [JSON.stringify(result), id]);
 }
 const publicUserQuery = `
-  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id
+  SELECT u.*, c.name AS company_name, c.status AS status, c.owner_user_id,
+         c.business_type, c.business_subtype, c.business_config
   FROM users u JOIN companies c ON c.id = u.company_id
 `;
 
@@ -371,6 +393,8 @@ async function getValidOtpForUpdate(client,email,purpose,code) {
 
 app.post("/api/register", async (req,res) => {
   const { company,name,email,phone,address,password }=req.body||{};
+  const businessType=String(req.body?.businessType||"general").trim();
+  const businessSubtype=String(req.body?.businessSubtype||"").trim();
   const cleanEmail=normalizeEmail(email);
   const registrationIp=String(req.ip||req.socket?.remoteAddress||'unknown');
   const [ipLimit,emailLimit]=await Promise.all([
@@ -383,6 +407,8 @@ app.post("/api/register", async (req,res) => {
   }
   if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
   if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
+  if (!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType)) return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if (businessSubtype.length>120) return res.status(400).json({error:"La précision du secteur ne doit pas dépasser 120 caractères."});
   if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
     return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
   if (password.length<8||password.length>128) return res.status(400).json({error:"Le mot de passe doit contenir entre 8 et 128 caractères."});
@@ -394,8 +420,8 @@ app.post("/api/register", async (req,res) => {
     const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
     if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée sur ISMAGLOBAL. Connectez-vous ou utilisez une autre adresse."});}
     const companyResult=await client.query(
-      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
-      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim()]
+      "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id",
+      [company.trim(),name.trim(),cleanEmail,String(phone||"").trim(),String(address||"").trim(),businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType))]
     );
     const userResult=await client.query(
       "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NULL) RETURNING id",
@@ -565,6 +591,31 @@ app.get("/api/me", async (req,res) => {
     console.error("Vérification de session :",error);
     return res.status(503).json({error:"Impossible de vérifier votre session."});
   }
+});
+
+// Profil métier : chaque espace conserve son secteur et ses capacités spécialisées.
+app.get("/api/business-profile", async (req,res) => {
+  try {
+    const result=await pool.query("SELECT business_type,business_subtype,business_config FROM companies WHERE id=$1",[companyId(req)]);
+    if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
+    const row=result.rows[0];
+    res.json({businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",businessConfig:row.business_config||buildBusinessConfig(row.business_type||"general"),sectors:Object.entries(BUSINESS_SECTORS).map(([value,item])=>({value,label:item.label,modules:item.modules}))});
+  } catch(error) { console.error("Lecture du profil métier :",error);res.status(500).json({error:"Impossible de charger le profil métier."}); }
+});
+app.patch("/api/business-profile", async (req,res) => {
+  if(req.session.user?.isPlatformAdmin)return res.status(403).json({error:"Cette action n’est pas disponible depuis l’administration centrale."});
+  if(!req.session.user?.isCompanyOwner&&!["Administrateur","Gérant"].includes(req.session.user?.role))return res.status(403).json({error:"Seul un administrateur autorisé peut modifier le secteur d’activité."});
+  const businessType=String(req.body?.businessType||"").trim();
+  const businessSubtype=String(req.body?.businessSubtype||"").trim();
+  if(!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if(businessSubtype.length>120)return res.status(400).json({error:"La précision du secteur ne doit pas dépasser 120 caractères."});
+  try {
+    const config=buildBusinessConfig(businessType);
+    const result=await pool.query("UPDATE companies SET business_type=$1,business_subtype=$2,business_config=$3::jsonb WHERE id=$4 RETURNING business_type,business_subtype,business_config",[businessType,businessSubtype,JSON.stringify(config),companyId(req)]);
+    if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
+    Object.assign(req.session.user,{businessType:result.rows[0].business_type,businessSubtype:result.rows[0].business_subtype||"",businessConfig:result.rows[0].business_config||config});
+    res.json({businessType:result.rows[0].business_type,businessSubtype:result.rows[0].business_subtype||"",businessConfig:result.rows[0].business_config||config,message:"Profil métier mis à jour."});
+  } catch(error) { console.error("Mise à jour du profil métier :",error);res.status(500).json({error:"Impossible d’enregistrer le profil métier."}); }
 });
 
 // Permissions de base par rôle ; les administrateurs peuvent ensuite personnaliser chaque rôle.
