@@ -1052,11 +1052,17 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
           if(standardTotal>generalStock)throw new Error("Stock général insuffisant pour "+product.name+". Choisissez une variante ou réceptionnez le stock correspondant.");
         }
       }
+      const rawSerials=Array.isArray(item.serialNumbers)?item.serialNumbers:String(item.serialNumbers||'').split(/[\\n,;]+/);
+      const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
+      if(serialNumbers.length&&serialNumbers.length!==qty)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité vendue pour "+product.name+".");
+      if(product.attributes?.track_serials&&serialNumbers.length!==qty)throw new Error("Saisissez un numéro de série/IMEI pour chaque unité de "+product.name+".");
+      let serialRows=[];
+      if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,productId,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error("Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de "+product.name+".");serialRows=sr.rows;}
       const expectedPrice=variant?Number(variant.sale_price):Number(product.suggested_price||0);
       if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
       const lineTotal = qty * price;
       subtotal += lineTotal;
-      prepared.push({ product, variant, qty, price, lineTotal });
+      prepared.push({ product, variant, qty, price, lineTotal, serialRows });
       quantitiesByProduct.set(productId, (quantitiesByProduct.get(productId) || 0) + qty);
       if(variant){const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
     }
@@ -1113,6 +1119,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
     }
     for (const line of prepared) {
+      for(const serial of line.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'invoice',$2,$3,$4)",[cid,invoiceId,line.product.id,serial.id]);}
       await client.query(
         `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
@@ -1573,7 +1580,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    // entre ventes simultanées contenant les mêmes produits dans un ordre différent.
    const productIds=[...new Set(items.map(it=>Number(it?.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
    const lockedProducts=await client.query(
-     'SELECT id,name,stock,suggested_price,purchase_price FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE',
+     'SELECT id,name,stock,suggested_price,purchase_price,attributes FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE',
      [productIds,cid]
    );
    const productsById=new Map(lockedProducts.rows.map(product=>[Number(product.id),product]));
@@ -1586,10 +1593,16 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
      if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
      else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+qty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
+     const rawSerials=Array.isArray(it.serialNumbers)?it.serialNumbers:String(it.serialNumbers||'').split(/[\\n,;]+/);
+     const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
+     if(serialNumbers.length&&serialNumbers.length!==qty)throw new Error('Le nombre de numéros de série/IMEI doit correspondre à la quantité vendue pour '+p.name+'.');
+     if(p.attributes?.track_serials&&serialNumbers.length!==qty)throw new Error('Saisissez un numéro de série/IMEI pour chaque unité de '+p.name+'.');
+     let serialRows=[];
+     if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,id,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error('Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de '+p.name+'.');serialRows=sr.rows;}
      const expected=variant?Number(variant.sale_price):Number(p.suggested_price||0);
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      total+=requestedPrice*qty;
-     lines.push({p,variant,qty,price:requestedPrice});
+     lines.push({p,variant,qty,price:requestedPrice,serialRows});
      quantitiesByProduct.set(id,(quantitiesByProduct.get(id)||0)+qty);
    }
    for(const [id,qty] of quantitiesByProduct){
@@ -1616,6 +1629,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
    }
    for(const x of lines){
+     for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
      await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
        [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price]);
    }
@@ -1665,6 +1679,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
     for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.quantity),Number(item.variant_id),cid]);
    }
+   await c.query("UPDATE product_serials ps SET status='available',sold_at=NULL,updated_at=NOW() FROM sale_serials ss WHERE ss.company_id=$1 AND ss.sale_type=$2 AND ss.sale_id=$3 AND ss.serial_id=ps.id AND ss.returned_at IS NULL",[cid,dbType,id]);
+   await c.query("UPDATE sale_serials SET returned_at=NOW() WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND returned_at IS NULL",[cid,dbType,id]);
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
    await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,dbType,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
    await c.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'sale.cancel',$3)",[cid,req.session.user.id,JSON.stringify({type,saleId:id,reason,cashRefund,externalRefund})]);
@@ -1737,6 +1753,7 @@ app.put('/api/team/permissions/:role',requireCompanyAdmin,async(req,res)=>{
   await audit(req,'team.permissions.update',{role}); res.json(r.rows[0]);
 });
 
+app.get('/api/stock/serials',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query("SELECT s.id,s.product_id,s.variant_id,s.serial_number,s.status,s.received_at,s.sold_at,p.name product_name,v.label variant_label FROM product_serials s JOIN products p ON p.id=s.product_id LEFT JOIN product_variants v ON v.id=s.variant_id WHERE s.company_id=$1 AND p.deleted_at IS NULL ORDER BY s.received_at DESC,s.id DESC LIMIT 2000",[companyId(req)]);res.json(r.rows);});
 app.get('/api/stock/lots',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT l.*,p.name product_name,p.product_code FROM stock_lots l JOIN products p ON p.id=l.product_id WHERE l.company_id=$1 AND p.deleted_at IS NULL ORDER BY l.expires_at ASC NULLS LAST,l.received_at DESC`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  const productCode=String(req.body.productCode||'').trim(),productId=Number(req.body.productId),variantId=Number(req.body.variantId)||null;
@@ -1745,7 +1762,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
  let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference})).digest('hex');
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
@@ -1756,13 +1773,18 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
    if(!prior.rows[0].result)throw Object.assign(new Error('Cette réception est déjà en cours. Actualisez la page.'),{status:409});
    await c.query('COMMIT');return res.json({...prior.rows[0].result,duplicate:true});
   }
-  const p=await c.query('SELECT id FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
+  const p=await c.query('SELECT id,attributes FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
+  const rawSerials=Array.isArray(req.body.serialNumbers)?req.body.serialNumbers:String(req.body.serialNumbers||'').split(/[\\n,;]+/);
+  const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
+  if(serialNumbers.length&&serialNumbers.length!==quantity)throw new Error("Le nombre de numéros de série/IMEI doit correspondre à la quantité reçue.");
+  if(p.rows[0].attributes?.track_serials&&serialNumbers.length!==quantity)throw new Error("Saisissez le numéro de série/IMEI de chaque appareil reçu.");
   let resolvedVariantId=null;
   if(variantId){const v=await c.query("SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,resolvedProductId]);if(!v.rowCount)throw new Error("Cette variante n’appartient pas au produit sélectionné.");resolvedVariantId=variantId;}
   const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10) RETURNING *',[cid,resolvedProductId,resolvedVariantId,quantity,unitCost,expiry,reference,batchNumber,manufactured,req.session.user.id]);
   if(resolvedVariantId)await c.query("UPDATE product_variants SET stock=stock+$1,purchase_price=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4",[quantity,unitCost,resolvedVariantId,cid]);
+  if(serialNumbers.length){for(const serialNumber of serialNumbers){const normalized=serialNumber.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!normalized)throw new Error('Numéro de série/IMEI invalide.');await c.query("INSERT INTO product_serials(company_id,product_id,variant_id,serial_number,normalized_serial,status,received_at) VALUES($1,$2,$3,$4,$5,'available',NOW())",[cid,resolvedProductId,resolvedVariantId,serialNumber,normalized]);}}
   const updated=await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4 RETURNING stock',[quantity,unitCost,resolvedProductId,cid]);
   await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'receipt',$3,$4,$5)",[cid,resolvedProductId,quantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id]);
   const result={...lot.rows[0],stock:Number(updated.rows[0].stock)};
@@ -2211,7 +2233,7 @@ app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
    } finally { client.release(); }
  });
 
-const SETTINGS_TABLES = ['company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_lots','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales','sale_lot_consumptions','sale_cancellations'];
+const SETTINGS_TABLES = ['product_serials','sale_serials','company_settings','products','invoices','invoice_payments','customers','suppliers','purchases','supplier_payments','expenses','stock_lots','stock_movements','cash_sessions','cash_movements','role_permissions','company_locations','company_payment_methods','notification_preferences','app_notifications','quick_sales','sale_lot_consumptions','sale_cancellations'];
 app.get('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,name,location_type,address,phone,active,created_at FROM company_locations WHERE company_id=$1 ORDER BY name',[companyId(req)]);res.json(r.rows)});
 app.post('/api/settings/locations',requireCompanyAdmin,async(req,res)=>{const {name,type='Boutique',address='',phone=''}=req.body||{};if(!String(name||'').trim()||!['Boutique','Agence','Entrepôt','Succursale'].includes(type))return res.status(400).json({error:'Nom et type d’établissement valides obligatoires.'});try{const r=await pool.query('INSERT INTO company_locations(company_id,name,location_type,address,phone) VALUES($1,$2,$3,$4,$5) RETURNING *',[companyId(req),name.trim(),type,address,phone]);await audit(req,'settings.location.create',{id:r.rows[0].id});res.status(201).json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Ce nom d’établissement existe déjà.':'Création impossible.'})}});
 app.patch('/api/settings/locations/:id',requireCompanyAdmin,async(req,res)=>{const {name,type,address,phone,active}=req.body||{};const r=await pool.query('UPDATE company_locations SET name=COALESCE($1,name),location_type=COALESCE($2,location_type),address=COALESCE($3,address),phone=COALESCE($4,phone),active=COALESCE($5,active) WHERE id=$6 AND company_id=$7 RETURNING *',[name??null,type??null,address??null,phone??null,typeof active==='boolean'?active:null,Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Établissement introuvable.'});res.json(r.rows[0])});
