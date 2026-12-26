@@ -1040,3 +1040,5 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 }
 
 .product-subline{display:block;font-size:.78rem;margin-top:3px;line-height:1.35;white-space:normal;max-width:340px}.product-attributes-heading{margin:18px 0 8px}
+
+.stock-expiry{display:inline-block;padding:3px 7px;border-radius:20px;background:#e8f5ec;color:#176b35;font-size:.75rem;font-weight:600}.stock-expiry.soon{background:#fff4dc;color:#8a5600}.stock-expiry.expired{background:#fde8e8;color:#a32222}
