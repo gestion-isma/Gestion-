@@ -1856,7 +1856,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
  }catch(e){
    await client.query('ROLLBACK').catch(()=>{});
    if(e.code==='23505')return res.status(409).json({error:'Cette vente a peut-être déjà été enregistrée. Actualisez l’historique avant de réessayer.'});
-   if(e.message&&/Produit|Stock insuffisant|prix|mode de paiement/i.test(e.message))return res.status(400).json({error:e.message});
+   if(e.message&&/Produit|Stock insuffisant|prix|mode de paiement|IMEI|numéro de série|variante/i.test(e.message))return res.status(400).json({error:e.message});
    console.error('Vente rapide :',e);
    res.status(500).json({error:'Impossible d’enregistrer cette vente.'});
  }finally{client.release();}
