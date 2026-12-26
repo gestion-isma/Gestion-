@@ -1,6 +1,6 @@
 "use strict";
 const CACHE_PREFIX = "ismaglobal-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v48";
+const CACHE_NAME = CACHE_PREFIX + "v49";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -12,7 +12,8 @@ const CORE_ASSETS = [
   "/manifest.webmanifest",
   "/images/ismaglobal-mark.svg",
   "/images/ismaglobal-icon-192.png",
-  "/images/ismaglobal-icon-512.png"
+  "/images/ismaglobal-icon-512.png",
+  "/images/sector-logos.svg"
 ];
 
 self.addEventListener("install", event => {
