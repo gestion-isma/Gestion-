@@ -177,7 +177,7 @@ const safeUser = (u) => ({
   companyName: u.company_name,
   businessType: u.business_type || 'general',
   businessSubtype: u.business_subtype || '',
-  businessConfig: u.business_config || {},
+  businessConfig: u.business_config && Array.isArray(u.business_config.modules) ? u.business_config : buildBusinessConfig(u.business_type || 'general'),
   name: u.full_name,
   email: u.email,
   role: u.role,
@@ -599,7 +599,8 @@ app.get("/api/business-profile", async (req,res) => {
     const result=await pool.query("SELECT business_type,business_subtype,business_config FROM companies WHERE id=$1",[companyId(req)]);
     if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
     const row=result.rows[0];
-    res.json({businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",businessConfig:row.business_config||buildBusinessConfig(row.business_type||"general"),sectors:Object.entries(BUSINESS_SECTORS).map(([value,item])=>({value,label:item.label,modules:item.modules}))});
+    const config=row.business_config&&Array.isArray(row.business_config.modules)?row.business_config:buildBusinessConfig(row.business_type||"general");
+    res.json({businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",businessConfig:config,sectors:Object.entries(BUSINESS_SECTORS).map(([value,item])=>({value,label:item.label,modules:item.modules}))});
   } catch(error) { console.error("Lecture du profil métier :",error);res.status(500).json({error:"Impossible de charger le profil métier."}); }
 });
 app.patch("/api/business-profile", async (req,res) => {
