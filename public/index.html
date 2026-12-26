@@ -17,6 +17,25 @@
 </head>
 <body>
   <div id="toast" class="toast" role="status"></div>
+  <div id="workspaceModal" class="workspace-modal hidden" aria-hidden="true">
+    <section class="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="workspaceModalTitle">
+      <header class="workspace-dialog-head"><div><span class="eyebrow blue">COMPTE PERSONNEL</span><h2 id="workspaceModalTitle">Mes espaces ISMAGLOBAL</h2><p class="muted">Un seul compte pour gérer plusieurs entreprises indépendantes.</p></div><button type="button" id="workspaceModalClose" class="workspace-modal-close" aria-label="Fermer">×</button></header>
+      <div id="workspaceList" class="workspace-list"><p class="muted">Chargement de vos espaces…</p></div>
+      <form id="workspaceCreateForm" class="workspace-create-form">
+        <h3>Créer un nouvel espace</h3>
+        <div class="form-grid">
+          <label>Nom de l’entreprise<input name="company" required maxlength="160" placeholder="Ex. Boutique Diallo"></label>
+          <label>Secteur d’activité<select name="businessType" required>
+            <option value="general">Commerce général</option><option value="food_retail">Alimentation et boissons</option><option value="fashion">Vêtements, chaussures et accessoires</option><option value="electronics">Électronique et électroménager</option><option value="cosmetics">Cosmétique et beauté</option><option value="pharmacy">Pharmacie et parapharmacie</option><option value="automotive">Automobile et pièces détachées</option><option value="construction">Matériaux de construction</option><option value="furniture">Meubles et équipements de maison</option><option value="agriculture">Agriculture et intrants agricoles</option><option value="wholesale">Commerce de gros et demi-gros</option><option value="supermarket">Supérette et supermarché</option><option value="ecommerce">Commerce en ligne</option><option value="services">Prestations de services</option>
+          </select></label>
+          <label>Précision de l’activité <span class="optional">(facultatif)</span><input name="businessSubtype" maxlength="120" placeholder="Ex. Vente de pièces pour motos"></label>
+          <label>Téléphone <span class="optional">(facultatif)</span><input name="phone" maxlength="40" placeholder="+224 ..."></label>
+          <label>Adresse <span class="optional">(facultatif)</span><input name="address" maxlength="240" placeholder="Ville, quartier"></label>
+        </div>
+        <div class="form-actions"><button type="submit" class="primary">＋ Créer cet espace</button></div>
+      </form>
+    </section>
+  </div>
   <section id="publicHome" class="public-home">
     <header class="public-header"><button type="button" id="publicMenuBtn" class="public-menu-btn" aria-expanded="false" aria-controls="publicSide" aria-label="Ouvrir le menu">☰</button><a class="public-logo" href="#home" aria-label="ISMAGLOBAL, accueil"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL — Votre entreprise, votre gestion."></a><nav class="public-nav"><a href="#features">Fonctionnalités</a><a href="#pricing">Tarification</a><a href="#faq">FAQ</a><a href="#contact">Contactez-nous</a></nav><div class="public-actions"><button type="button" id="pwaInstallButton" class="pwa-install-btn" hidden>Installer ISMAGLOBAL</button><button class="secondary" data-auth="login">Connexion</button><button class="primary" data-auth="register">Créer un compte</button></div></header>
     <div id="publicMenuBackdrop" class="public-menu-backdrop"></div><aside class="public-side" id="publicSide" aria-label="Menu principal"><div class="public-side-head"><b>ISMAGLOBAL</b><button type="button" id="publicMenuClose" aria-label="Fermer le menu">×</button></div><a href="#home">Accueil</a><a href="#features">Fonctionnalités</a><a href="#pricing">Tarification</a><a href="#faq">FAQ</a><a href="#contact">Contactez-nous</a><button class="secondary" data-auth="login">Connexion</button><button class="primary" data-auth="register">Créer un compte</button></aside>
@@ -119,7 +138,7 @@
       <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="avatar">U</div><div><b id="userName">Utilisateur</b><small id="userRole">Administrateur</small></div></div></div>
     </aside>
     <section class="workspace">
-      <header class="topbar"><button id="menuBtn" class="menu-btn" aria-label="Ouvrir le menu">☰</button><div><span class="top-kicker">ESPACE DE TRAVAIL</span><h2 id="pageTitle">Tableau de bord</h2></div><div class="top-right"><button id="settingsMenuBtn" class="settings-menu-btn" type="button" aria-label="Ouvrir les paramètres de l’entreprise">⚙ Paramètres</button><span class="status-dot"></span><span>Compte sécurisé</span></div></header>
+      <header class="topbar"><button id="menuBtn" class="menu-btn" aria-label="Ouvrir le menu">☰</button><div><span class="top-kicker">ESPACE DE TRAVAIL</span><h2 id="pageTitle">Tableau de bord</h2></div><div class="top-right"><button id="workspaceSwitcherBtn" class="workspace-switcher-btn" type="button">Mes espaces</button><button id="settingsMenuBtn" class="settings-menu-btn" type="button" aria-label="Ouvrir les paramètres de l’entreprise">⚙ Paramètres</button><span class="status-dot"></span><span>Compte sécurisé</span></div></header>
       <main class="content">
         <section id="dashboardPage" class="page">
           <div class="welcome"><div><p class="eyebrow blue">VUE D'ENSEMBLE</p><h1>Bonjour, <span id="welcomeName">!</span></h1><p class="muted">Voici la situation de votre entreprise aujourd'hui.</p></div><div class="date-pill" id="today"></div></div>
