@@ -1154,7 +1154,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       await client.query(
         `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total, stock_quantity, unit_code, unit_factor)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.code, line.unit.factor]
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
       );
     }
 
@@ -1666,7 +1666,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    for(const x of lines){
      for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
      await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total,stock_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price,x.stockQty,x.unit.code,x.unit.factor]);
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price,x.stockQty,x.unit.label,x.unit.factor]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
@@ -1826,11 +1826,11 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   if(p.rows[0].attributes?.track_serials&&serialNumbers.length!==stockQuantity)throw new Error("Saisissez le numéro de série/IMEI de chaque appareil reçu.");
   let resolvedVariantId=null;
   if(variantId){const v=await c.query("SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,resolvedProductId]);if(!v.rowCount)throw new Error("Cette variante n’appartient pas au produit sélectionné.");resolvedVariantId=variantId;}
-  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',[cid,resolvedProductId,resolvedVariantId,stockQuantity,baseUnitCost,expiry,reference,batchNumber,manufactured,req.session.user.id,quantity,unit.code,unit.factor]);
+  const lot=await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,batch_number,manufactured_at,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',[cid,resolvedProductId,resolvedVariantId,stockQuantity,baseUnitCost,expiry,reference,batchNumber,manufactured,req.session.user.id,quantity,unit.label,unit.factor]);
   if(resolvedVariantId)await c.query("UPDATE product_variants SET stock=stock+$1,purchase_price=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4",[stockQuantity,baseUnitCost,resolvedVariantId,cid]);
   if(serialNumbers.length){for(const serialNumber of serialNumbers){const normalized=serialNumber.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!normalized)throw new Error('Numéro de série/IMEI invalide.');await c.query("INSERT INTO product_serials(company_id,product_id,variant_id,serial_number,normalized_serial,status,received_at) VALUES($1,$2,$3,$4,$5,'available',NOW())",[cid,resolvedProductId,resolvedVariantId,serialNumber,normalized]);}}
   const updated=await c.query('UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4 RETURNING stock',[stockQuantity,baseUnitCost,resolvedProductId,cid]);
-  await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,'receipt',$3,$4,$5,$6,$7,$8)",[cid,resolvedProductId,stockQuantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id,quantity,unit.code,unit.factor]);
+  await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by,entered_quantity,unit_code,unit_factor) VALUES($1,$2,'receipt',$3,$4,$5,$6,$7,$8)",[cid,resolvedProductId,stockQuantity,'Réception de stock'+(expiry?' — expiration '+expiry:''),req.session.user.id,quantity,unit.label,unit.factor]);
   const result={...lot.rows[0],stock:Number(updated.rows[0].stock)};
   await c.query('UPDATE stock_operation_requests SET result=$1::jsonb WHERE id=$2',[JSON.stringify(result),claim.rows[0].id]);
   await c.query('COMMIT');res.status(201).json(result);
@@ -1988,7 +1988,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
       cashSessionId=till.rows[0].id;
     }
     const pur=await client.query('INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
-    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost,x.unit.code,x.unit.factor]);
+    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost,x.unit.label,x.unit.factor]);
     if(supplierId&&paidAmount>0)await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement lors de l’enregistrement de l’achat',req.session.user.id,paymentMethod,cashSessionId]);
     if(paidAmount>0&&paymentMethod==='Espèces')await client.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Paiement achat '+(reference||('#'+pur.rows[0].id)),paidAmount,req.session.user.id]);
     await completeFinancialOperation(client,claim.id,pur.rows[0]);
