@@ -178,7 +178,24 @@ const normalizeBusinessActivities = (value, businessType) => {
   if (activities.length > 8 || activities.some(item => !BUSINESS_ACTIVITIES.has(item))) throw Object.assign(new Error('Une ou plusieurs activités sélectionnées ne sont pas valides.'), { status: 400 });
   return activities;
 };
-const buildBusinessConfig = (type, activities = []) => ({ modules: [...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules)], activities: [...activities] });
+const ACTIVITY_MODULES = {
+  retail: [],
+  wholesale: ["bulk_pricing","multiple_units"],
+  online_sales: ["orders","deliveries","online_payments"],
+  distribution: ["multiple_units","deliveries"],
+  delivery: ["deliveries"],
+  services: ["service_catalog","appointments","interventions"],
+  repair: ["repairs","interventions"],
+  equipment_rental: ["equipment_rental"],
+  materials_trade: ["units","bulk_pricing"],
+  construction_projects: ["construction_projects","interventions"],
+  materials_delivery: ["deliveries"],
+  labor_services: ["service_catalog","interventions"]
+};
+const buildBusinessConfig = (type, activities = []) => ({
+  modules: [...new Set([...(BUSINESS_SECTORS[type]?.modules || BUSINESS_SECTORS.general.modules), ...activities.flatMap(activity => ACTIVITY_MODULES[activity] || [])])],
+  activities: [...activities]
+});
 
 const safeUser = (u) => ({
   id: u.id,
