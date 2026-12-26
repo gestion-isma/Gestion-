@@ -1047,3 +1047,18 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 
 
 .unit-config-card{margin:18px 0;padding:14px;border:1px solid var(--border,#dbe3ec);border-radius:12px;background:var(--surface,#fff)}.unit-config-card h4{margin:0 0 6px}.unit-config-card .form-grid{margin-top:12px}.line-unit{min-width:110px}
+
+
+/* Sector selection — visual onboarding */
+.sector-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0 22px}
+.sector-picker-intro{margin:8px 0 12px;color:var(--muted);font-size:14px}
+.sector-choice{display:flex;min-width:0;min-height:126px;flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;padding:15px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:left;transition:border-color .18s,box-shadow .18s,transform .18s}
+.sector-choice:hover{border-color:#8bb2ff;transform:translateY(-2px);box-shadow:0 8px 22px rgba(37,99,235,.09)}
+.sector-choice[aria-pressed=true]{border:2px solid var(--blue);padding:14px;background:#f1f6ff;box-shadow:0 0 0 3px rgba(37,99,235,.09)}
+.sector-choice svg{width:42px;height:42px;display:block}
+.sector-choice strong{font-size:14px;line-height:1.25}
+.sector-choice small{font-size:11px;line-height:1.35;color:var(--muted)}
+.sector-type-field{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.auth-form.sector-step>label,.auth-form.sector-step>button[type=submit]{display:none!important}
+.workspace-create-form.sector-step>.form-grid,.workspace-create-form.sector-step>.form-actions{display:none!important}
+@media(max-width:560px){.sector-picker{gap:9px}.sector-choice{min-height:118px;padding:12px}.sector-choice[aria-pressed=true]{padding:11px}.sector-choice svg{width:36px;height:36px}.sector-choice strong{font-size:13px}.sector-choice small{font-size:10px}}
