@@ -268,6 +268,23 @@ const normalizeExpiryDate = (value) => {
     throw new Error('Ce lot est déjà expiré. Choisissez une date égale ou postérieure à aujourd’hui.');
   return normalized;
 };
+const normalizeManufactureDate = (value) => {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const raw = String(value).trim();
+  let year, month, day;
+  let match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:T.*)?$/.exec(raw);
+  if (match) [, year, month, day] = match;
+  else {
+    match = /^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/.exec(raw);
+    if (!match) throw new Error('Date de fabrication invalide. Utilisez AAAA-MM-JJ ou JJ/MM/AAAA.');
+    [, day, month, year] = match;
+  }
+  year = Number(year); month = Number(month); day = Number(day);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 1000 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
+    throw new Error('La date de fabrication saisie n’existe pas.');
+  return [String(year).padStart(4,'0'), String(month).padStart(2,'0'), String(day).padStart(2,'0')].join('-');
+};
 const cleanNumber = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
@@ -1638,7 +1655,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  const requestKey=String(req.body.requestKey||'').trim();
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
- let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeExpiryDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
+ let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
  const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,quantity,unitCost,expiry,manufactured,batchNumber,reference})).digest('hex');
  const c=await pool.connect();
  try{
