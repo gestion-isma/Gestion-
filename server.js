@@ -272,10 +272,10 @@ const normalizeManufactureDate = (value) => {
   if (value === null || value === undefined || String(value).trim() === '') return null;
   const raw = String(value).trim();
   let year, month, day;
-  let match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:T.*)?$/.exec(raw);
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/.exec(raw);
   if (match) [, year, month, day] = match;
   else {
-    match = /^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/.exec(raw);
+    match = /^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})$/.exec(raw);
     if (!match) throw new Error('Date de fabrication invalide. Utilisez AAAA-MM-JJ ou JJ/MM/AAAA.');
     [, day, month, year] = match;
   }
