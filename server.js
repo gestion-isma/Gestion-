@@ -874,7 +874,7 @@ app.put("/api/products/:id/variants",requirePermission("products.manage"),async(
     if(!row.rowCount)throw new Error("Une variante sélectionnée n’appartient pas à ce produit.");
     if(Number(row.rows[0].stock)!==stock)throw new Error("Le stock d’une variante existante se modifie uniquement depuis Gestion du stock, pas depuis le catalogue.");
    }else{
-    row=await c.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING *",[cid,productId,sku,label,JSON.stringify(optionValues),stock,minStock,purchase,sale]);
+    row=await c.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,$7,$8) RETURNING *",[cid,productId,sku,label,JSON.stringify(optionValues),minStock,purchase,sale]);
    }
    saved.push(row.rows[0]);
   }
@@ -1027,6 +1027,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     if (prior.rowCount) { await client.query("COMMIT"); const x=prior.rows[0]; return res.json({ id:x.id, invoiceNo:x.invoice_no, subtotal:Number(x.subtotal), discount:Number(x.discount), total:Number(x.total), paid:Number(x.paid), remaining:Number(x.total)-Number(x.paid), duplicate:true }); }
     const prepared = [];
     const quantitiesByProduct = new Map();
+    const quantitiesByVariant = new Map();
     let subtotal = 0;
 
     for (const item of items) {
@@ -1054,7 +1055,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       subtotal += lineTotal;
       prepared.push({ product, variant, qty, price, lineTotal });
       quantitiesByProduct.set(productId, (quantitiesByProduct.get(productId) || 0) + qty);
-      if(variant){variant.remainingToSell=(variant.remainingToSell||0)+qty;if(variant.remainingToSell>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
+      if(variant){const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error("Stock insuffisant pour "+product.name+" — "+variant.label+". Disponible : "+variant.stock+".");}
     }
 
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
@@ -1563,6 +1564,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    let total=0;
    const lines=[];
    const quantitiesByProduct=new Map();
+   const quantitiesByVariant=new Map();
    // Verrouiller les produits dans un ordre déterministe évite les interblocages
    // entre ventes simultanées contenant les mêmes produits dans un ordre différent.
    const productIds=[...new Set(items.map(it=>Number(it?.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
@@ -1578,7 +1580,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const p=productsById.get(id);
      if(!p)throw new Error('Produit introuvable.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
-     if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');variant.remainingToSell=(variant.remainingToSell||0)+qty;if(variant.remainingToSell>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
+     if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
      else{const active=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0)throw new Error('Choisissez une variante pour '+p.name+'.');}
      const expected=variant?Number(variant.sale_price):Number(p.suggested_price||0);
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
