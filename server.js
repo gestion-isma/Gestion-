@@ -776,7 +776,7 @@ app.patch("/api/business-profile", async (req,res) => {
     if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
     Object.assign(req.session.user,{businessType:result.rows[0].business_type,businessSubtype:result.rows[0].business_subtype||"",businessConfig:result.rows[0].business_config||config});
     res.json({businessType:result.rows[0].business_type,businessSubtype:result.rows[0].business_subtype||"",businessConfig:result.rows[0].business_config||config,message:"Profil métier mis à jour."});
-  } catch(error) { console.error("Mise à jour du profil métier :",error);res.status(500).json({error:"Impossible d’enregistrer le profil métier."}); }
+  } catch(error) { console.error("Mise à jour du profil métier :",error);res.status(error.status||500).json({error:error.status?error.message:"Impossible d’enregistrer le profil métier."}); }
 });
 
 // Permissions de base par rôle ; les administrateurs peuvent ensuite personnaliser chaque rôle.
