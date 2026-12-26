@@ -149,6 +149,7 @@ async function main() {
   const secondaryCookie = await login(secondary.email);
   const founderCookie = await login(founder.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
+  const expiredPaidCookie = await login(expiredPaidOwner.email);
 
 
 
