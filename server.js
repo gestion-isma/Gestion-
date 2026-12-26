@@ -1621,20 +1621,24 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        throw new Error('Produit, quantité ou prix invalide.');
      const p=productsById.get(id);
      if(!p)throw new Error('Produit introuvable.');
+     const unit=resolveProductUnit(p,it.unitCode);
+     const stockQty=qty*unit.factor;
+     if(!Number.isSafeInteger(stockQty)||stockQty<=0)throw new Error('Quantité convertie invalide ou trop élevée.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
-     if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
+     if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+stockQty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
      else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+qty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
      const rawSerials=Array.isArray(it.serialNumbers)?it.serialNumbers:String(it.serialNumbers||'').split(/[\\n,;]+/);
      const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
-     if(serialNumbers.length&&serialNumbers.length!==qty)throw new Error('Le nombre de numéros de série/IMEI doit correspondre à la quantité vendue pour '+p.name+'.');
-     if(p.attributes?.track_serials&&serialNumbers.length!==qty)throw new Error('Saisissez un numéro de série/IMEI pour chaque unité de '+p.name+'.');
+     if((serialNumbers.length||p.attributes?.track_serials)&&unit.factor!==1)throw new Error('Les appareils suivis par IMEI doivent être vendus à l’unité de référence.');
+     if(serialNumbers.length&&serialNumbers.length!==stockQty)throw new Error('Le nombre de numéros de série/IMEI doit correspondre à la quantité convertie pour '+p.name+'.');
+     if(p.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error('Saisissez un numéro de série/IMEI pour chaque unité de '+p.name+'.');
      let serialRows=[];
      if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,id,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error('Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de '+p.name+'.');serialRows=sr.rows;}
-     const expected=variant?Number(variant.sale_price):Number(p.suggested_price||0);
+     const expected=(variant?Number(variant.sale_price):Number(p.suggested_price||0))*unit.factor;
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      total+=requestedPrice*qty;
-     lines.push({p,variant,qty,price:requestedPrice,serialRows});
-     quantitiesByProduct.set(id,(quantitiesByProduct.get(id)||0)+qty);
+     lines.push({p,variant,qty,stockQty,unit,price:requestedPrice,serialRows});
+     quantitiesByProduct.set(id,(quantitiesByProduct.get(id)||0)+stockQty);
    }
    for(const [id,qty] of quantitiesByProduct){
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
@@ -1655,14 +1659,14 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
      for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
-     for(const line of lines.filter(x=>Number(x.p.id)===Number(id)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.qty,line.variant.id,cid]);
+     for(const line of lines.filter(x=>Number(x.p.id)===Number(id)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.stockQty,line.variant.id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
        [cid,id,qty,'Vente rapide #'+sale.rows[0].id,req.session.user.id]);
    }
    for(const x of lines){
      for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
-     await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price]);
+     await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total,stock_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price,x.stockQty,x.unit.code,x.unit.factor]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
