@@ -50,9 +50,17 @@ async function createCompany(label, plan = "pro") {
 async function createUser(companyId, label, role, { platform = false, type = null, active = true } = {}) {
   const email = base + "-" + label + "@example.test";
   const hash = await bcrypt.hash(password, 4);
+  const account = await pool.query(
+    "INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
+    [email, label, hash]
+  );
   const result = await pool.query(
-    "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) RETURNING id",
-    [companyId, label, email, hash, role, platform, type || 'owner', active]
+    "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$9) RETURNING id",
+    [companyId, label, email, hash, role, platform, type || 'owner', active, account.rows[0].id]
+  );
+  await pool.query(
+    "INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'member')",
+    [account.rows[0].id, result.rows[0].id, companyId]
   );
   return { id: result.rows[0].id, email };
 }
@@ -87,6 +95,7 @@ async function main() {
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerA.id, companyA.id]);
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerB.id, companyB.id]);
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [ownerC.id, companyC.id]);
+  await pool.query("UPDATE personal_account_memberships SET membership_type='owner' WHERE user_id=ANY($1::int[])", [[ownerA.id,ownerB.id,ownerC.id]]);
   const invoice = await pool.query(
     "INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,1500,1500,0) RETURNING id",
     [companyB.id, base + "-INV-1"]
@@ -408,6 +417,7 @@ async function main() {
   const resetCompany = await createCompany("reinitialisation");
   const resetOwner = await createUser(resetCompany.id, "reset-owner", "Administrateur");
   await pool.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2", [resetOwner.id, resetCompany.id]);
+  await pool.query("UPDATE personal_account_memberships SET membership_type='owner' WHERE user_id=$1", [resetOwner.id]);
   const resetProduct = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,4,5,10) RETURNING id", [resetCompany.id, base + "-reset-product"]);
   await pool.query("INSERT INTO financial_operation_requests(company_id,request_key,operation_type,request_fingerprint,result) VALUES($1,$2,'expense',repeat('a',64),jsonb_build_object('ok',true))", [resetCompany.id, base + "-reset-financial"]);
   const resetCookie = await login(resetOwner.email);
@@ -458,6 +468,7 @@ main()
         await pool.query("DELETE FROM customers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM suppliers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM personal_accounts WHERE email LIKE $1", [base + "-%"]);
       }
     } catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }
     await pool.end();
