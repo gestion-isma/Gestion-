@@ -171,6 +171,8 @@ const BUSINESS_SECTORS = {
   ecommerce: { label: "Commerce en ligne", modules: ["products","stock","sales","invoices","customers","suppliers","purchases","expenses","cash","reports","orders","deliveries","online_payments"] },
   services: { label: "Prestations de services", modules: ["customers","invoices","expenses","cash","reports","service_catalog","appointments","interventions"] }
 };
+// Seuls ces huit secteurs sont proposés aux nouveaux espaces. Les anciens profils restent reconnus pour préserver les données existantes.
+const ACTIVE_BUSINESS_SECTOR_KEYS = ["general","food_retail","fashion","electronics","cosmetics","automotive","construction","furniture"];
 const BUSINESS_ACTIVITIES = new Set(['retail','wholesale','online_sales','distribution','delivery','services','repair','equipment_rental','materials_trade','construction_projects','materials_delivery','labor_services']);
 const normalizeBusinessActivities = (value, businessType) => {
   const incoming = Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
@@ -458,7 +460,7 @@ app.post("/api/register", async (req,res) => {
   }
   if (![company,name,cleanEmail,password].every(v=>typeof v==="string"&&v.trim())) return res.status(400).json({error:"Entreprise, nom, e-mail et mot de passe sont obligatoires."});
   if (!validEmail(cleanEmail)) return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
-  if (!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType)) return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if (!ACTIVE_BUSINESS_SECTOR_KEYS.includes(businessType)) return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
   if (businessSubtype.length>120) return res.status(400).json({error:"La précision du secteur ne doit pas dépasser 120 caractères."});
   if (company.trim().length>160||name.trim().length>120||String(phone||"").length>40||String(address||"").length>240)
     return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
@@ -700,7 +702,7 @@ app.post("/api/account/workspaces", async (req,res) => {
   const address=String(req.body?.address||"").trim();
   if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(401).json({error:"Compte personnel introuvable. Reconnectez-vous."});
   if(!company||company.length>160)return res.status(400).json({error:"Le nom de l’entreprise est obligatoire (160 caractères maximum)."});
-  if(!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if(!ACTIVE_BUSINESS_SECTOR_KEYS.includes(businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
   if(businessSubtype.length>120||phone.length>40||address.length>240)return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
   const client=await pool.connect();let committed=false;
   try{
@@ -775,7 +777,7 @@ app.get("/api/business-profile", async (req,res) => {
     if(!result.rowCount)return res.status(404).json({error:"Entreprise introuvable."});
     const row=result.rows[0];
     const config=row.business_config&&Array.isArray(row.business_config.modules)?row.business_config:buildBusinessConfig(row.business_type||"general");
-    res.json({businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",businessConfig:config,sectors:Object.entries(BUSINESS_SECTORS).map(([value,item])=>({value,label:item.label,modules:item.modules}))});
+    res.json({businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",businessConfig:config,sectors:ACTIVE_BUSINESS_SECTOR_KEYS.map(value=>({value,label:BUSINESS_SECTORS[value].label,modules:BUSINESS_SECTORS[value].modules}))});
   } catch(error) { console.error("Lecture du profil métier :",error);res.status(500).json({error:"Impossible de charger le profil métier."}); }
 });
 app.patch("/api/business-profile", async (req,res) => {
@@ -783,7 +785,7 @@ app.patch("/api/business-profile", async (req,res) => {
   if(!req.session.user?.isCompanyOwner&&!["Administrateur","Gérant"].includes(req.session.user?.role))return res.status(403).json({error:"Seul un administrateur autorisé peut modifier le secteur d’activité."});
   const businessType=String(req.body?.businessType||"").trim();
   const businessSubtype=String(req.body?.businessSubtype||"").trim();
-  if(!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if(!ACTIVE_BUSINESS_SECTOR_KEYS.includes(businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
   if(businessSubtype.length>120)return res.status(400).json({error:"La précision du secteur ne doit pas dépasser 120 caractères."});
   try {
     const businessActivities=normalizeBusinessActivities(req.body?.businessActivities,businessType);
