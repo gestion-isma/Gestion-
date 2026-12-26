@@ -27,6 +27,50 @@
     materials_delivery:[["delivery_required","Livraison nécessaire","checkbox"],["weight","Poids / volume","text"]],
     labor_services:[["labor_type","Type de main-d’œuvre","text"],["service_duration","Durée estimée (heures)","number"]]
   };
+  const unitPresets={
+    food_retail:[
+      {label:"Carton de 24 bouteilles",base:"Bouteille",purchase:"Carton",purchaseFactor:24,sale:"Bouteille",saleFactor:1,extra:"Pack=6"},
+      {label:"Sac de 50 kg",base:"kg",purchase:"Sac",purchaseFactor:50,sale:"kg",saleFactor:1,extra:"Tonne=1000"},
+      {label:"Pack de 6 bouteilles",base:"Bouteille",purchase:"Pack",purchaseFactor:6,sale:"Bouteille",saleFactor:1,extra:"Carton=24"}
+    ],
+    fashion:[{label:"Ballot de 50 pièces",base:"Pièce",purchase:"Ballot",purchaseFactor:50,sale:"Pièce",saleFactor:1,extra:"Douzaine=12"}],
+    electronics:[{label:"Carton de 10 pièces",base:"Pièce",purchase:"Carton",purchaseFactor:10,sale:"Pièce",saleFactor:1,extra:"Lot=5"}],
+    cosmetics:[
+      {label:"Carton de 12 flacons",base:"Flacon",purchase:"Carton",purchaseFactor:12,sale:"Flacon",saleFactor:1,extra:"Pack=6"},
+      {label:"Pack de 6 flacons",base:"Flacon",purchase:"Pack",purchaseFactor:6,sale:"Flacon",saleFactor:1,extra:"Carton=12"}
+    ],
+    construction:[
+      {label:"Palette de 40 sacs",base:"Sac",purchase:"Palette",purchaseFactor:40,sale:"Sac",saleFactor:1,extra:"Demi-palette=20"},
+      {label:"Tonne de 1 000 kg",base:"kg",purchase:"Tonne",purchaseFactor:1000,sale:"kg",saleFactor:1,extra:"Sac=50"}
+    ],
+    furniture:[{label:"Carton de 4 pièces",base:"Pièce",purchase:"Carton",purchaseFactor:4,sale:"Pièce",saleFactor:1,extra:"Lot=2"}],
+    automotive:[
+      {label:"Carton de 10 filtres",base:"Pièce",purchase:"Carton",purchaseFactor:10,sale:"Pièce",saleFactor:1,extra:"Boîte=5"},
+      {label:"Boîte de 4 bougies",base:"Pièce",purchase:"Boîte",purchaseFactor:4,sale:"Pièce",saleFactor:1,extra:"Carton=20"}
+    ],
+    general:[
+      {label:"Paquet de 10 pièces",base:"Pièce",purchase:"Paquet",purchaseFactor:10,sale:"Pièce",saleFactor:1,extra:"Carton=100"},
+      {label:"Carton de 24 pièces",base:"Pièce",purchase:"Carton",purchaseFactor:24,sale:"Pièce",saleFactor:1,extra:"Paquet=6"}
+    ]
+  };
+  window.defaultProductSectorAttributes=function(sector){
+    return ["food_retail","cosmetics","supermarket"].includes(sector)?{batch_tracking:true,expiry_tracking:true}:{};
+  };
+  window.renderProductUnitSuggestions=function(root,sector,form){
+    if(!root||!form)return;
+    const presets=unitPresets[sector]||unitPresets.general;
+    root.innerHTML='<p class="muted">Exemples adaptés à votre secteur. Choisissez un modèle puis ajustez les quantités selon votre fournisseur.</p>'+presets.map((preset,index)=>'<button type="button" class="secondary small product-unit-preset" data-unit-preset="'+index+'">'+preset.label+'</button>').join(' ');
+    root.querySelectorAll('[data-unit-preset]').forEach(button=>button.addEventListener('click',()=>{
+      const preset=presets[Number(button.dataset.unitPreset)];if(!preset)return;
+      form.elements.baseUnitLabel.value=preset.base;
+      form.elements.purchaseUnitLabel.value=preset.purchase;
+      form.elements.purchaseUnitFactor.value=String(preset.purchaseFactor);
+      form.elements.saleUnitLabel.value=preset.sale;
+      form.elements.saleUnitFactor.value=String(preset.saleFactor);
+      form.elements.additionalUnits.value=preset.extra||'';
+      root.querySelectorAll('[data-unit-preset]').forEach(item=>item.classList.toggle('primary',item===button));
+    }));
+  };
   window.ISMA_PRODUCT_FIELDS=fields;
   window.ISMA_ACTIVITY_PRODUCT_FIELDS=activityFields;
   window.renderProductAttributes=function(root,sector,values,activities=[]){
