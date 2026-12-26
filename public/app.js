@@ -37,14 +37,14 @@ async function refreshWorkspaceList(){
    const meta=document.createElement("p");meta.textContent=(space.businessType||"general").replaceAll("_"," ")+" · "+space.role+" · "+(space.status==="active"?"Actif":space.status);
    info.append(name,meta);card.append(info);
    const action=document.createElement("button");action.type="button";action.className=space.current?"secondary small":"primary small";
-   action.textContent=space.current?"Espace actuel":"Ouvrir";
-   action.disabled=!!space.current;action.dataset.workspaceId=String(space.id);
+   action.textContent=space.current?"Continuer":"Ouvrir";
+   action.disabled=false;action.dataset.current=space.current?"true":"false";action.dataset.workspaceId=String(space.id);
    card.append(action);host.append(card);
   });
  }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message||"Impossible de charger les espaces.";host.append(p);}
 }
-function openWorkspaceModal(){const modal=$("#workspaceModal");if(!modal)return;modal.classList.remove("hidden");modal.setAttribute("aria-hidden","false");refreshWorkspaceList();$("#workspaceCreateForm [name=company]")?.focus();}
-function closeWorkspaceModal(){const modal=$("#workspaceModal");modal?.classList.add("hidden");modal?.setAttribute("aria-hidden","true");}
+function openWorkspaceModal(required=false){const modal=$("#workspaceModal");if(!modal)return;modal.classList.toggle("workspace-landing",!!required);modal.dataset.required=required?"true":"false";$("#workspaceModalClose")?.classList.toggle("hidden",!!required);modal.classList.remove("hidden");modal.setAttribute("aria-hidden","false");refreshWorkspaceList();if(!required)$("#workspaceCreateForm [name=company]")?.focus();}
+function closeWorkspaceModal(){const modal=$("#workspaceModal");if(modal?.dataset.required==="true")return;modal?.classList.remove("workspace-landing");modal?.classList.add("hidden");modal?.setAttribute("aria-hidden","true");}
 function navigate(page,options={}){if(page==="platform"&&!currentUser?.isPlatformAdmin)return Promise.resolve();if(!document.getElementById(page+"Page")&&moduleMarkup[page])ensureModulePage(page);const target=document.getElementById(page+"Page");if(!target)return Promise.resolve();if(currentUser&&currentVisiblePage!==page&&!viewRestoreInProgress)saveCurrentView();currentVisiblePage=page;window.scrollTo(0,0);document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));target.classList.remove("hidden");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#pageTitle").textContent=({dashboard:"Tableau de bord",products:"Produits",stock:"Gestion du stock",invoices:"Facturier",sales:"Ventes rapides",platform:"Administration centrale",subscription:"Mon abonnement",profile:"Mon profil",trash:"Corbeille"})[page]||moduleTitles?.[page]||page;$("#sidebar")?.classList.remove("open");applyInterfaceLanguage(activeInterfaceLanguage);let pageLoad=Promise.resolve();if(page==="dashboard")pageLoad=loadDashboard();if(page==="products")pageLoad=loadProducts();if(page==="stock")pageLoad=loadProducts().then(loadStockLots);if(page==="invoices")pageLoad=loadProducts().then(loadInvoices);if(page==="sales")pageLoad=loadProducts().then(loadQuickSales);if(page==="platform")pageLoad=loadPlatform();if(page==="subscription")pageLoad=loadSubscription();if(moduleMarkup[page])pageLoad=loadModule(page);if(!viewRestoreInProgress)saveCurrentView();return pageLoad;}
 
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>showAuth(b.dataset.tab,true)));
@@ -109,8 +109,9 @@ $("#workspaceModal")?.addEventListener("click",e=>{if(e.target===$("#workspaceMo
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeWorkspaceModal()});
 $("#workspaceList")?.addEventListener("click",async e=>{
  const button=e.target.closest("[data-workspace-id]");if(!button||button.disabled)return;
+ if(button.dataset.current==="true"){const modal=$("#workspaceModal");modal.dataset.required="false";closeWorkspaceModal();return;}
  button.disabled=true;button.textContent="Ouverture…";
- try{const d=await api("/api/account/workspaces/switch",{method:"POST",body:JSON.stringify({companyId:Number(button.dataset.workspaceId),fromCompanyId:currentUser?.companyId})});currentUser=d.user;closeWorkspaceModal();showApp();toast(d.message||"Espace changé.")}catch(error){toast(error.message,true);button.disabled=false;button.textContent="Ouvrir";}
+ try{const d=await api("/api/account/workspaces/switch",{method:"POST",body:JSON.stringify({companyId:Number(button.dataset.workspaceId),fromCompanyId:currentUser?.companyId})});currentUser=d.user;const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Espace changé.")}catch(error){toast(error.message,true);button.disabled=false;button.textContent="Ouvrir";}
 });
 $("#workspaceCreateForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;
@@ -118,7 +119,7 @@ $("#workspaceCreateForm")?.addEventListener("submit",async e=>{
  try{const payload=formData(form);payload.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(payload)});if(d.user){currentUser=d.user;form.reset();closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
  catch(error){toast(error.message,true)}finally{button.disabled=false;button.textContent="＋ Créer cet espace";}
 });
-$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp();if(!currentUser?.isPlatformAdmin)openWorkspaceModal()}catch(err){toast(err.message,true)}});
+$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp();if(!currentUser?.isPlatformAdmin)openWorkspaceModal(true)}catch(err){toast(err.message,true)}});
 $("#registerForm").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;const data=formData(form);data.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);if(button){button.disabled=true;button.dataset.originalHtml=button.innerHTML;button.textContent="Création du compte…"}try{const d=await api("/api/register",{method:"POST",body:JSON.stringify(data)});currentUser=d.user;showApp();toast(d.message||"Votre espace a été créé.")}catch(err){toast(err.message,true)}finally{if(button){button.disabled=false;button.innerHTML=button.dataset.originalHtml||"Créer mon compte";delete button.dataset.originalHtml}}});
 $("#showForgotPassword").addEventListener("click",()=>showAuthForm("forgotPasswordForm"));
 $("#forgotPasswordForm").addEventListener("submit",async e=>{e.preventDefault();const data=formData(e.target);try{const d=await api("/api/password/forgot",{method:"POST",body:JSON.stringify(data)});pendingResetEmail=data.email.trim().toLowerCase();$("#resetPasswordForm [name=email]").value=pendingResetEmail;showAuthForm("resetPasswordForm");toast(d.message)}catch(err){toast(err.message,true)}});
