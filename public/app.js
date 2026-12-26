@@ -997,6 +997,8 @@ function setupSectorPickers(){
   }
   select.value="";
   form.classList.add("sector-step");
+  const intro=form.querySelector(".sector-picker-intro");
+  if(intro)intro.textContent="ÉTAPE 1 SUR 2 — Choisissez le secteur qui correspond le mieux à votre commerce.";
  });
  document.addEventListener("click",event=>{
   const card=event.target.closest("[data-sector-choice]");
@@ -1009,7 +1011,7 @@ function setupSectorPickers(){
   form.querySelectorAll("[data-sector-choice]").forEach(item=>item.setAttribute("aria-pressed",item===card?"true":"false"));
   form.classList.remove("sector-step");
   const heading=form.querySelector(".sector-picker-intro");
-  if(heading)heading.textContent="Secteur sélectionné : "+card.querySelector("strong").textContent+". Vous pouvez maintenant renseigner votre commerce.";
+  if(heading)heading.textContent="ÉTAPE 2 SUR 2 — "+card.querySelector("strong").textContent+" sélectionné. Renseignez maintenant les informations de votre commerce.";
  });
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",setupSectorPickers,{once:true});else setupSectorPickers();
