@@ -15,7 +15,7 @@ const checks = [
   ["les huit secteurs affichés sont exactement les profils prévus", [...html.matchAll(/data-sector-choice="([^"]+)"/g)].map(match => match[1]).join(",") === [...sectorKeys, ...sectorKeys].join(",")],
   ["chaque secteur possède un profil métier serveur", sectorKeys.every(key => server.includes("  " + key + ": { label:"))],
   ["chaque secteur possède ses champs produits spécialisés", sectorKeys.every(key => fields.includes("    " + key + ":["))],
-  ["chaque secteur affiche son logo SVG correspondant", Object.entries(sectorLogos).every(([key, logo]) => html.includes('data-sector-choice="' + key + '" ') || html.includes('data-sector-choice="' + key + '" aria-') ) && logos.includes('id="' + logo + '"' ) )],
+  ["chaque secteur affiche son logo SVG correspondant", Object.entries(sectorLogos).every(([key, logo]) => html.includes('data-sector-choice="' + key + '"' ) && html.includes('/images/sector-logos.svg#' + logo) && logos.includes('id="' + logo + '"' ))],
   ["activités reconnues côté serveur", server.includes("const BUSINESS_ACTIVITIES = new Set(")],
   ["modules métier ajoutés selon les activités", server.includes("const ACTIVITY_MODULES = {") && server.includes("equipment_rental:") && server.includes("construction_projects:")],
   ["modules sectoriels et activités fusionnés sans doublons", server.includes("activities.flatMap(activity => ACTIVITY_MODULES[activity]")],
