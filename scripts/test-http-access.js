@@ -150,6 +150,39 @@ async function main() {
   const founderCookie = await login(founder.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
 
+
+
+  check("un essai expiré bloque les API métier", (await request("/api/products", { cookie: expiredTrialCookie })).status, 402);
+  check("un essai expiré conserve l’accès à la page d’abonnement", (await request("/api/subscription", { cookie: expiredTrialCookie })).status, 200);
+  const expiredTrialStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredTrialCompany.id]);
+  assert.equal(expiredTrialStatus.rows[0].subscription_status,"suspended","Un essai expiré doit être suspendu automatiquement.");
+  check("un abonnement payé expiré bloque les API métier", (await request("/api/products", { cookie: expiredPaidCookie })).status, 402);
+  check("un abonnement expiré conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
+  const expiredPaidStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidCompany.id]);
+  assert.equal(expiredPaidStatus.rows[0].subscription_status,"suspended","Un abonnement expiré doit être suspendu automatiquement.");
+
+  const wrongAmountPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',110000,'monthly','Orange Money','manual','pending') RETURNING id",[companyB.id]);
+  check("un paiement au montant obsolète est refusé", (await request("/api/platform/payments/"+wrongAmountPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,400);
+  await pool.query("UPDATE platform_payments SET status='failed' WHERE id=$1 AND status='pending'", [wrongAmountPayment.rows[0].id]);
+  const validPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',50000,'monthly','Orange Money','manual','pending') RETURNING id",[companyA.id]);
+  const approvedPayment = await request("/api/platform/payments/"+validPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}});
+  check("la validation du paiement mensuel active directement l'abonnement",approvedPayment.status,200);
+  assert.equal(approvedPayment.data.subscription.subscription_status,"active");
+  assert.equal(approvedPayment.data.subscription.billing_cycle,"monthly");
+  assert.equal(Number(approvedPayment.data.subscription.subscription_price_gnf),50000);
+  const storedPayment = await pool.query("SELECT status,paid_at FROM platform_payments WHERE id=$1",[validPayment.rows[0].id]);
+  assert.equal(storedPayment.rows[0].status,"paid","Le paiement validé doit être marqué payé.");
+  assert.ok(storedPayment.rows[0].paid_at,"La date de confirmation doit être enregistrée.");
+  const storedCodes = await pool.query("SELECT id FROM subscription_activation_codes WHERE payment_id=$1",[validPayment.rows[0].id]);
+  assert.equal(storedCodes.rowCount,0,"Le flux actuel ne doit pas générer de code d'activation.");
+  const beforeDuplicate = await pool.query("SELECT current_period_end FROM companies WHERE id=$1",[companyA.id]);
+  check("une seconde validation du même paiement est refusée", (await request("/api/platform/payments/"+validPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,409);
+  const afterDuplicate = await pool.query("SELECT current_period_end FROM companies WHERE id=$1",[companyA.id]);
+  assert.equal(new Date(afterDuplicate.rows[0].current_period_end).getTime(),new Date(beforeDuplicate.rows[0].current_period_end).getTime(),"Une validation répétée ne doit pas prolonger deux fois l'abonnement.");
+
+  const ownerBCookie = await login(ownerB.email);
+  const ownerCCookie = await login(ownerC.email);
+
   const initialWorkspaces = await request("/api/account/workspaces", { cookie: ownerCCookie });
   check("un compte personnel consulte ses espaces autorisés", initialWorkspaces.status, 200);
   assert.equal(initialWorkspaces.data.length, 1, "Le compte de test doit commencer avec un seul espace.");
@@ -182,37 +215,6 @@ async function main() {
   const switchedBackMe = await request("/api/me", { cookie: restoredCookie });
   assert.equal(Number(switchedBackMe.data.user.companyId), companyC.id);
   const expiredPaidCookie = await login(expiredPaidOwner.email);
-
-  check("un essai expiré bloque les API métier", (await request("/api/products", { cookie: expiredTrialCookie })).status, 402);
-  check("un essai expiré conserve l’accès à la page d’abonnement", (await request("/api/subscription", { cookie: expiredTrialCookie })).status, 200);
-  const expiredTrialStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredTrialCompany.id]);
-  assert.equal(expiredTrialStatus.rows[0].subscription_status,"suspended","Un essai expiré doit être suspendu automatiquement.");
-  check("un abonnement payé expiré bloque les API métier", (await request("/api/products", { cookie: expiredPaidCookie })).status, 402);
-  check("un abonnement expiré conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
-  const expiredPaidStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidCompany.id]);
-  assert.equal(expiredPaidStatus.rows[0].subscription_status,"suspended","Un abonnement expiré doit être suspendu automatiquement.");
-
-  const wrongAmountPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',110000,'monthly','Orange Money','manual','pending') RETURNING id",[companyB.id]);
-  check("un paiement au montant obsolète est refusé", (await request("/api/platform/payments/"+wrongAmountPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,400);
-  await pool.query("UPDATE platform_payments SET status='failed' WHERE id=$1 AND status='pending'", [wrongAmountPayment.rows[0].id]);
-  const validPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',50000,'monthly','Orange Money','manual','pending') RETURNING id",[companyA.id]);
-  const approvedPayment = await request("/api/platform/payments/"+validPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}});
-  check("la validation du paiement mensuel active directement l'abonnement",approvedPayment.status,200);
-  assert.equal(approvedPayment.data.subscription.subscription_status,"active");
-  assert.equal(approvedPayment.data.subscription.billing_cycle,"monthly");
-  assert.equal(Number(approvedPayment.data.subscription.subscription_price_gnf),50000);
-  const storedPayment = await pool.query("SELECT status,paid_at FROM platform_payments WHERE id=$1",[validPayment.rows[0].id]);
-  assert.equal(storedPayment.rows[0].status,"paid","Le paiement validé doit être marqué payé.");
-  assert.ok(storedPayment.rows[0].paid_at,"La date de confirmation doit être enregistrée.");
-  const storedCodes = await pool.query("SELECT id FROM subscription_activation_codes WHERE payment_id=$1",[validPayment.rows[0].id]);
-  assert.equal(storedCodes.rowCount,0,"Le flux actuel ne doit pas générer de code d'activation.");
-  const beforeDuplicate = await pool.query("SELECT current_period_end FROM companies WHERE id=$1",[companyA.id]);
-  check("une seconde validation du même paiement est refusée", (await request("/api/platform/payments/"+validPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,409);
-  const afterDuplicate = await pool.query("SELECT current_period_end FROM companies WHERE id=$1",[companyA.id]);
-  assert.equal(new Date(afterDuplicate.rows[0].current_period_end).getTime(),new Date(beforeDuplicate.rows[0].current_period_end).getTime(),"Une validation répétée ne doit pas prolonger deux fois l'abonnement.");
-
-  const ownerBCookie = await login(ownerB.email);
-  const ownerCCookie = await login(ownerC.email);
   const semiannualPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',280000,'semiannual','Orange Money','manual','pending') RETURNING id",[companyB.id]);
   const concurrentApprovals = await Promise.all([
     request("/api/platform/payments/"+semiannualPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}}),
