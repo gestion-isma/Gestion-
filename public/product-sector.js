@@ -14,15 +14,31 @@
     ecommerce:[["brand","Marque","text"],["weight","Poids d’expédition","text"],["dimensions","Dimensions colis","text"],["online_description","Description en ligne","text"],["shipping_required","Livraison nécessaire","checkbox"]],
     general:[["brand","Marque","text"],["unit","Unité de vente","text"],["description","Description","text"]]
   };
+  const activityFields={
+    wholesale:[["wholesale_unit","Unité de gros","text"],["wholesale_quantity","Quantité par lot","number"],["wholesale_price","Prix de gros (GNF)","number"],["minimum_order","Commande minimum","number"]],
+    online_sales:[["online_description","Description pour la vente en ligne","text"],["shipping_required","Livraison nécessaire","checkbox"],["weight","Poids d’expédition","text"],["dimensions","Dimensions du colis","text"]],
+    distribution:[["supplier_reference","Référence fournisseur","text"],["minimum_order","Commande minimum","number"]],
+    delivery:[["delivery_zone","Zone de livraison","text"],["delivery_fee","Frais de livraison (GNF)","number"],["shipping_required","Livraison nécessaire","checkbox"]],
+    services:[["service_duration","Durée de prestation (minutes)","number"],["appointment_required","Rendez-vous obligatoire","checkbox"]],
+    repair:[["warranty_months","Garantie (mois)","number"],["repairable","Réparable","checkbox"],["service_duration","Durée estimée (minutes)","number"]],
+    equipment_rental:[["rental_period","Unité de location (jour/semaine/mois)","text"],["rental_price","Tarif de location (GNF)","number"],["refundable_deposit","Caution remboursable (GNF)","number"],["condition","État du matériel","select:Neuf|Bon état|Usagé"]],
+    materials_trade:[["unit","Unité de vente (sac, kg, tonne…)","text"],["packaging","Conditionnement","text"],["bulk_price","Prix de gros (GNF)","number"]],
+    construction_projects:[["project_use","Usage sur chantier","text"],["unit","Unité de mesure","text"]],
+    materials_delivery:[["delivery_required","Livraison nécessaire","checkbox"],["weight","Poids / volume","text"]],
+    labor_services:[["labor_type","Type de main-d’œuvre","text"],["service_duration","Durée estimée (heures)","number"]]
+  };
   window.ISMA_PRODUCT_FIELDS=fields;
-  window.renderProductAttributes=function(root,sector,values){
+  window.ISMA_ACTIVITY_PRODUCT_FIELDS=activityFields;
+  window.renderProductAttributes=function(root,sector,values,activities=[]){
     if(!root)return;
-    const list=fields[sector]||fields.general;
+    const combined=[...(fields[sector]||fields.general),...(Array.isArray(activities)?activities.flatMap(key=>activityFields[key]||[]):[])];
+    const seen=new Set();
+    const list=combined.filter(field=>{if(seen.has(field[0]))return false;seen.add(field[0]);return true;});
     root.innerHTML=list.map(([key,label,type])=>{
       const value=values?.[key];
       if(type==="checkbox")return '<label class="product-attribute-check"><input type="checkbox" data-product-attribute="'+key+'" '+(value?'checked':'')+'> '+label+'</label>';
-      if(type.startsWith("select:"))return '<label>'+label+'<select data-product-attribute="'+key+'"><option value="">— Choisir —</option>'+type.slice(7).split("|").map(v=>'<option '+(value===v?'selected':'')+'>'+v+'</option>').join("")+'</select></label>';
-      return '<label>'+label+'<input data-product-attribute="'+key+'" type="'+type+'" '+(type==="number"?'min="0" step="any"':'')+' value="'+String(value??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></label>';
+      if(type.startsWith("select:"))return '<label>'+label+'<select data-product-attribute="'+key+'"><option value="">— Choisir —</option>'+type.slice(7).split("|").map(v=>'<option value="'+v+'" '+(value===v?'selected':'')+'>'+v+'</option>').join("")+'</select></label>';
+      return '<label>'+label+'<input data-product-attribute="'+key+'" type="'+type+'" '+(type==="number"?'min="0" step="1"':'')+' value="'+String(value??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></label>';
     }).join("");
   };
   window.collectProductAttributes=function(root){
