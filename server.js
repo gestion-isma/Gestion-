@@ -1772,57 +1772,58 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  finally{c.release();}
 });
 app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,res)=>{
- const {productId,quantity,reason,expiryDate,reference}=req.body||{};
- const requestKey=String(req.body?.requestKey||'').trim();
- const delta=Number(quantity),pid=Number(productId),why=String(reason||'').trim().slice(0,500);
- let expiry=null;
- if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé d’ajustement invalide.'});
- if(!Number.isInteger(pid)||pid<=0||!Number.isInteger(delta)||delta===0||!why)
-  return res.status(400).json({error:'Produit, écart entier non nul et motif obligatoires.'});
- try{if(delta>0)expiry=normalizeExpiryDate(expiryDate);}catch(e){return res.status(e.status||400).json({error:e.message});}
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({pid,delta,why,expiryDate:delta>0?expiryDate:null,reference:String(reference||'').trim()})).digest('hex');
- const c=await pool.connect();
- try{
-  await c.query('BEGIN');
-  const claim=await c.query("INSERT INTO stock_operation_requests(company_id,request_key,operation_type,request_fingerprint) VALUES($1,$2,'adjustment',$3) ON CONFLICT(company_id,request_key) DO NOTHING RETURNING id",[cid,requestKey,fingerprint]);
-  if(!claim.rowCount){const prior=await c.query('SELECT operation_type,request_fingerprint,result FROM stock_operation_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);if(!prior.rowCount||prior.rows[0].operation_type!=='adjustment'||prior.rows[0].request_fingerprint!==fingerprint)throw Object.assign(new Error('Cette clé a déjà été utilisée pour une autre opération.'),{status:409});if(!prior.rows[0].result)throw Object.assign(new Error('Cet ajustement est déjà en cours.'),{status:409});await c.query('COMMIT');return res.json({...prior.rows[0].result,duplicate:true});}
-  const pr=await c.query('SELECT id,stock,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[pid,companyId(req)]);
-  if(!pr.rowCount)throw new Error('Produit introuvable.');
-  const currentStock=Number(pr.rows[0].stock),next=currentStock+delta;
-  if(next<0)throw new Error('Le stock ne peut pas devenir négatif.');
-  if(delta>0){
-   await c.query(`INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by)
-    VALUES($1,$2,$3,$3,$4,$5,$6,$7)`,[companyId(req),pid,delta,Number(pr.rows[0].purchase_price)||0,expiry,String(reference||'').trim()||'Ajustement positif',req.session.user.id]);
-  }else{
-   const balance=await c.query('SELECT COALESCE(SUM(quantity_remaining),0)::numeric AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2',[companyId(req),pid]);
-   const tracked=Number(balance.rows[0].quantity||0),general=currentStock-tracked;
-   if(general<0)throw new Error('Incohérence détectée : les quantités des lots dépassent le stock total. Aucun changement effectué.');
-   // Le stock général non rattaché à un lot est consommé en priorité.
-   // Les lots ne sont diminués que si le stock général ne suffit pas.
-   let remaining=Math.max(0,Math.abs(delta)-general);
-   if(remaining>0){
-    const lots=await c.query(`SELECT id,quantity_remaining FROM stock_lots
-     WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
-     ORDER BY (expires_at IS NULL) ASC,expires_at ASC,received_at ASC,id ASC FOR UPDATE`,[cid,pid]);
-    for(const lot of lots.rows){
-     if(remaining<=0)break;
-     const used=Math.min(Number(lot.quantity_remaining),remaining);
-     await c.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,cid]);
-     remaining-=used;
+  const {productId,variantId,quantity,reason,expiryDate,reference}=req.body||{};
+  const requestKey=String(req.body?.requestKey||'').trim();
+  const delta=Number(quantity),pid=Number(productId),vid=Number(variantId)||null,why=String(reason||'').trim().slice(0,500);
+  let expiry=null;
+  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé d’ajustement invalide.'});
+  if(!Number.isInteger(pid)||pid<=0||!Number.isInteger(delta)||delta===0||!why)return res.status(400).json({error:'Produit, écart entier non nul et motif obligatoires.'});
+  try{if(delta>0)expiry=normalizeExpiryDate(expiryDate);}catch(e){return res.status(e.status||400).json({error:e.message});}
+  const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({pid,vid,delta,why,expiryDate:delta>0?expiryDate:null,reference:String(reference||'').trim()})).digest('hex');
+  const c=await pool.connect();
+  try{
+   await c.query('BEGIN');
+   const claim=await c.query("INSERT INTO stock_operation_requests(company_id,request_key,operation_type,request_fingerprint) VALUES($1,$2,'adjustment',$3) ON CONFLICT(company_id,request_key) DO NOTHING RETURNING id",[cid,requestKey,fingerprint]);
+   if(!claim.rowCount){const prior=await c.query('SELECT operation_type,request_fingerprint,result FROM stock_operation_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);if(!prior.rowCount||prior.rows[0].operation_type!=='adjustment'||prior.rows[0].request_fingerprint!==fingerprint)throw Object.assign(new Error('Cette clé a déjà été utilisée pour une autre opération.'),{status:409});if(!prior.rows[0].result)throw Object.assign(new Error('Cet ajustement est déjà en cours.'),{status:409});await c.query('COMMIT');return res.json({...prior.rows[0].result,duplicate:true});}
+   const pr=await c.query('SELECT id,stock,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[pid,cid]);
+   if(!pr.rowCount)throw new Error('Produit introuvable.');
+   const currentStock=Number(pr.rows[0].stock),next=currentStock+delta;
+   if(next<0)throw new Error('Le stock du produit ne peut pas devenir négatif.');
+   let variant=null,variantLabel='';
+   if(vid){
+    const vr=await c.query('SELECT id,stock,purchase_price,label FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE',[vid,cid,pid]);
+    variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable dans ce produit.');
+    variantLabel=variant.label;
+    if(Number(variant.stock)+delta<0)throw new Error('Le stock de cette variante ne peut pas devenir négatif.');
+    if(delta>0){
+     await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8)',[cid,pid,vid,delta,Number(variant.purchase_price||pr.rows[0].purchase_price)||0,expiry,String(reference||'').trim()||'Ajustement positif',req.session.user.id]);
+    }else{
+     const balance=await c.query('SELECT COALESCE(SUM(quantity_remaining),0)::numeric AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id=$3',[cid,pid,vid]);
+     const tracked=Number(balance.rows[0].quantity||0),general=Math.max(0,Number(variant.stock)-tracked);
+     let remaining=Math.max(0,Math.abs(delta)-general);
+     if(remaining>0){const lots=await c.query('SELECT id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id=$3 AND quantity_remaining>0 ORDER BY (expires_at IS NULL) ASC,expires_at ASC,received_at ASC,id ASC FOR UPDATE',[cid,pid,vid]);for(const lot of lots.rows){if(remaining<=0)break;const used=Math.min(Number(lot.quantity_remaining),remaining);await c.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,cid]);remaining-=used;}}
+     if(remaining>0)throw new Error('Stock insuffisant pour cette variante. Aucun changement effectué.');
     }
+    await c.query('UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3',[delta,vid,cid]);
+   }else if(delta>0){
+    await c.query('INSERT INTO stock_lots(company_id,product_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$3,$4,$5,$6,$7)',[cid,pid,delta,Number(pr.rows[0].purchase_price)||0,expiry,String(reference||'').trim()||'Ajustement positif',req.session.user.id]);
+   }else{
+    const variants=await c.query('SELECT COALESCE(SUM(stock),0)::int AS quantity FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true',[cid,pid]);
+    const generalStock=Math.max(0,currentStock-Number(variants.rows[0].quantity||0));
+    const balance=await c.query('SELECT COALESCE(SUM(quantity_remaining),0)::numeric AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NULL',[cid,pid]);
+    const tracked=Number(balance.rows[0].quantity||0),general=Math.max(0,generalStock-tracked);
+    let remaining=Math.max(0,Math.abs(delta)-general);
+    if(remaining>0){const lots=await c.query('SELECT id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NULL AND quantity_remaining>0 ORDER BY (expires_at IS NULL) ASC,expires_at ASC,received_at ASC,id ASC FOR UPDATE',[cid,pid]);for(const lot of lots.rows){if(remaining<=0)break;const used=Math.min(Number(lot.quantity_remaining),remaining);await c.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,cid]);remaining-=used;}}
+    if(remaining>0)throw new Error('Stock insuffisant pour cet ajustement. Aucun changement effectué.');
    }
-   if(remaining>0)throw new Error('Stock insuffisant pour cet ajustement. Aucun changement effectué.');
-  }
-  await c.query('UPDATE products SET stock=$1 WHERE id=$2 AND company_id=$3',[next,pid,companyId(req)]);
-  await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
-   VALUES($1,$2,'adjustment',$3,$4,$5)`,[companyId(req),pid,delta,why+(delta>0&&expiry?' — expiration '+expiry:''),req.session.user.id]);
-  const result={ok:true,stock:next};
-  await c.query('UPDATE stock_operation_requests SET result=$1::jsonb WHERE company_id=$2 AND request_key=$3',[JSON.stringify(result),cid,requestKey]);
-  await c.query('COMMIT');
-  res.json(result);
- }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message});}
- finally{c.release();}
-});
+   await c.query('UPDATE products SET stock=$1 WHERE id=$2 AND company_id=$3',[next,pid,cid]);
+   await c.query("INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'adjustment',$3,$4,$5)",[cid,pid,delta,why+(variantLabel?' — '+variantLabel:'')+(delta>0&&expiry?' — expiration '+expiry:''),req.session.user.id]);
+   const result={ok:true,stock:next,variantStock:variant?Number(variant.stock)+delta:null};
+   await c.query('UPDATE stock_operation_requests SET result=$1::jsonb WHERE company_id=$2 AND request_key=$3',[JSON.stringify(result),cid,requestKey]);
+   await c.query('COMMIT');res.json(result);
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(400).json({error:e.message});}
+  finally{c.release();}
+ });
 app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT sm.*,p.name product_name FROM stock_movements sm JOIN products p ON p.id=sm.product_id WHERE sm.company_id=$1 ORDER BY sm.created_at DESC LIMIT 300`,[companyId(req)]);res.json(r.rows)});
 
  // Synthèse des comptes clients : une facture est rattachée au client par son nom, comme dans le facturier actuel.
