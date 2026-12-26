@@ -2137,9 +2137,26 @@ app.post('/api/settings/notifications/refresh',requireCompanyAdmin,async(req,res
 app.put('/api/settings/notifications',requireCompanyAdmin,async(req,res)=>{const p=req.body||{};const r=await pool.query(`INSERT INTO notification_preferences(company_id,low_stock,sales,payments,security,recipients) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id) DO UPDATE SET low_stock=EXCLUDED.low_stock,sales=EXCLUDED.sales,payments=EXCLUDED.payments,security=EXCLUDED.security,recipients=EXCLUDED.recipients,updated_at=NOW() RETURNING *`,[companyId(req),!!p.low_stock,!!p.sales,!!p.payments,!!p.security,String(p.recipients||'')]);await audit(req,'settings.notifications.update');res.json(r.rows[0])});
 app.post('/api/settings/notifications/:id/read',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('UPDATE app_notifications SET read_at=NOW() WHERE id=$1 AND company_id=$2 RETURNING id',[Number(req.params.id),companyId(req)]);if(!r.rowCount)return res.status(404).json({error:'Notification introuvable.'});res.json({ok:true})});
 app.get('/api/security/activity',requireCompanyAdmin,async(req,res)=>{const r=await pool.query('SELECT id,action,details,created_at FROM audit_logs WHERE company_id=$1 ORDER BY created_at DESC LIMIT 150',[companyId(req)]);res.json(r.rows)});
-app.post('/api/security/password',requireAuth,async(req,res)=>{const {currentPassword,newPassword}=req.body||{};if(typeof newPassword!=='string'||newPassword.length<10)return res.status(400).json({error:'Le nouveau mot de passe doit contenir au moins 10 caractères.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1 AND company_id=$2',[req.session.user.id,companyId(req)]);if(!r.rowCount||!(await bcrypt.compare(String(currentPassword||''),r.rows[0].password_hash)))return res.status(400).json({error:'Mot de passe actuel incorrect.'});const hash=await bcrypt.hash(newPassword,12);await pool.query('UPDATE users SET password_hash=$1 WHERE id=$2 AND company_id=$3',[hash,req.session.user.id,companyId(req)]);await audit(req,'security.password.change');res.json({ok:true,message:'Mot de passe modifié. Déconnectez vos autres appareils depuis la liste des sessions.'})});
-app.get('/api/security/sessions',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT sid,expire,(sid=$1) AS current FROM user_sessions WHERE sess->'user'->>'id'=$2 AND expire>NOW() ORDER BY expire DESC`,[req.sessionID,String(req.session.user.id)]);res.json(r.rows.map(x=>({id:x.sid,expires_at:x.expire,current:x.current}))) });
-app.delete('/api/security/sessions/:sid',requireAuth,async(req,res)=>{if(req.params.sid===req.sessionID)return res.status(400).json({error:'La session actuelle ne peut pas être supprimée ici.'});const r=await pool.query(`DELETE FROM user_sessions WHERE sid=$1 AND sess->'user'->>'id'=$2 RETURNING sid`,[req.params.sid,String(req.session.user.id)]);if(!r.rowCount)return res.status(404).json({error:'Session introuvable.'});await audit(req,'security.session.revoke');res.json({ok:true})});
+app.post('/api/security/password',requireAuth,async(req,res)=>{
+ const {currentPassword,newPassword}=req.body||{},accountId=Number(req.session.user.accountId);
+ if(typeof newPassword!=='string'||newPassword.length<10||newPassword.length>128)return res.status(400).json({error:'Le nouveau mot de passe doit contenir entre 10 et 128 caractères.'});
+ if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(401).json({error:'Compte personnel introuvable. Reconnectez-vous.'});
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const account=await client.query('SELECT password_hash FROM personal_accounts WHERE id=$1 AND active=TRUE FOR UPDATE',[accountId]);
+  if(!account.rowCount||!(await bcrypt.compare(String(currentPassword||''),account.rows[0].password_hash))){await client.query('ROLLBACK');return res.status(400).json({error:'Mot de passe actuel incorrect.'});}
+  const hash=await bcrypt.hash(newPassword,12);
+  await client.query('UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2',[hash,accountId]);
+  await client.query('UPDATE users SET password_hash=$1 WHERE personal_account_id=$2',[hash,accountId]);
+  await client.query('COMMIT');
+  await audit(req,'security.password.change',{accountId});
+  res.json({ok:true,message:'Mot de passe du compte personnel modifié pour tous vos espaces. Déconnectez vos autres appareils depuis la liste des sessions.'});
+ }catch(error){await client.query('ROLLBACK').catch(()=>{});console.error('Modification du mot de passe personnel :',error);res.status(500).json({error:'Impossible de modifier le mot de passe.'});}
+ finally{client.release();}
+});
+app.get('/api/security/sessions',requireAuth,async(req,res)=>{const accountId=String(req.session.user.accountId);const r=await pool.query(`SELECT sid,expire,(sid=$1) AS current FROM user_sessions WHERE (sess->'user'->>'accountId'=$2 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$2)) AND expire>NOW() ORDER BY expire DESC`,[req.sessionID,accountId]);res.json(r.rows.map(x=>({id:x.sid,expires_at:x.expire,current:x.current}))) });
+app.delete('/api/security/sessions/:sid',requireAuth,async(req,res)=>{if(req.params.sid===req.sessionID)return res.status(400).json({error:'La session actuelle ne peut pas être supprimée ici.'});const accountId=String(req.session.user.accountId);const r=await pool.query(`DELETE FROM user_sessions WHERE sid=$1 AND (sess->'user'->>'accountId'=$2 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$2)) RETURNING sid`,[req.params.sid,accountId]);if(!r.rowCount)return res.status(404).json({error:'Session introuvable.'});await audit(req,'security.session.revoke',{accountId});res.json({ok:true})});
 
 
 function validateImageDataUrl(value,{allowHttps=false,maxBytes=1024*1024}={}){
