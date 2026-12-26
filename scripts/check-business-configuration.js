@@ -23,7 +23,7 @@ const checks = [
   ["factures et ventes rapides utilisent les variantes", server.includes("line.variant?.id||null") && server.includes("x.variant?.id||null") && server.includes("line.qty,line.variant.id")],
   ["annulation restaure le stock des variantes", server.includes("g.items.filter(x=>x.variant_id)")],
   ["catalogue gère les variantes", html.includes("productVariantsEditor") && app.includes("collectProductVariants")],
-  ["facturation sélectionne les variantes", app.includes('class="line-variant"') && app.includes('variantId:r.querySelector(".line-variant")')],
+  ["facturation sélectionne les variantes", app.includes('variantSelect.className="line-variant"') && app.includes('variantId:r.querySelector(".line-variant")')],
   ["vente rapide sélectionne les variantes", html.includes('id="quickVariant"') && app.includes("variantId:variant?.id")],
   ["réception de stock sélectionne les variantes", html.includes('name="variantId"') && app.includes("elements.variantId")]
 ];
