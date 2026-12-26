@@ -1647,3 +1647,23 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
  #registerForm .sector-choice,
  #workspaceCreateForm .sector-choice{min-height:112px!important}
 }
+
+/* Photos du catalogue produits */
+.product-images-section{margin:18px 0;padding:16px;border:1px solid #dce6f1;border-radius:13px;background:#fbfdff}
+.product-images-section .line-head{align-items:flex-start;gap:12px}
+.product-images-section h4{margin:0 0 5px;color:#173b66}
+.product-images-section p{margin:0;font-size:11px;line-height:1.5}
+.product-image-count{flex:0 0 auto;padding:6px 9px;border-radius:20px;background:#eaf2ff;color:#2457a6;font-size:11px;font-weight:750}
+.product-image-picker{display:inline-flex;align-items:center;gap:8px;margin:13px 0;padding:10px 14px;border:1px dashed #8eacd1;border-radius:9px;background:#f1f6fd;color:#2457a6;font-size:12px;font-weight:700;cursor:pointer}
+.product-image-picker input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.product-image-previews{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.product-image-card{min-width:0;padding:8px;border:1px solid #e0e8f1;border-radius:10px;background:#fff}
+.product-image-card img{display:block;width:100%;height:105px;object-fit:contain;border-radius:7px;background:#f4f7fb}
+.product-image-card>small{display:block;margin:7px 0 5px;color:#64748b;font-size:10px;line-height:1.35}
+.product-image-actions{display:flex;flex-wrap:wrap;gap:5px}
+.product-image-actions button{font-size:9px;padding:6px 7px}
+.product-cell{display:flex;align-items:center;gap:10px;min-width:180px}
+.product-thumb,.product-thumb-placeholder{flex:0 0 48px;width:48px;height:48px;border-radius:9px;object-fit:contain;background:#f1f5f9;border:1px solid #e3eaf2}
+.product-thumb-placeholder{display:grid;place-items:center;color:#94a3b8;font-size:8px;font-weight:800}
+.product-cell>div{min-width:0}
+@media(max-width:600px){.product-images-section{padding:12px}.product-image-previews{grid-template-columns:repeat(2,minmax(0,1fr))}.product-image-card img{height:115px}.product-cell{min-width:155px;gap:7px}.product-thumb,.product-thumb-placeholder{flex-basis:40px;width:40px;height:40px}}
