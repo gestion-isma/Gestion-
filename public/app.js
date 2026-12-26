@@ -480,7 +480,7 @@ function readProductUnitConfig(form){
  const baseLabel=value('baseUnitLabel')||'Unité',purchaseLabel=value('purchaseUnitLabel')||baseLabel,saleLabel=value('saleUnitLabel')||baseLabel;
  const purchaseFactor=factor('purchaseUnitFactor'),saleFactor=factor('saleUnitFactor');
  if(!Number.isSafeInteger(purchaseFactor)||purchaseFactor<1||!Number.isSafeInteger(saleFactor)||saleFactor<1)throw new Error('Les coefficients des unités doivent être des nombres entiers positifs.');
- const purchaseCode='purchase-'+slug(purchaseLabel),saleCode=purchaseLabel.toLowerCase()===saleLabel.toLowerCase()&&purchaseFactor===saleFactor?purchaseCode:'sale-'+slug(saleLabel);return {baseUnit:{code:'base-'+slug(baseLabel),label:baseLabel,factor:1},purchaseUnit:{code:purchaseCode,label:purchaseLabel,factor:purchaseFactor},saleUnit:{code:saleCode,label:saleLabel,factor:saleFactor}};
+ const baseCode='base-'+slug(baseLabel),purchaseCode=purchaseLabel.toLowerCase()===baseLabel.toLowerCase()&&purchaseFactor===1?baseCode:'purchase-'+slug(purchaseLabel),saleCode=saleLabel.toLowerCase()===baseLabel.toLowerCase()&&saleFactor===1?baseCode:purchaseLabel.toLowerCase()===saleLabel.toLowerCase()&&purchaseFactor===saleFactor?purchaseCode:'sale-'+slug(saleLabel);return {baseUnit:{code:baseCode,label:baseLabel,factor:1},purchaseUnit:{code:purchaseCode,label:purchaseLabel,factor:purchaseFactor},saleUnit:{code:saleCode,label:saleLabel,factor:saleFactor}};
 }
 function renderProductUnitConfig(form,config){
  const c=config||{},base=c.baseUnit||{label:'Pièce'},purchase=c.purchaseUnit||{label:base.label||'Pièce',factor:1},sale=c.saleUnit||{label:base.label||'Pièce',factor:1};
