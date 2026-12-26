@@ -1073,7 +1073,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       if (!product || product.deleted_at) throw new Error("Un produit sélectionné est introuvable.");
       const unit=resolveProductUnit(product,item.unitCode);
       const stockQty=qty*unit.factor;
-      if(!Number.isSafeInteger(stockQty)||stockQty<=0)throw new Error("Quantité convertie invalide ou trop élevée.");
+      if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error("Quantité convertie invalide ou trop élevée.");
       const variantId=item.variantId?Number(item.variantId):null;
       let variant=null;
       if(variantId){
@@ -1629,7 +1629,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      if(!p)throw new Error('Produit introuvable.');
      const unit=resolveProductUnit(p,it.unitCode);
      const stockQty=qty*unit.factor;
-     if(!Number.isSafeInteger(stockQty)||stockQty<=0)throw new Error('Quantité convertie invalide ou trop élevée.');
+     if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
      if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+stockQty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
      else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+qty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
@@ -1823,7 +1823,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const resolvedProductId=p.rows[0].id;
   const unit=resolveProductUnit({attributes:p.rows[0].attributes},req.body.unitCode);
   const stockQuantity=quantity*unit.factor;
-  if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0)throw new Error('Quantité convertie invalide ou trop élevée.');
+  if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0||stockQuantity>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
   const baseUnitCost=Math.round(unitCost/unit.factor);
   const rawSerials=Array.isArray(req.body.serialNumbers)?req.body.serialNumbers:String(req.body.serialNumbers||'').split(/[\\n,;]+/);
   const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
@@ -2040,7 +2040,7 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
      if(!item.rowCount)throw new Error('Un article de cet achat est introuvable ou n’est plus actif.');
      const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received),factor=Number(line.unit_factor||1),stockQuantity=quantity*factor,baseCost=Math.round(Number(line.unit_cost||0)/factor);
      if(quantity>remaining)throw new Error(`Quantité trop élevée pour ${line.product_name}. Il reste ${remaining} unité(s) à réceptionner.`);
-     if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0)throw new Error('Quantité convertie invalide.');
+     if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0||stockQuantity>2147483647)throw new Error('Quantité convertie invalide.');
      const lotReference=reference||purchase.rows[0].reference||('Achat #'+purchaseId);
      await c.query(`INSERT INTO stock_lots(company_id,product_id,purchase_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by,entered_quantity,unit_code,unit_factor)
        VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11)`,[cid,line.product_id,purchaseId,stockQuantity,baseCost,expiry,lotReference,req.session.user.id,quantity,line.unit_code,factor]);
