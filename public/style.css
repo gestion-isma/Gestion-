@@ -1504,3 +1504,111 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
   #registerForm .sector-choice small,
   #workspaceCreateForm .sector-choice small{font-size:9px!important}
 }
+
+
+/* Finition premium des tuiles de secteurs */
+#registerForm .sector-picker,
+#workspaceCreateForm .sector-picker{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:11px!important;
+}
+#registerForm .sector-choice,
+#workspaceCreateForm .sector-choice{
+  min-height:126px!important;
+  padding:13px!important;
+  border-radius:15px!important;
+  border-color:#e1e8f0!important;
+  background:linear-gradient(155deg,#fff 0%,#fbfdff 100%)!important;
+  box-shadow:0 4px 14px rgba(20,45,75,.045)!important;
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,background .16s ease!important;
+}
+#registerForm .sector-choice svg,
+#workspaceCreateForm .sector-choice svg{
+  box-sizing:content-box!important;
+  width:34px!important;height:34px!important;
+  min-width:34px!important;min-height:34px!important;
+  padding:7px!important;
+  border-radius:11px!important;
+  background:linear-gradient(145deg,#edf4ff,#f5f8ff)!important;
+  color:#3478df!important;
+}
+#registerForm .sector-choice strong,
+#workspaceCreateForm .sector-choice strong{
+  padding-right:12px!important;
+  font-size:12px!important;
+  line-height:1.3!important;
+  letter-spacing:-.1px;
+}
+#registerForm .sector-choice small,
+#workspaceCreateForm .sector-choice small{
+  font-size:10px!important;
+  line-height:1.4!important;
+}
+#registerForm .sector-choice[aria-pressed="true"],
+#workspaceCreateForm .sector-choice[aria-pressed="true"]{
+  border:2px solid #2463d8!important;
+  padding:12px!important;
+  background:linear-gradient(145deg,#f0f6ff,#fff)!important;
+  box-shadow:0 0 0 3px rgba(36,99,216,.09),0 8px 18px rgba(36,99,216,.08)!important;
+}
+#registerForm .sector-choice[aria-pressed="true"]::after,
+#workspaceCreateForm .sector-choice[aria-pressed="true"]::after{
+  content:"✓";
+  position:absolute;
+  top:10px;right:10px;
+  display:grid;place-items:center;
+  width:21px;height:21px;
+  border-radius:50%;
+  background:#2463d8;
+  color:#fff;
+  font-size:12px;
+  font-weight:800;
+  line-height:1;
+}
+#registerForm .sector-choice:focus-visible,
+#workspaceCreateForm .sector-choice:focus-visible{
+  outline:3px solid rgba(37,99,235,.3)!important;
+  outline-offset:3px!important;
+}
+#registerForm .sector-picker-intro,
+#workspaceCreateForm .sector-picker-intro{
+  padding:10px 12px!important;
+  border-left:3px solid #3478df;
+  border-radius:0 9px 9px 0;
+  background:#f3f7fd;
+  color:#3c506b!important;
+  font-size:12px!important;
+  font-weight:700!important;
+  letter-spacing:.05px;
+}
+#registerForm:not(.sector-step) .sector-picker-intro,
+#workspaceCreateForm:not(.sector-step) .sector-picker-intro{
+  border-left-color:#16a36a;
+  background:#f0faf5;
+}
+@media(max-width:480px){
+  #registerForm .sector-picker,
+  #workspaceCreateForm .sector-picker{gap:8px!important}
+  #registerForm .sector-choice,
+  #workspaceCreateForm .sector-choice{
+    min-height:116px!important;
+    padding:10px!important;
+    border-radius:13px!important;
+  }
+  #registerForm .sector-choice[aria-pressed="true"],
+  #workspaceCreateForm .sector-choice[aria-pressed="true"]{padding:9px!important}
+  #registerForm .sector-choice svg,
+  #workspaceCreateForm .sector-choice svg{
+    width:30px!important;height:30px!important;
+    min-width:30px!important;min-height:30px!important;
+    padding:6px!important;
+  }
+  #registerForm .sector-choice strong,
+  #workspaceCreateForm .sector-choice strong{font-size:11px!important}
+  #registerForm .sector-choice small,
+  #workspaceCreateForm .sector-choice small{font-size:9px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  #registerForm .sector-choice,
+  #workspaceCreateForm .sector-choice{transition:none!important}
+}
