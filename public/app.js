@@ -23,7 +23,28 @@ function queueViewSave(){if(!currentUser||viewRestoreInProgress||viewSaveQueued)
 window.addEventListener("scroll",queueViewSave,{passive:true});
 document.addEventListener("scroll",queueViewSave,{passive:true,capture:true});
 function restoreLastView(){let saved=null;try{saved=JSON.parse(localStorage.getItem(viewStorageKey())||"null")}catch(e){}const requestedPage=saved?.page; if(requestedPage&&moduleMarkup[requestedPage]&&!document.getElementById(requestedPage+"Page"))ensureModulePage(requestedPage);const page=requestedPage&&(document.getElementById(requestedPage+"Page")||moduleMarkup[requestedPage])?requestedPage:"dashboard";const state=saved?.pages?.[page]||saved||{};viewRestoreInProgress=true;const restore=()=>{window.scrollTo(0,Math.max(0,Number(state.windowY??state.scrollY)||0));Object.entries(state.containers||{}).forEach(([id,y])=>{const el=document.getElementById(id);if(el&&document.getElementById(page+"Page")?.contains(el))el.scrollTop=Math.max(0,Number(y)||0)})};Promise.resolve(navigate(page)).then(()=>{requestAnimationFrame(()=>{restore();setTimeout(restore,250);setTimeout(restore,700);setTimeout(()=>{restore();viewRestoreInProgress=false;saveCurrentView()},1200)})}).catch(()=>{viewRestoreInProgress=false;navigate("dashboard")})}
-function showApp(){if(currentUser?.isPlatformAdmin){location.replace("/admin");return;} $("#settingsNav")?.classList.toggle("hidden",!(["Administrateur","Gérant"].includes(currentUser.role)));$("#settingsMenuBtn")?.classList.remove("hidden");$("#appearanceSettingsEntry")?.classList.toggle("hidden",["Administrateur","Gérant"].includes(currentUser.role)); $("#publicHome")?.classList.add("hidden");$("#authView")?.classList.add("hidden");$("#appView")?.classList.remove("hidden");$("#platformNav")?.classList.toggle("hidden",!currentUser.isPlatformAdmin);$("#userName").textContent=currentUser.name;$("#welcomeName").textContent=currentUser.name.split(" ")[0];renderUserAvatar("",currentUser.name);api("/api/profile").then(p=>renderUserAvatar(p.avatar_url,p.full_name)).catch(()=>{});$("#userRole").textContent=currentUser.role;$("#companyLabel").textContent=currentUser.companyName||"Mon entreprise";$("#today").textContent=new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date());$("#year").textContent=new Date().getFullYear();restoreLastView();api("/api/settings").then(d=>{companyRuntimeSettings=d||{};applyInterfaceLanguage(d.language||"fr")}).catch(()=>{});loadAppearancePreferences();}
+function showApp(){if(currentUser?.isPlatformAdmin){location.replace("/admin");return;} $("#settingsNav")?.classList.toggle("hidden",!(["Administrateur","Gérant"].includes(currentUser.role)));$("#settingsMenuBtn")?.classList.remove("hidden");$("#appearanceSettingsEntry")?.classList.toggle("hidden",["Administrateur","Gérant"].includes(currentUser.role)); $("#publicHome")?.classList.add("hidden");$("#authView")?.classList.add("hidden");$("#appView")?.classList.remove("hidden");$("#platformNav")?.classList.toggle("hidden",!currentUser.isPlatformAdmin);$("#userName").textContent=currentUser.name;$("#welcomeName").textContent=currentUser.name.split(" ")[0];renderUserAvatar("",currentUser.name);api("/api/profile").then(p=>renderUserAvatar(p.avatar_url,p.full_name)).catch(()=>{});$("#userRole").textContent=currentUser.role;$("#companyLabel").textContent=currentUser.companyName||"Mon entreprise";$("#today").textContent=new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date());$("#year").textContent=new Date().getFullYear();refreshWorkspaceList();restoreLastView();api("/api/settings").then(d=>{companyRuntimeSettings=d||{};applyInterfaceLanguage(d.language||"fr")}).catch(()=>{});loadAppearancePreferences();}
+async function refreshWorkspaceList(){
+ const host=$("#workspaceList");if(!host||!currentUser||currentUser.isPlatformAdmin)return;
+ host.replaceChildren();
+ try{
+  const spaces=await api("/api/account/workspaces");
+  if(!spaces.length){const p=document.createElement("p");p.className="muted";p.textContent="Aucun espace n’est encore associé à ce compte.";host.append(p);return;}
+  spaces.forEach(space=>{
+   const card=document.createElement("article");card.className="workspace-choice"+(space.current?" current":"");
+   const info=document.createElement("div");
+   const name=document.createElement("strong");name.textContent=space.name;
+   const meta=document.createElement("p");meta.textContent=(space.businessType||"general").replaceAll("_"," ")+" · "+space.role+" · "+(space.status==="active"?"Actif":space.status);
+   info.append(name,meta);card.append(info);
+   const action=document.createElement("button");action.type="button";action.className=space.current?"secondary small":"primary small";
+   action.textContent=space.current?"Espace actuel":"Ouvrir";
+   action.disabled=!!space.current;action.dataset.workspaceId=String(space.id);
+   card.append(action);host.append(card);
+  });
+ }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message||"Impossible de charger les espaces.";host.append(p);}
+}
+function openWorkspaceModal(){const modal=$("#workspaceModal");if(!modal)return;modal.classList.remove("hidden");modal.setAttribute("aria-hidden","false");refreshWorkspaceList();$("#workspaceCreateForm [name=company]")?.focus();}
+function closeWorkspaceModal(){const modal=$("#workspaceModal");modal?.classList.add("hidden");modal?.setAttribute("aria-hidden","true");}
 function navigate(page,options={}){if(page==="platform"&&!currentUser?.isPlatformAdmin)return Promise.resolve();if(!document.getElementById(page+"Page")&&moduleMarkup[page])ensureModulePage(page);const target=document.getElementById(page+"Page");if(!target)return Promise.resolve();if(currentUser&&currentVisiblePage!==page&&!viewRestoreInProgress)saveCurrentView();currentVisiblePage=page;window.scrollTo(0,0);document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));target.classList.remove("hidden");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#pageTitle").textContent=({dashboard:"Tableau de bord",products:"Produits",stock:"Gestion du stock",invoices:"Facturier",sales:"Ventes rapides",platform:"Administration centrale",subscription:"Mon abonnement",profile:"Mon profil",trash:"Corbeille"})[page]||moduleTitles?.[page]||page;$("#sidebar")?.classList.remove("open");applyInterfaceLanguage(activeInterfaceLanguage);let pageLoad=Promise.resolve();if(page==="dashboard")pageLoad=loadDashboard();if(page==="products")pageLoad=loadProducts();if(page==="stock")pageLoad=loadProducts().then(loadStockLots);if(page==="invoices")pageLoad=loadProducts().then(loadInvoices);if(page==="sales")pageLoad=loadProducts().then(loadQuickSales);if(page==="platform")pageLoad=loadPlatform();if(page==="subscription")pageLoad=loadSubscription();if(moduleMarkup[page])pageLoad=loadModule(page);if(!viewRestoreInProgress)saveCurrentView();return pageLoad;}
 
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>showAuth(b.dataset.tab,true)));
@@ -82,6 +103,21 @@ $("#settingsCloseBtn").addEventListener("click",closeSettingsSidebar);
 $("#settingsBackdrop").addEventListener("click",closeSettingsSidebar);
 function closeSettingsSidebar(){$("#settingsSidebar")?.classList.remove("open");$("#settingsBackdrop")?.classList.remove("open");}
 document.querySelectorAll(".settings-entry[data-page]").forEach(b=>b.addEventListener("click",()=>{closeSettingsSidebar();navigate(b.dataset.page)}));
+$("#workspaceSwitcherBtn")?.addEventListener("click",openWorkspaceModal);
+$("#workspaceModalClose")?.addEventListener("click",closeWorkspaceModal);
+$("#workspaceModal")?.addEventListener("click",e=>{if(e.target===$("#workspaceModal"))closeWorkspaceModal()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeWorkspaceModal()});
+$("#workspaceList")?.addEventListener("click",async e=>{
+ const button=e.target.closest("[data-workspace-id]");if(!button||button.disabled)return;
+ button.disabled=true;button.textContent="Ouverture…";
+ try{const d=await api("/api/account/workspaces/switch",{method:"POST",body:JSON.stringify({companyId:Number(button.dataset.workspaceId),fromCompanyId:currentUser?.companyId})});currentUser=d.user;closeWorkspaceModal();showApp();toast(d.message||"Espace changé.")}catch(error){toast(error.message,true);button.disabled=false;button.textContent="Ouvrir";}
+});
+$("#workspaceCreateForm")?.addEventListener("submit",async e=>{
+ e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;
+ button.disabled=true;button.textContent="Création…";
+ try{const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(formData(form))});if(d.user){currentUser=d.user;form.reset();closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
+ catch(error){toast(error.message,true)}finally{button.disabled=false;button.textContent="＋ Créer cet espace";}
+});
 $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp()}catch(err){toast(err.message,true)}});
 $("#registerForm").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;const data=formData(form);if(button){button.disabled=true;button.dataset.originalHtml=button.innerHTML;button.textContent="Création du compte…"}try{const d=await api("/api/register",{method:"POST",body:JSON.stringify(data)});currentUser=d.user;showApp();toast(d.message||"Votre espace a été créé.")}catch(err){toast(err.message,true)}finally{if(button){button.disabled=false;button.innerHTML=button.dataset.originalHtml||"Créer mon compte";delete button.dataset.originalHtml}}});
 $("#showForgotPassword").addEventListener("click",()=>showAuthForm("forgotPasswordForm"));
