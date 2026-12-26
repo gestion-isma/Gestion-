@@ -25,7 +25,9 @@ const checks = [
   ["catalogue gère les variantes", html.includes("productVariantsEditor") && app.includes("collectProductVariants")],
   ["facturation sélectionne les variantes", app.includes('variantSelect.className="line-variant"') && app.includes('variantId:r.querySelector(".line-variant")')],
   ["vente rapide sélectionne les variantes", html.includes('id="quickVariant"') && app.includes("variantId:variant?.id")],
-  ["réception de stock sélectionne les variantes", html.includes('name="variantId"') && app.includes("elements.variantId")]
+  ["réception de stock sélectionne les variantes", html.includes('name="variantId"') && app.includes("elements.variantId")],
+  ["inventaire permet les ajustements par variante", app.includes("adjustVariant") && server.includes("variantStock:variant?")],
+  ["stock général existant reste vendable à côté des variantes", server.includes("quantitiesByProductStandard") && app.includes("productGeneralStock(p)")]
 ];
 let failed = false;
 for (const [label, ok] of checks) {
