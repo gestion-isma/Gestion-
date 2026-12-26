@@ -480,8 +480,7 @@ async function main() {
     items: [{ productId: serialProductId, quantity: 1, unitCode: "piece", unitPrice: 100, serialNumbers: ["IMEI-TEST-0001"] }]
   }});
   check("vente d’un appareil avec son IMEI disponible", imeiSale.status, 201);
-  const soldImei = await pool.query("SELECT status FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMeitest0001'", [companyA.id, serialProductId]);
-  const serialStatusAfterSale = await pool.query("SELECT status FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMeiTEST0001'", [companyA.id, serialProductId]);
+  const serialStatusAfterSale = await pool.query("SELECT status FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMEITEST0001'", [companyA.id, serialProductId]);
   assert.equal(serialStatusAfterSale.rows[0]?.status, "sold", "L’IMEI vendu doit passer à l’état vendu.");
   const duplicateImeiSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-imei-sale-duplicate", paymentMethod: "Orange Money",
@@ -513,8 +512,8 @@ async function main() {
     quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
   }});
   check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);
-  const variantBeforeSale = await pool.query("SELECT p.stock,v.stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantBeforeSale.rows[0].stock), Number(variantBeforeSale.rows[0].stock)], [5, 5]);
+  const variantBeforeSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
+  assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [5, 5]);
   const variantSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-variant-sale", paymentMethod: "Orange Money",
     items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
