@@ -1038,3 +1038,5 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
  .workspace-create-form .form-grid{grid-template-columns:1fr}
  .workspace-choice{align-items:flex-start}
 }
+
+.product-subline{display:block;font-size:.78rem;margin-top:3px;line-height:1.35;white-space:normal;max-width:340px}.product-attributes-heading{margin:18px 0 8px}
