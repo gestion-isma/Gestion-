@@ -995,10 +995,22 @@ function setupSectorPickers(){
    placeholder.value="";placeholder.textContent="Choisissez un secteur";placeholder.disabled=true;
    select.insertBefore(placeholder,select.firstChild);
   }
-  select.value="";
-  form.classList.add("sector-step");
-  const intro=form.querySelector(".sector-picker-intro");
-  if(intro)intro.textContent="ÉTAPE 1 SUR 2 — Choisissez le secteur qui correspond le mieux à votre commerce.";
+  if(!form.dataset.sectorPickerReady){
+   select.value="";
+   form.classList.add("sector-step");
+   const intro=form.querySelector(".sector-picker-intro");
+   if(intro){
+    intro.textContent="Choisissez le domaine qui correspond le mieux à votre activité.";
+    intro.setAttribute("aria-live","polite");
+   }
+   const progress=document.createElement("div");
+   progress.className="sector-progress";
+   progress.setAttribute("aria-label","Progression du formulaire");
+   progress.innerHTML='<span class="sector-progress-step active"><b>1</b><span>Secteur</span></span><i></i><span class="sector-progress-step"><b>2</b><span>Entreprise</span></span>';
+   const picker=form.querySelector(".sector-picker");
+   if(picker)picker.before(progress);
+   form.dataset.sectorPickerReady="true";
+  }
  });
  document.addEventListener("click",event=>{
   const card=event.target.closest("[data-sector-choice]");
@@ -1008,10 +1020,19 @@ function setupSectorPickers(){
   const select=form.querySelector('select[name="businessType"]');
   if(!select)return;
   select.value=card.dataset.sectorChoice;
-  form.querySelectorAll("[data-sector-choice]").forEach(item=>item.setAttribute("aria-pressed",item===card?"true":"false"));
+  form.querySelectorAll("[data-sector-choice]").forEach(item=>{
+   const selected=item===card;
+   item.setAttribute("aria-pressed",selected?"true":"false");
+   item.classList.toggle("selected",selected);
+  });
   form.classList.remove("sector-step");
   const heading=form.querySelector(".sector-picker-intro");
-  if(heading)heading.textContent="ÉTAPE 2 SUR 2 — "+card.querySelector("strong").textContent+" sélectionné. Renseignez maintenant les informations de votre commerce.";
+  const sectorName=card.querySelector("strong")?.textContent?.trim()||"Secteur";
+  if(heading)heading.textContent=sectorName+" sélectionné. Vous pouvez modifier ce choix ou renseigner les informations de votre commerce.";
+  form.querySelectorAll(".sector-progress-step").forEach((step,index)=>{
+   step.classList.toggle("active",index===1);
+   step.classList.toggle("complete",index===0);
+  });
  });
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",setupSectorPickers,{once:true});else setupSectorPickers();
