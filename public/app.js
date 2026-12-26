@@ -982,3 +982,30 @@ async function printCustomerStatement(el){
 async function exportCustomerPayments(el){
  try{const params=new URLSearchParams(),from=el.querySelector('#customerStatementFrom').value,to=el.querySelector('#customerStatementTo').value;if(from)params.set('from',from);if(to)params.set('to',to);const rows=await api('/api/customer-payments'+(params.size?'?'+params.toString():''));const csv=[['Date','Client','Facture','Montant reçu GNF','Mode','Note'],...rows.map(x=>[new Date(x.created_at).toLocaleString('fr-FR'),x.customer_name,x.invoice_no,x.amount,x.method||'',x.note||''])].map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='encaissements-clients.csv';a.click();URL.revokeObjectURL(url);toast('Export des encaissements prêt.')}catch(e){toast(e.message,true)}
 }
+
+
+function setupSectorPickers(){
+ const forms=[document.getElementById("registerForm"),document.getElementById("workspaceCreateForm")].filter(Boolean);
+ forms.forEach(form=>{
+  const select=form.querySelector('select[name="businessType"]');
+  if(!select)return;
+  const current=select.value;
+  const selectedCard=form.querySelector('[data-sector-choice="'+CSS.escape(current)+'"]');
+  if(selectedCard){selectedCard.setAttribute("aria-pressed","true");return;}
+  form.classList.add("sector-step");
+ });
+ document.addEventListener("click",event=>{
+  const card=event.target.closest("[data-sector-choice]");
+  if(!card)return;
+  const form=card.closest("#registerForm,#workspaceCreateForm");
+  if(!form)return;
+  const select=form.querySelector('select[name="businessType"]');
+  if(!select)return;
+  select.value=card.dataset.sectorChoice;
+  form.querySelectorAll("[data-sector-choice]").forEach(item=>item.setAttribute("aria-pressed",item===card?"true":"false"));
+  form.classList.remove("sector-step");
+  const heading=form.querySelector(".sector-picker-intro");
+  if(heading)heading.textContent="Secteur sélectionné : "+card.querySelector("strong").textContent+". Vous pouvez maintenant renseigner votre commerce.";
+ });
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",setupSectorPickers,{once:true});else setupSectorPickers();
