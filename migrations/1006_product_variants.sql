@@ -17,6 +17,5 @@ CREATE TABLE IF NOT EXISTS product_variants (
   UNIQUE(company_id, id)
 );
 CREATE INDEX IF NOT EXISTS product_variants_product_idx ON product_variants(company_id,product_id,active);
-ALTER TABLE stock_lots ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES product_variants(id) ON DELETE SET NULL;
 ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES product_variants(id) ON DELETE SET NULL;
 ALTER TABLE quick_sale_items ADD COLUMN IF NOT EXISTS variant_id BIGINT REFERENCES product_variants(id) ON DELETE SET NULL;
