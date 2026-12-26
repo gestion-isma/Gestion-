@@ -80,3 +80,4 @@ CREATE INDEX IF NOT EXISTS personal_account_memberships_company_idx
 CREATE INDEX IF NOT EXISTS personal_account_memberships_account_idx
   ON personal_account_memberships (personal_account_id, active);
 
+COMMIT;
