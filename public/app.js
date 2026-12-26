@@ -470,7 +470,7 @@ function renderQuickProducts(){
   return '<option value="'+p.id+'"'+disabled+'>'+esc(p.name)+' · '+(stock>0?'stock '+wholeNumber(stock):'rupture de stock')+'</option>';
  }).join('');
  if(available.some(p=>String(p.id)===previous&&Number(p.stock)>0))select.value=previous;
- const p=selectedQuickProduct(),price=$('#quickPrice');
+ const p=selectedQuickProduct(),price=$('#quickPrice');if(p)refreshQuickVariant();
  if(p&&price&&!price.value)price.value=String(Math.round(Number(p.suggested_price||0)));
  if(!available.length)select.options[0].textContent='Aucun produit dans le catalogue';
  updateQuickTotal();
