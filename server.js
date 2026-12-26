@@ -1272,20 +1272,26 @@ app.post('/api/platform/administrators', requirePlatformOwner, async (req,res) =
   const password=String(req.body?.password||'');
   if(!name || !validEmail(email)) return res.status(400).json({error:"Nom et adresse e-mail valide obligatoires."});
   if(password.length<12 || password.length>128) return res.status(400).json({error:"Le mot de passe initial doit contenir entre 12 et 128 caractères."});
+  const client=await pool.connect();
   try {
+    await client.query('BEGIN');
     const passwordHash=await bcrypt.hash(password,12);
-    const result=await pool.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur secondaire',TRUE,'secondary',TRUE,NOW()) RETURNING id,full_name,email,active,created_at",
-      [req.session.user.companyId,name,email,passwordHash]
+    const account=await client.query('INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id',[email,name,passwordHash]);
+    const result=await client.query(
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,is_platform_admin,platform_admin_type,active,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur secondaire',TRUE,'secondary',TRUE,NOW(),$5) RETURNING id,full_name,email,active,created_at",
+      [req.session.user.companyId,name,email,passwordHash,account.rows[0].id]
     );
+    await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'member')",[account.rows[0].id,result.rows[0].id,req.session.user.companyId]);
+    await client.query('COMMIT');
     await pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.secondary_admin.created',$3)",
       [req.session.user.companyId,req.session.user.id,JSON.stringify({secondaryAdminId:result.rows[0].id,email})]);
     res.status(201).json(result.rows[0]);
   } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{});
     if(error.code==='23505') return res.status(409).json({error:"Cette adresse e-mail est déjà utilisée."});
     console.error("Création administrateur secondaire :",error);
     res.status(500).json({error:"Impossible de créer cet administrateur secondaire."});
-  }
+  } finally {client.release();}
 });
 app.patch('/api/platform/administrators/:id', requirePlatformOwner, async (req,res) => {
   const id=Number(req.params.id), active=req.body?.active;
@@ -1996,19 +2002,34 @@ app.post('/api/team',requireCompanyAdmin,async(req,res)=>{
    if(Number(owner.rows[0]?.owner_user_id)!==Number(req.session.user.id))
      return res.status(403).json({error:'Seul le propriétaire de l’entreprise peut attribuer les rôles Administrateur ou Gérant.'});
  }
+ const client=await pool.connect();
  try{
-   const hash=await bcrypt.hash(password,12);
+   await client.query('BEGIN');
+   const existingAccount=await client.query('SELECT id,password_hash,active FROM personal_accounts WHERE LOWER(email)=$1 FOR UPDATE',[normalized]);
+   let accountId,passwordHash;
+   if(existingAccount.rowCount){
+     const matches=await bcrypt.compare(password,existingAccount.rows[0].password_hash);
+     if(!existingAccount.rows[0].active||!matches){await client.query('ROLLBACK');return res.status(409).json({error:'Cette adresse possède déjà un compte ISMAGLOBAL. La personne doit utiliser son mot de passe personnel.'});}
+     accountId=existingAccount.rows[0].id;passwordHash=existingAccount.rows[0].password_hash;
+   }else{
+     passwordHash=await bcrypt.hash(password,12);
+     const account=await client.query('INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id',[normalized,name.trim(),passwordHash]);
+     accountId=account.rows[0].id;
+   }
    let assignedLocation=null;
    if(locationId){
-     const l=await pool.query('SELECT id FROM company_locations WHERE id=$1 AND company_id=$2 AND active=TRUE',[Number(locationId),companyId(req)]);
-     if(!l.rowCount)return res.status(400).json({error:'Établissement invalide pour cette entreprise.'});
+     const l=await client.query('SELECT id FROM company_locations WHERE id=$1 AND company_id=$2 AND active=TRUE',[Number(locationId),companyId(req)]);
+     if(!l.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Établissement invalide pour cette entreprise.'});}
      assignedLocation=l.rows[0].id;
    }
-   const r=await pool.query('INSERT INTO users(company_id,full_name,email,password_hash,role,location_id,email_verified_at) VALUES($1,$2,$3,$4,$5,$6,NOW()) RETURNING id,full_name,email,role,active,location_id',
-     [companyId(req),name.trim(),normalized,hash,role,assignedLocation]);
+   const r=await client.query('INSERT INTO users(company_id,full_name,email,password_hash,role,location_id,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7) RETURNING id,full_name,email,role,active,location_id',
+     [companyId(req),name.trim(),normalized,passwordHash,role,assignedLocation,accountId]);
+   await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'member')",[accountId,r.rows[0].id,companyId(req)]);
+   await client.query('COMMIT');
    await audit(req,'team.create',{userId:r.rows[0].id,role});
    res.status(201).json(r.rows[0]);
- }catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé.':'Impossible de créer ce compte.'});}
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé dans cette entreprise.':'Impossible de créer ce compte.'});}
+ finally{client.release();}
 });
 app.patch('/api/team/:id',requireCompanyAdmin,async(req,res)=>{
  const targetId=Number(req.params.id);
@@ -2315,7 +2336,30 @@ app.get('/api/reports',requirePermission('reports.view'),async(req,res)=>{const 
       COALESCE((SELECT SUM(CASE WHEN EXISTS(SELECT 1 FROM stock_lots sl WHERE sl.company_id=p.company_id AND sl.product_id=p.id) THEN COALESCE((SELECT SUM(sl2.quantity_remaining*sl2.unit_cost) FROM stock_lots sl2 WHERE sl2.company_id=p.company_id AND sl2.product_id=p.id),0)+GREATEST(p.stock-COALESCE((SELECT SUM(sl3.quantity_remaining) FROM stock_lots sl3 WHERE sl3.company_id=p.company_id AND sl3.product_id=p.id),0),0)*p.purchase_price ELSE p.stock*p.purchase_price END) FROM products p WHERE p.company_id=$1 AND p.deleted_at IS NULL),0) AS valuation`,[cid]),pool.query(`SELECT COALESCE(SUM(margin),0) gross_margin FROM (SELECT ii.line_total-(ii.quantity*ii.purchase_price) margin,i.created_at FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.company_id=$1 AND i.cancelled_at IS NULL UNION ALL SELECT qi.line_total-(qi.quantity*qi.purchase_price),qs.created_at FROM quick_sale_items qi JOIN quick_sales qs ON qs.id=qi.sale_id WHERE qs.company_id=$1 AND qs.cancelled_at IS NULL) m WHERE created_at>=${range}`,[cid])]);res.json({sales:sales.rows[0],expenses:expenses.rows[0].total,purchases:purchases.rows[0].total,allReceivables:receivables.rows[0].total,stock:stock.rows[0],grossMargin:margin.rows[0].gross_margin})});
 app.get('/api/settings',requireAuth,async(req,res)=>{const r=await pool.query(`SELECT c.name,c.email,c.phone,c.address,COALESCE(cs.legal_name,c.name) legal_name,COALESCE(cs.currency,'GNF') currency,COALESCE(cs.invoice_prefix,'GES') invoice_prefix,COALESCE(cs.logo_url,'') logo_url,COALESCE(cs.company_photo_url,'') company_photo_url,COALESCE(cs.document_footer,'Merci pour votre confiance.') document_footer,COALESCE(cs.show_platform_branding,TRUE) show_platform_branding,COALESCE(cs.language,'fr') language,COALESCE(cs.timezone,'Africa/Conakry') timezone,COALESCE(cs.default_invoice_payment_method,'Espèces') default_invoice_payment_method,COALESCE(cs.default_min_stock,5) default_min_stock FROM companies c LEFT JOIN company_settings cs ON cs.company_id=c.id WHERE c.id=$1`,[companyId(req)]);res.json(r.rows[0])});
 app.put('/api/settings',requireCompanyAdmin,async(req,res)=>{const {legalName,phone,email,address,currency='GNF',invoicePrefix='GES',logoUrl='',companyPhotoUrl='',documentFooter='Merci pour votre confiance.',showPlatformBranding=true,language='fr',timezone='Africa/Conakry',taxRate=0,taxEnabled=false,requireCustomerOnInvoice=false,requireSupplierOnPurchase=false,defaultInvoicePaymentMethod='Espèces',defaultMinStock=5}=req.body||{};const paymentMethods=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];if(!String(legalName||'').trim()||!String(currency||'').trim()||!/^[-A-Za-z0-9_]{1,12}$/.test(String(invoicePrefix||''))||!Number.isFinite(Number(taxRate))||Number(taxRate)<0||Number(taxRate)>100||!paymentMethods.includes(defaultInvoicePaymentMethod)||!Number.isFinite(Number(defaultMinStock))||Number(defaultMinStock)<0||Number(defaultMinStock)>1000000)return res.status(400).json({error:'Vérifiez le nom, la devise, le préfixe et le taux de taxe.'});let safeLogoUrl,safeCompanyPhotoUrl;try{safeLogoUrl=validateImageDataUrl(logoUrl,{allowHttps:true,maxBytes:1024*1024});safeCompanyPhotoUrl=validateImageDataUrl(companyPhotoUrl,{allowHttps:true,maxBytes:1200*1024});}catch(e){return res.status(400).json({error:e.message})}try{await pool.query(`UPDATE companies SET name=$1,phone=$2,email=COALESCE(NULLIF($3,''),email),address=$4 WHERE id=$5`,[legalName.trim(),phone||'',email||'',address||'',companyId(req)]);const r=await pool.query(`INSERT INTO company_settings(company_id,legal_name,phone,email,address,currency,invoice_prefix,logo_url,company_photo_url,document_footer,show_platform_branding,language,timezone,tax_rate,tax_enabled,require_customer_on_invoice,require_supplier_on_purchase,default_invoice_payment_method,default_min_stock) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT(company_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,phone=EXCLUDED.phone,email=EXCLUDED.email,address=EXCLUDED.address,currency=EXCLUDED.currency,invoice_prefix=EXCLUDED.invoice_prefix,logo_url=EXCLUDED.logo_url,company_photo_url=EXCLUDED.company_photo_url,document_footer=EXCLUDED.document_footer,show_platform_branding=EXCLUDED.show_platform_branding,language=EXCLUDED.language,timezone=EXCLUDED.timezone,tax_rate=EXCLUDED.tax_rate,tax_enabled=EXCLUDED.tax_enabled,require_customer_on_invoice=EXCLUDED.require_customer_on_invoice,require_supplier_on_purchase=EXCLUDED.require_supplier_on_purchase,default_invoice_payment_method=EXCLUDED.default_invoice_payment_method,default_min_stock=EXCLUDED.default_min_stock,updated_at=NOW() RETURNING *`,[companyId(req),legalName.trim(),phone||'',email||'',address||'',currency,invoicePrefix,safeLogoUrl,safeCompanyPhotoUrl,documentFooter,!!showPlatformBranding,language,timezone,Number(taxRate),!!taxEnabled,!!requireCustomerOnInvoice,!!requireSupplierOnPurchase,defaultInvoicePaymentMethod,Number(defaultMinStock)]);await audit(req,'settings.company.update');res.json(r.rows[0])}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail est déjà utilisé par une autre entreprise.':'Enregistrement des paramètres impossible.'})}});
-app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{const {company,name,email,password,phone,address}=req.body||{};if(!company||!name||!email||String(password||'').length<8)return res.status(400).json({error:'Entreprise, responsable, e-mail et mot de passe (8 caractères minimum) obligatoires.'});const c=await pool.connect();try{await c.query('BEGIN');const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,email.trim().toLowerCase(),phone||'',address||'']);const hash=await bcrypt.hash(password,12);const owner=await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id`,[co.rows[0].id,name,email.trim().toLowerCase(),hash]);await c.query('UPDATE companies SET owner_user_id=$1 WHERE id=$2',[owner.rows[0].id,co.rows[0].id]);await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id})}catch(e){await c.query('ROLLBACK');res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'E-mail déjà utilisé.':'Création impossible.'})}finally{c.release()}});
+app.post('/api/platform/companies',requirePlatformAdmin,async(req,res)=>{
+ const {company,name,email,phone,address}=req.body||{},normalized=normalizeEmail(email),password=String(req.body?.password||'');
+ if(!company||!name||!validEmail(normalized)||password.length<8||password.length>128)return res.status(400).json({error:'Entreprise, responsable, e-mail valide et mot de passe (8 à 128 caractères) obligatoires.'});
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  let account=await c.query('SELECT id,password_hash,active FROM personal_accounts WHERE LOWER(email)=$1 FOR UPDATE',[normalized]);
+  let accountId,passwordHash;
+  if(account.rowCount){
+   if(!account.rows[0].active||!(await bcrypt.compare(password,account.rows[0].password_hash))){await c.query('ROLLBACK');return res.status(409).json({error:'Cet e-mail possède déjà un compte. Utilisez son mot de passe personnel.'});}
+   accountId=account.rows[0].id;passwordHash=account.rows[0].password_hash;
+  }else{
+   passwordHash=await bcrypt.hash(password,12);
+   account=await c.query('INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id',[normalized,name,passwordHash]);
+   accountId=account.rows[0].id;
+  }
+  const co=await c.query(`INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id`,[company,name,normalized,phone||'',address||'']);
+  const owner=await c.query(`INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur',NOW(),$5) RETURNING id`,[co.rows[0].id,name,normalized,passwordHash,accountId]);
+  await c.query('UPDATE companies SET owner_user_id=$1 WHERE id=$2',[owner.rows[0].id,co.rows[0].id]);
+  await c.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'owner')",[accountId,owner.rows[0].id,co.rows[0].id]);
+  await c.query('COMMIT');res.status(201).json({ok:true,companyId:co.rows[0].id});
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Cet e-mail existe déjà dans cette entreprise.':'Création impossible.'})}
+ finally{c.release()}
+});
 
 app.get('/health', async (req,res) => { try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); } catch(e) { res.status(503).json({status:'error',database:'unavailable'}); } });
 
