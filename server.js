@@ -1658,6 +1658,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    for(const [pid,g] of grouped){
     const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
+    for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.quantity),Number(item.variant_id),cid]);
    }
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);
    await c.query("INSERT INTO sale_cancellations(company_id,sale_type,sale_id,reason,cancelled_by,cash_refund_amount,external_refund_amount,refund_details,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",[cid,dbType,id,reason,req.session.user.id,cashRefund,externalRefund,JSON.stringify(refundDetails),cashSessionId]);
