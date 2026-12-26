@@ -1025,6 +1025,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const prepared = [];
     const quantitiesByProduct = new Map();
     const quantitiesByVariant = new Map();
+    const quantitiesByProductStandard = new Map();
     let subtotal = 0;
 
     for (const item of items) {
@@ -1043,8 +1044,13 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
         const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,productId]);
         variant=vr.rows[0];if(!variant)throw new Error("La variante sélectionnée est introuvable.");
       }else{
-        const active=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
-        if(active.rows[0].count>0)throw new Error("Choisissez une variante pour "+product.name+".");
+        const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,productId]);
+        if(active.rows[0].count>0){
+          const standardTotal=(quantitiesByProductStandard.get(productId)||0)+qty;
+          const generalStock=Math.max(0,Number(product.stock)-Number(active.rows[0].variant_stock));
+          quantitiesByProductStandard.set(productId,standardTotal);
+          if(standardTotal>generalStock)throw new Error("Stock général insuffisant pour "+product.name+". Choisissez une variante ou réceptionnez le stock correspondant.");
+        }
       }
       const expectedPrice=variant?Number(variant.sale_price):Number(product.suggested_price||0);
       if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
@@ -1562,6 +1568,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const lines=[];
    const quantitiesByProduct=new Map();
    const quantitiesByVariant=new Map();
+   const quantitiesByProductStandard=new Map();
    // Verrouiller les produits dans un ordre déterministe évite les interblocages
    // entre ventes simultanées contenant les mêmes produits dans un ordre différent.
    const productIds=[...new Set(items.map(it=>Number(it?.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
@@ -1578,7 +1585,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      if(!p)throw new Error('Produit introuvable.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
      if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+qty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
-     else{const active=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0)throw new Error('Choisissez une variante pour '+p.name+'.');}
+     else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+qty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
      const expected=variant?Number(variant.sale_price):Number(p.suggested_price||0);
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      total+=requestedPrice*qty;
