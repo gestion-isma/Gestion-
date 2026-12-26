@@ -457,6 +457,122 @@ async function main() {
   assert.equal(Number(conversionLotAfterCancel.rows[0].quantity_remaining), 120);
   console.log("Tests de conversion réussis : carton ×24, paquet ×6, pièce ×1, unités invalides refusées et annulations restaurées.");
 
+
+  // Test complet du suivi IMEI : réception unitaire, vente, blocage du doublon et annulation.
+  const serialProduct = await pool.query(
+    "INSERT INTO products(company_id,name,stock,purchase_price,suggested_price,attributes) VALUES($1,$2,0,80,100,$3::jsonb) RETURNING id",
+    [companyA.id, base + "-telephone-imei", JSON.stringify({ track_serials: true })]
+  );
+  const serialProductId = serialProduct.rows[0].id;
+  const serialReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-imei-receipt", productId: serialProductId, quantity: 2, unitCode: "piece",
+    unitCost: 80, serialNumbers: ["IMEI-TEST-0001", "IMEI-TEST-0002"], reference: "TEST-IMEI"
+  }});
+  check("réception de deux appareils avec leurs deux IMEI", serialReceipt.status, 201);
+  assert.equal(Number(serialReceipt.data.stock), 2);
+  const missingSerialSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-imei-sale-missing", paymentMethod: "Orange Money",
+    items: [{ productId: serialProductId, quantity: 1, unitCode: "piece", unitPrice: 100 }]
+  }});
+  check("vente d’un appareil suivie par IMEI sans numéro refusée", missingSerialSale.status, 400);
+  const imeiSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-imei-sale", paymentMethod: "Orange Money",
+    items: [{ productId: serialProductId, quantity: 1, unitCode: "piece", unitPrice: 100, serialNumbers: ["IMEI-TEST-0001"] }]
+  }});
+  check("vente d’un appareil avec son IMEI disponible", imeiSale.status, 201);
+  const soldImei = await pool.query("SELECT status FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMeitest0001'", [companyA.id, serialProductId]);
+  const serialStatusAfterSale = await pool.query("SELECT status FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMeiTEST0001'", [companyA.id, serialProductId]);
+  assert.equal(serialStatusAfterSale.rows[0]?.status, "sold", "L’IMEI vendu doit passer à l’état vendu.");
+  const duplicateImeiSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-imei-sale-duplicate", paymentMethod: "Orange Money",
+    items: [{ productId: serialProductId, quantity: 1, unitCode: "piece", unitPrice: 100, serialNumbers: ["IMEI-TEST-0001"] }]
+  }});
+  check("un IMEI déjà vendu ne peut pas être revendu", duplicateImeiSale.status, 400);
+  const cancelImeiSale = await request("/api/sales/quick-sale/" + imeiSale.data.sale.id + "/cancel", {
+    cookie: ownerCookie, method: "POST", body: { reason: "Test restitution appareil IMEI", refundConfirmed: true }
+  });
+  check("annulation de vente remet l’IMEI à disposition", cancelImeiSale.status, 200);
+  const restoredImei = await pool.query("SELECT status,sold_at FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMEI-TEST-0001'", [companyA.id, serialProductId]);
+  assert.equal(restoredImei.rows[0].status, "available");
+  assert.equal(restoredImei.rows[0].sold_at, null);
+  const imeiSaleLink = await pool.query("SELECT returned_at FROM sale_serials WHERE company_id=$1 AND sale_type='quick_sale' AND sale_id=$2", [companyA.id, imeiSale.data.sale.id]);
+  assert.ok(imeiSaleLink.rows[0]?.returned_at, "Le lien historique doit conserver la trace du retour de l’IMEI.");
+  console.log("Suivi IMEI validé : réception, vente, blocage du doublon et restitution après annulation.");
+
+  // Test de réception et de vente d’une variante avec stock indépendant.
+  const variantProduct = await pool.query(
+    "INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,0,300,450) RETURNING id",
+    [companyA.id, base + "-chemise-variantes"]
+  );
+  const variant = await pool.query(
+    "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,purchase_price,sale_price) VALUES($1,$2,$3,'Bleu / M',$4::jsonb,0,300,450) RETURNING id",
+    [companyA.id, variantProduct.rows[0].id, base + "-CHEMISE-BLEU-M", JSON.stringify({ couleur: "Bleu", taille: "M" })]
+  );
+  const variantReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-variant-receipt", productId: variantProduct.rows[0].id, variantId: variant.rows[0].id,
+    quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
+  }});
+  check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);
+  const variantBeforeSale = await pool.query("SELECT p.stock,v.stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
+  assert.deepEqual([Number(variantBeforeSale.rows[0].stock), Number(variantBeforeSale.rows[0].stock)], [5, 5]);
+  const variantSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-variant-sale", paymentMethod: "Orange Money",
+    items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
+  }});
+  check("vente de deux unités de la variante choisie", variantSale.status, 201);
+  const variantAfterSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
+  assert.deepEqual([Number(variantAfterSale.rows[0].product_stock), Number(variantAfterSale.rows[0].variant_stock)], [3, 3]);
+  const cancelVariantSale = await request("/api/sales/quick-sale/" + variantSale.data.sale.id + "/cancel", {
+    cookie: ownerCookie, method: "POST", body: { reason: "Test restitution variante", refundConfirmed: true }
+  });
+  check("annulation restaure le stock général et celui de la variante", cancelVariantSale.status, 200);
+  const variantAfterCancel = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
+  assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [5, 5]);
+
+  // Test des règles de traçabilité des lots alimentaires/cosmétiques.
+  const expiryProduct = await pool.query(
+    "INSERT INTO products(company_id,name,stock,purchase_price,suggested_price,attributes) VALUES($1,$2,0,10,20,$3::jsonb) RETURNING id",
+    [companyA.id, base + "-produit-perissable", JSON.stringify({ batch_tracking: true, expiry_tracking: true })]
+  );
+  const expiryProductId = expiryProduct.rows[0].id;
+  const missingExpiry = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-expiry-missing", productId: expiryProductId, quantity: 4, unitCode: "piece", unitCost: 10
+  }});
+  check("réception d’un produit suivi sans numéro de lot ni péremption refusée", missingExpiry.status, 400);
+  const invalidExpiry = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-expiry-invalid", productId: expiryProductId, quantity: 4, unitCode: "piece", unitCost: 10,
+    batchNumber: "LOT-INVALIDE", expiryDate: "2027-02-30"
+  }});
+  check("date de péremption impossible refusée", invalidExpiry.status, 400);
+  const pastExpiry = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const expiredLot = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-expiry-past", productId: expiryProductId, quantity: 4, unitCode: "piece", unitCost: 10,
+    batchNumber: "LOT-EXPIRE", expiryDate: pastExpiry
+  }});
+  check("réception d’un lot déjà expiré refusée", expiredLot.status, 400);
+  const futureExpiry = new Date(Date.now() + 730 * 86400000).toISOString().slice(0, 10);
+  const validExpiry = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-expiry-valid", productId: expiryProductId, quantity: 4, unitCode: "piece", unitCost: 10,
+    batchNumber: "LOT-VALIDE", expiryDate: futureExpiry
+  }});
+  check("réception d’un lot avec numéro et date valides acceptée", validExpiry.status, 201);
+  assert.equal(validExpiry.data.expires_at.toString().slice(0, 10), futureExpiry);
+  assert.equal(validExpiry.data.batch_number, "LOT-VALIDE");
+  const expirySale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-expiry-sale", paymentMethod: "Orange Money",
+    items: [{ productId: expiryProductId, quantity: 1, unitCode: "piece", unitPrice: 20 }]
+  }});
+  check("vente d’un produit issu d’un lot valide", expirySale.status, 201);
+  const expiryLotBalance = await pool.query("SELECT quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND batch_number='LOT-VALIDE'", [companyA.id, expiryProductId]);
+  assert.equal(Number(expiryLotBalance.rows[0].quantity_remaining), 3);
+  const cancelExpirySale = await request("/api/sales/quick-sale/" + expirySale.data.sale.id + "/cancel", {
+    cookie: ownerCookie, method: "POST", body: { reason: "Test restitution lot", refundConfirmed: true }
+  });
+  check("annulation restaure la quantité du lot suivi", cancelExpirySale.status, 200);
+  const expiryLotRestored = await pool.query("SELECT quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND batch_number='LOT-VALIDE'", [companyA.id, expiryProductId]);
+  assert.equal(Number(expiryLotRestored.rows[0].quantity_remaining), 4);
+  console.log("Traçabilité lots validée : champs obligatoires, dates impossibles/passées, vente et restitution.");
+
   const supplierPaymentBody = { requestKey: base + "-supplier-pay-cash", supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" };
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody })).status, 201);
   const duplicateSupplierPayment = await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody });
@@ -571,6 +687,7 @@ main()
         await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM sale_serials WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM supplier_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM cash_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
