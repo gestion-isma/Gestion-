@@ -914,6 +914,91 @@ function getProductUnitConfig(attributes) {
   return {baseUnit:base,purchaseUnit:purchase,saleUnit:sale,additionalUnits:additional};
 }
 
+app.post("/api/products/save", requirePermission("products.manage"), async (req,res) => {
+  const body=req.body||{}, productId=body.id?Number(body.id):null;
+  const {name,productCode,sku,category,barcode,minStock,purchasePrice,suggestedPrice}=body;
+  const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
+  const cleanName=String(name||"").trim(),finalSku=String(sku||"").trim(),cleanBarcode=String(barcode||"").trim();
+  let attributes=body.attributes&&typeof body.attributes==="object"&&!Array.isArray(body.attributes)?body.attributes:{};
+  const variants=Array.isArray(body.variants)?body.variants:null;
+  if(productId!==null&&(!Number.isSafeInteger(productId)||productId<1))return res.status(400).json({error:"Identifiant de produit invalide."});
+  if(!cleanName||cleanName.length>200)return res.status(400).json({error:"Le nom du produit est obligatoire (200 caractères maximum)."});
+  if(![min,purchase,sale].every(Number.isSafeInteger)||[min,purchase,sale].some(v=>v<0))return res.status(400).json({error:"Le seuil et les prix doivent être des nombres entiers positifs ou nuls (GNF sans décimales)."});
+  if(cleanBarcode.length>100)return res.status(400).json({error:"Le code-barres ne doit pas dépasser 100 caractères."});
+  if(variants&&variants.length>200)return res.status(400).json({error:"Un produit ne peut pas dépasser 200 variantes."});
+  try{
+    if(attributes.unitConfig)attributes.unitConfig=getProductUnitConfig(attributes);
+    const info=attributes.productInfo&&typeof attributes.productInfo==="object"?attributes.productInfo:{};
+    attributes.productInfo={
+      brand:String(info.brand||"").trim().slice(0,100),
+      manufacturer:String(info.manufacturer||"").trim().slice(0,120),
+      description:String(info.description||"").trim().slice(0,2000),
+      warranty:String(info.warranty||"").trim().slice(0,120)
+    };
+  }catch(e){return res.status(400).json({error:e.message});}
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const cid=companyId(req);
+    let savedProduct,finalCode;
+    if(productId){
+      const current=await client.query("SELECT product_code,sku FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+      if(!current.rowCount)throw Object.assign(new Error("Produit introuvable."),{status:404});
+      finalCode=String(productCode===undefined?current.rows[0].product_code:productCode||"").trim();
+      if(!finalCode)throw Object.assign(new Error("Le code produit est obligatoire."),{status:400});
+      const duplicate=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND id<>$2 AND deleted_at IS NULL AND (LOWER(BTRIM(product_code))=LOWER($3) OR ($4<>'' AND LOWER(BTRIM(COALESCE(sku,'')))=LOWER($4)) OR ($5<>'' AND LOWER(BTRIM(COALESCE(barcode,'')))=LOWER($5))) LIMIT 1",[cid,productId,finalCode,finalSku,cleanBarcode]);
+      if(duplicate.rowCount)throw Object.assign(new Error("Ce code produit, cette référence ou ce code-barres existe déjà dans votre entreprise."),{status:409});
+      const updated=await client.query("UPDATE products SET product_code=$1,name=$2,sku=$3,category=$4,barcode=$5,min_stock=$6,purchase_price=$7,suggested_price=$8,attributes=$9::jsonb WHERE id=$10 AND company_id=$11 AND deleted_at IS NULL RETURNING *",[finalCode,cleanName,finalSku,String(category||"").trim().slice(0,120),cleanBarcode||null,min,purchase,sale,JSON.stringify(attributes),productId,cid]);
+      savedProduct=updated.rows[0];
+    }else{
+      const company=await client.query("SELECT next_product_code FROM companies WHERE id=$1 FOR UPDATE",[cid]);
+      if(!company.rowCount)throw new Error("Entreprise introuvable.");
+      let sequence=Math.max(2,Number(company.rows[0].next_product_code)||2);
+      finalCode=String(productCode||"").trim();
+      if(!finalCode){
+        let candidate=String(sequence).padStart(3,"0");
+        let exists=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(product_code))=LOWER($2) LIMIT 1",[cid,candidate]);
+        while(exists.rowCount){sequence++;candidate=String(sequence).padStart(3,"0");exists=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND LOWER(BTRIM(product_code))=LOWER($2) LIMIT 1",[cid,candidate]);}
+        finalCode=candidate;
+      }
+      const duplicate=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND deleted_at IS NULL AND (LOWER(BTRIM(product_code))=LOWER($2) OR ($3<>'' AND LOWER(BTRIM(COALESCE(sku,'')))=LOWER($3)) OR ($4<>'' AND LOWER(BTRIM(COALESCE(barcode,'')))=LOWER($4))) LIMIT 1",[cid,finalCode,finalSku,cleanBarcode]);
+      if(duplicate.rowCount)throw Object.assign(new Error("Ce code produit, cette référence ou ce code-barres existe déjà dans votre entreprise."),{status:409});
+      await client.query("UPDATE companies SET next_product_code=$1 WHERE id=$2",[sequence+1,cid]);
+      const inserted=await client.query("INSERT INTO products(company_id,product_code,name,sku,category,barcode,min_stock,purchase_price,suggested_price,stock,attributes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10::jsonb) RETURNING *",[cid,finalCode,cleanName,finalSku,String(category||"").trim().slice(0,120),cleanBarcode||null,min,purchase,sale,JSON.stringify(attributes)]);
+      savedProduct=inserted.rows[0];
+    }
+    if(variants){
+      const seen=new Set(),saved=[];
+      for(const item of variants){
+        const vSku=String(item.sku||"").trim().slice(0,80),label=String(item.label||"").trim().slice(0,120);
+        const stock=Number(item.stock??0),vMin=Number(item.minStock??0),vPurchase=Number(item.purchasePrice??0),vSale=Number(item.salePrice??0);
+        if(!label||!vSku||seen.has(vSku.toLowerCase())||![stock,vMin,vPurchase,vSale].every(Number.isSafeInteger)||[stock,vMin,vPurchase,vSale].some(v=>v<0))throw Object.assign(new Error("Chaque variante doit avoir un libellé, une référence unique, et des quantités/prix entiers positifs ou nuls."),{status:400});
+        seen.add(vSku.toLowerCase());
+        const optionValues=item.optionValues&&typeof item.optionValues==="object"&&!Array.isArray(item.optionValues)?item.optionValues:{};
+        let row;
+        if(item.id){
+          row=await client.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6,active=true,updated_at=NOW() WHERE id=$7 AND company_id=$8 AND product_id=$9 RETURNING *",[vSku,label,JSON.stringify(optionValues),vMin,vPurchase,vSale,Number(item.id),cid,savedProduct.id]);
+          if(!row.rowCount)throw Object.assign(new Error("Une variante sélectionnée n’appartient pas à ce produit."),{status:400});
+          if(Number(row.rows[0].stock)!==stock)throw Object.assign(new Error("Le stock d’une variante existante se modifie uniquement depuis Gestion du stock."),{status:400});
+        }else{
+          row=await client.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,$7,$8) RETURNING *",[cid,savedProduct.id,vSku,label,JSON.stringify(optionValues),vMin,vPurchase,vSale]);
+        }
+        saved.push(row.rows[0]);
+      }
+      const savedIds=saved.map(x=>Number(x.id));
+      const omitted=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::bigint[])) AND stock>0",[cid,savedProduct.id,savedIds]);
+      if(omitted.rows[0].count)throw Object.assign(new Error("Impossible de retirer une variante qui possède encore du stock. Écoulez ou ajustez son stock depuis Gestion du stock avant de la retirer."),{status:409});
+      await client.query("UPDATE product_variants SET active=false,updated_at=NOW() WHERE company_id=$1 AND product_id=$2 AND active=true AND NOT(id=ANY($3::bigint[]))",[cid,savedProduct.id,savedIds]);
+    }
+    await client.query("COMMIT");
+    res.status(productId?200:201).json({...savedProduct,variants:variants?savedProduct.variants:undefined,stock_managed_separately:true});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    console.error("Enregistrement complet du produit :",error);
+    res.status(error.status|| (error.code==="23505"?409:500)).json({error:error.status?error.message:error.code==="23505"?"Ce code produit, cette référence ou ce code-barres existe déjà.":"Impossible d’enregistrer le produit et ses variantes."});
+  }finally{client.release();}
+});
+
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
   const { name, productCode, sku, category, barcode, minStock, purchasePrice, suggestedPrice, attributes } = req.body || {};
   const min=Number(minStock??5),purchase=Number(purchasePrice??0),sale=Number(suggestedPrice??0);
