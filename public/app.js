@@ -972,13 +972,21 @@ loadModule=async function(page){
  return result;
 };
 async function printCustomerStatement(el){
- try{const id=Number(el.querySelector('#customerStatementSelect').value);if(!id)throw new Error('Sélectionnez un client.');const from=el.querySelector('#customerStatementFrom').value,to=el.querySelector('#customerStatementTo').value;
- const [account,settings]=await Promise.all([api('/api/customers/'+id+'/account'),api('/api/settings')]);const inRange=d=>(!from||String(d).slice(0,10)>=from)&&(!to||String(d).slice(0,10)<=to);
- const inv=account.invoices.filter(x=>inRange(x.created_at)),pay=account.payments.filter(x=>inRange(x.created_at));
- const w=window.open('','_blank');if(!w)throw new Error('Autorisez les fenêtres contextuelles pour imprimer.');
- const escRows=inv.map(x=>'<tr><td>'+customerDate(x.created_at)+'</td><td>Facture '+esc(x.invoice_no)+'<br><small>Échéance : '+customerDateOnly(x.due_date)+'</small></td><td>'+money(x.total)+'</td><td>—</td></tr>').concat(pay.map(x=>'<tr><td>'+customerDate(x.created_at)+'</td><td>Encaissement · '+esc(x.invoice_no)+'</td><td>—</td><td>'+money(x.amount)+'</td></tr>')).join('');
- w.document.write('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Relevé client</title><style>@page{size:A4;margin:16mm}body{font:13px Arial;color:#17283c;padding:20px}h1{color:#174579}table{width:100%;border-collapse:collapse;margin-top:20px}td,th{padding:9px;border:1px solid #dce3eb;text-align:left}</style><h1>'+esc(settings.legal_name||settings.name||'Entreprise')+'</h1><h2>Relevé de compte : '+esc(account.customer.name)+'</h2><p>Édité le : '+new Date().toLocaleString('fr-FR')+'<br>Période : '+esc(from||'Début')+' au '+esc(to||'Aujourd’hui')+'</p><p>Total facturé : '+money(account.total)+' · Total encaissé : '+money(account.paid)+' · Solde dû : <b>'+money(account.balance)+'</b></p><table><tr><th>Date</th><th>Opération</th><th>Facturation</th><th>Encaissement</th></tr>'+escRows+'</table><script>window.onload=()=>window.print()<\/script></html>');w.document.close();
- }catch(e){toast(e.message,true)}
+ let w=null;
+ try{
+  const id=Number(el.querySelector('#customerStatementSelect').value);if(!id)throw new Error('Sélectionnez un client.');
+  const from=el.querySelector('#customerStatementFrom').value,to=el.querySelector('#customerStatementTo').value;
+  if(from&&to&&from>to)throw new Error('La date de début doit précéder la date de fin.');
+  w=window.open('','_blank');if(!w)throw new Error('Autorisez les fenêtres contextuelles pour imprimer le relevé.');
+  w.document.write('<!doctype html><html lang="fr"><meta charset="utf-8"><title>Préparation du relevé client</title><body style="font:14px Arial;padding:24px">Préparation du relevé…</body></html>');
+  const [account,settings]=await Promise.all([api('/api/customers/'+id+'/account'),api('/api/settings')]);
+  const inRange=d=>(!from||String(d).slice(0,10)>=from)&&(!to||String(d).slice(0,10)<=to);
+  const inv=account.invoices.filter(x=>inRange(x.created_at)),pay=account.payments.filter(x=>inRange(x.created_at));
+  const escRows=inv.map(x=>'<tr><td>'+customerDate(x.created_at)+'</td><td>Facture '+esc(x.invoice_no)+'<br><small>Échéance : '+customerDateOnly(x.due_date)+'</small></td><td>'+money(x.total)+'</td><td>—</td></tr>').concat(pay.map(x=>'<tr><td>'+customerDate(x.created_at)+'</td><td>Encaissement · '+esc(x.invoice_no)+'</td><td>—</td><td>'+money(x.amount)+'</td></tr>')).join('')||'<tr><td colspan="4">Aucune opération sur cette période.</td></tr>';
+  w.document.open();
+  w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Relevé client</title><style>@page{size:A4;margin:16mm}body{font:13px Arial;color:#17283c;padding:20px}h1{color:#174579}table{width:100%;border-collapse:collapse;margin-top:20px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}td,th{padding:9px;border:1px solid #dce3eb;text-align:left;vertical-align:top}</style></head><body><h1>'+esc(settings.legal_name||settings.name||'Entreprise')+'</h1><h2>Relevé de compte : '+esc(account.customer.name)+'</h2><p>Édité le : '+new Date().toLocaleString('fr-FR')+'<br>Période : '+esc(from||'Début')+' au '+esc(to||'Aujourd’hui')+'</p><p>Total facturé : '+money(account.total)+' · Total encaissé : '+money(account.paid)+' · Solde dû : <b>'+money(account.balance)+'</b></p><table><thead><tr><th>Date</th><th>Opération</th><th>Facturation</th><th>Encaissement</th></tr></thead><tbody>'+escRows+'</tbody></table><script>window.onload=()=>window.print()<\\/script></body></html>');
+  w.document.close();
+ }catch(e){try{w?.close()}catch(_){}toast(e.message,true)}
 }
 async function exportCustomerPayments(el){
  try{const params=new URLSearchParams(),from=el.querySelector('#customerStatementFrom').value,to=el.querySelector('#customerStatementTo').value;if(from)params.set('from',from);if(to)params.set('to',to);const rows=await api('/api/customer-payments'+(params.size?'?'+params.toString():''));const csv=[['Date','Client','Facture','Montant reçu GNF','Mode','Note'],...rows.map(x=>[new Date(x.created_at).toLocaleString('fr-FR'),x.customer_name,x.invoice_no,x.amount,x.method||'',x.note||''])].map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='encaissements-clients.csv';a.click();URL.revokeObjectURL(url);toast('Export des encaissements prêt.')}catch(e){toast(e.message,true)}
