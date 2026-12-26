@@ -4,11 +4,18 @@ const server = fs.readFileSync("server.js", "utf8");
 const app = fs.readFileSync("public/app.js", "utf8");
 const fields = fs.readFileSync("public/product-sector.js", "utf8");
 const html = fs.readFileSync("public/index.html", "utf8");
+const logos = fs.readFileSync("public/images/sector-logos.svg", "utf8");
 const migration = fs.readFileSync("migrations/1006_product_variants.sql", "utf8");
 const variantStockMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzz_product_variant_stock_lots.sql", "utf8");
 const unitMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzz_unit_conversions.sql", "utf8");
 const unitFollowupMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzzz_unit_conversion_followup.sql", "utf8");
+const sectorLogos = { food_retail: "food", fashion: "fashion", electronics: "electronics", cosmetics: "beauty", construction: "construction", furniture: "home", automotive: "auto", general: "store" };
+const sectorKeys = Object.keys(sectorLogos);
 const checks = [
+  ["les huit secteurs affichés sont exactement les profils prévus", [...html.matchAll(/data-sector-choice="([^"]+)"/g)].map(match => match[1]).join(",") === [...sectorKeys, ...sectorKeys].join(",")],
+  ["chaque secteur possède un profil métier serveur", sectorKeys.every(key => server.includes("  " + key + ": { label:"))],
+  ["chaque secteur possède ses champs produits spécialisés", sectorKeys.every(key => fields.includes("    " + key + ":["))],
+  ["chaque secteur affiche son logo SVG correspondant", Object.entries(sectorLogos).every(([key, logo]) => html.includes('data-sector-choice="' + key + '" ') || html.includes('data-sector-choice="' + key + '" aria-') ) && logos.includes('id="' + logo + '"' ) )],
   ["activités reconnues côté serveur", server.includes("const BUSINESS_ACTIVITIES = new Set(")],
   ["modules métier ajoutés selon les activités", server.includes("const ACTIVITY_MODULES = {") && server.includes("equipment_rental:") && server.includes("construction_projects:")],
   ["modules sectoriels et activités fusionnés sans doublons", server.includes("activities.flatMap(activity => ACTIVITY_MODULES[activity]")],
