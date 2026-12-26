@@ -16,7 +16,7 @@ const checks = [
   ["photos visibles dans le catalogue", server.includes("AS primary_image_id") && app.includes("product-thumb")],
   ["sélection multiple et aperçu optimisé", html.includes('id="productImageFiles"') && html.includes('id="productImagePreviews"') && app.includes("compressImageFile(file,1200,450*1024)")],
   ["photos ajoutées après enregistrement du produit", app.includes("selectedProductImages})") && app.includes("/images`,{method:\"POST\"")],
-  ["styles adaptés aux téléphones et cache PWA renouvelé", css.includes(".product-image-previews") && sw.includes('CACHE_PREFIX + "v56"')]
+  ["styles adaptés aux téléphones et cache PWA renouvelé", css.includes(".product-image-previews") && sw.includes('CACHE_PREFIX + "v57"')]
 ];
 const failed = checks.filter(([,ok]) => !ok);
 for (const [label,ok] of checks) console.log((ok ? "OK " : "ÉCHEC ") + label);
