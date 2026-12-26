@@ -216,7 +216,7 @@ const requireAuth = async (req, res, next) => {
     req.session.user.platformAdminType = current.platform_admin_type || 'owner';
     req.session.user.isCompanyOwner = Number(current.owner_user_id) === Number(req.session.user.id);
     const requestPath = String(req.originalUrl || req.path).split('?')[0];
-    const allowedBillingPaths = new Set(['/api/subscription','/api/subscription/payments','/api/subscription/payment-requests','/api/subscription/redeem-code']);
+    const allowedBillingPaths = new Set(['/api/subscription','/api/subscription/payments','/api/subscription/payment-requests','/api/subscription/redeem-code','/api/account/workspaces','/api/account/workspaces/switch']);
     const billingPath = allowedBillingPaths.has(requestPath);
     const inTrial = current.subscription_status === 'trialing' && current.trial_ends_at && new Date(current.trial_ends_at) > new Date();
     const paidActive = current.subscription_status === 'active' && current.current_period_end && new Date(current.current_period_end) > new Date();
@@ -471,21 +471,23 @@ app.post("/api/register/verify",async(req,res)=>{
       await client.query("COMMIT");committed=true;
       return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
     }
-    const existing=await client.query("SELECT 1 FROM users WHERE LOWER(email)=$1 UNION ALL SELECT 1 FROM companies WHERE LOWER(email)=$1 LIMIT 1",[email]);
+    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
     if(existing.rowCount){
       await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
       await client.query("COMMIT");committed=true;
-      return res.status(409).json({error:"Cette adresse e-mail vient d'être utilisée. Connectez-vous ou recommencez avec une autre adresse."});
+      return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte. Connectez-vous pour créer un autre espace."});
     }
+    const accountResult=await client.query("INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[email,payload.name,payload.passwordHash]);
     const companyResult=await client.query(
       "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW()) RETURNING id",
       [payload.company,payload.name,email,payload.phone||"",payload.address||""]
     );
     const userResult=await client.query(
-      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at) VALUES($1,$2,$3,$4,'Administrateur',NOW()) RETURNING id",
-      [companyResult.rows[0].id,payload.name,email,payload.passwordHash]
+      "INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id) VALUES($1,$2,$3,$4,'Administrateur',NOW(),$5) RETURNING id",
+      [companyResult.rows[0].id,payload.name,email,payload.passwordHash,accountResult.rows[0].id]
     );
     await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
+    await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'owner')",[accountResult.rows[0].id,userResult.rows[0].id,companyResult.rows[0].id]);
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
     const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
     await client.query("COMMIT");committed=true;
@@ -616,6 +618,107 @@ app.get("/api/me", async (req,res) => {
     console.error("Vérification de session :",error);
     return res.status(503).json({error:"Impossible de vérifier votre session."});
   }
+});
+
+// Gestion des espaces rattachés au compte personnel. Chaque espace garde son propre utilisateur et ses données.
+app.get("/api/account/workspaces", async (req,res) => {
+  try {
+    const accountId=Number(req.session.user?.accountId);
+    if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(401).json({error:"Compte personnel introuvable. Reconnectez-vous."});
+    const result=await pool.query(`
+      SELECT c.id,c.name,c.status,c.subscription_status,c.business_type,c.business_subtype,
+             u.id AS user_id,u.role,m.membership_type,m.active,
+             (c.id=$2) AS current
+      FROM personal_account_memberships m
+      JOIN users u ON u.id=m.user_id AND u.personal_account_id=m.personal_account_id AND u.company_id=m.company_id
+      JOIN companies c ON c.id=m.company_id
+      WHERE m.personal_account_id=$1 AND m.active=TRUE AND u.active=TRUE
+      ORDER BY (c.id=$2) DESC,c.created_at DESC,c.id DESC
+    `,[accountId,Number(req.session.user.companyId)]);
+    res.json(result.rows.map(row=>({
+      id:row.id,name:row.name,status:row.status,subscriptionStatus:row.subscription_status,
+      businessType:row.business_type||"general",businessSubtype:row.business_subtype||"",
+      role:row.role,membershipType:row.membership_type,current:row.current
+    })));
+  } catch(error){console.error("Liste des espaces du compte :",error);res.status(500).json({error:"Impossible de charger vos espaces."});}
+});
+
+app.post("/api/account/workspaces", async (req,res) => {
+  if(req.session.user?.isPlatformAdmin)return res.status(403).json({error:"Cette action n’est pas disponible pour l’administration centrale."});
+  const accountId=Number(req.session.user?.accountId);
+  const company=String(req.body?.company||"").trim();
+  const businessType=String(req.body?.businessType||"general").trim();
+  const businessSubtype=String(req.body?.businessSubtype||"").trim();
+  const phone=String(req.body?.phone||"").trim();
+  const address=String(req.body?.address||"").trim();
+  if(!Number.isSafeInteger(accountId)||accountId<1)return res.status(401).json({error:"Compte personnel introuvable. Reconnectez-vous."});
+  if(!company||company.length>160)return res.status(400).json({error:"Le nom de l’entreprise est obligatoire (160 caractères maximum)."});
+  if(!Object.prototype.hasOwnProperty.call(BUSINESS_SECTORS,businessType))return res.status(400).json({error:"Sélectionnez un secteur d’activité valide."});
+  if(businessSubtype.length>120||phone.length>40||address.length>240)return res.status(400).json({error:"Certaines informations dépassent la longueur autorisée."});
+  const client=await pool.connect();let committed=false;
+  try{
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)",[accountId]);
+    const account=await client.query("SELECT id,email,full_name,password_hash,active FROM personal_accounts WHERE id=$1 FOR UPDATE",[accountId]);
+    if(!account.rowCount||!account.rows[0].active){await client.query("ROLLBACK");return res.status(403).json({error:"Votre compte personnel est désactivé."});}
+    const ownerName=String(req.session.user.name||account.rows[0].full_name||"Administrateur").trim().slice(0,120);
+    const companyResult=await client.query(
+      `INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config)
+       VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id`,
+      [company,ownerName,account.rows[0].email,phone,address,businessType,businessSubtype,JSON.stringify(buildBusinessConfig(businessType))]
+    );
+    const userResult=await client.query(
+      `INSERT INTO users(company_id,full_name,email,password_hash,role,email_verified_at,personal_account_id)
+       VALUES($1,$2,$3,$4,'Administrateur',NOW(),$5) RETURNING id`,
+      [companyResult.rows[0].id,ownerName,account.rows[0].email,account.rows[0].password_hash,accountId]
+    );
+    await client.query("UPDATE companies SET owner_user_id=$1 WHERE id=$2",[userResult.rows[0].id,companyResult.rows[0].id]);
+    await client.query("INSERT INTO personal_account_memberships(personal_account_id,user_id,company_id,membership_type) VALUES($1,$2,$3,'owner')",[accountId,userResult.rows[0].id,companyResult.rows[0].id]);
+    const full=await client.query(publicUserQuery+" WHERE u.id=$1",[userResult.rows[0].id]);
+    await client.query("COMMIT");committed=true;
+    req.session.regenerate(error=>{
+      if(error)return res.status(201).json({workspaceCreated:true,message:"L’espace est créé. Reconnectez-vous pour l’ouvrir."});
+      req.session.user=safeUser(full.rows[0]);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(201).json({workspaceCreated:true,message:"L’espace est créé. Reconnectez-vous pour l’ouvrir."});
+        res.status(201).json({user:req.session.user,workspace:{id:companyResult.rows[0].id,name:company},message:"Votre nouvel espace a été créé."});
+      });
+    });
+  }catch(error){
+    if(!committed)await client.query("ROLLBACK").catch(()=>{});
+    console.error("Création d’un espace supplémentaire :",error);
+    res.status(500).json({error:"Impossible de créer cet espace. Réessayez."});
+  }finally{client.release();}
+});
+
+app.post("/api/account/workspaces/switch", async (req,res) => {
+  if(req.session.user?.isPlatformAdmin)return res.status(403).json({error:"L’administration centrale utilise son portail dédié."});
+  const accountId=Number(req.session.user?.accountId),companyIdValue=Number(req.body?.companyId);
+  if(!Number.isSafeInteger(accountId)||accountId<1||!Number.isSafeInteger(companyIdValue)||companyIdValue<1)
+    return res.status(400).json({error:"Sélection d’espace invalide."});
+  try{
+    const result=await pool.query(`
+      SELECT u.*,a.id AS personal_account_id,c.name AS company_name,c.status AS status,c.owner_user_id,
+             c.business_type,c.business_subtype,c.business_config
+      FROM personal_account_memberships m
+      JOIN personal_accounts a ON a.id=m.personal_account_id AND a.active=TRUE
+      JOIN users u ON u.id=m.user_id AND u.personal_account_id=a.id AND u.company_id=m.company_id AND u.active=TRUE
+      JOIN companies c ON c.id=m.company_id AND c.status='active'
+      WHERE m.personal_account_id=$1 AND m.company_id=$2 AND m.active=TRUE
+      LIMIT 1
+    `,[accountId,companyIdValue]);
+    if(!result.rowCount)return res.status(403).json({error:"Vous ne disposez pas d’un accès à cet espace."});
+    const user=result.rows[0];
+    req.session.regenerate(error=>{
+      if(error)return res.status(500).json({error:"Impossible de sécuriser le changement d’espace."});
+      req.session.user=safeUser(user);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(500).json({error:"Impossible d’enregistrer le nouvel espace."});
+        pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'security.workspace_switch',$3::jsonb)",[user.company_id,user.id,JSON.stringify({accountId,fromCompanyId:req.body?.fromCompanyId||null})]).catch(()=>{});
+        res.json({user:req.session.user,message:"Vous êtes maintenant dans "+user.company_name+"."});
+      });
+    });
+  }catch(error){console.error("Changement d’espace :",error);res.status(500).json({error:"Impossible de changer d’espace."});}
 });
 
 // Profil métier : chaque espace conserve son secteur et ses capacités spécialisées.
