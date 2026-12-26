@@ -33,7 +33,7 @@ const checks = [
   ["unités de référence, achat et vente configurables", server.includes("function resolveProductUnit") && server.includes("function getProductUnitConfig") && html.includes('name="purchaseUnitFactor"') && html.includes('name="saleUnitFactor"')],
   ["réceptions de stock converties en unité de référence", server.includes("const stockQuantity=quantity*unit.factor") && server.includes("entered_quantity,unit_code,unit_factor")],
   ["achats fournisseurs et réceptions convertis", server.includes("const unit=resolveProductUnit(product,it.unitCode)") && server.includes("quantity*factor") && app.includes("purchase-unit")],
-  ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty,line.unit.label,line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
+  ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty, line.unit.label, line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
   ["annulation restitue les quantités converties et les lots", server.includes("COALESCE(stock_quantity,quantity) AS stock_quantity") && server.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity")]
 ];
 let failed = false;
