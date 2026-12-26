@@ -887,7 +887,7 @@ function resolveProductUnit(product, requestedCode) {
   const config=product?.attributes?.unitConfig;
   const base={code:String(config?.baseUnit?.code||'unit'),label:String(config?.baseUnit?.label||'Unité'),factor:1};
   if(!config)return base;
-  const options=[base,config.purchaseUnit,config.saleUnit].filter(Boolean);
+  const options=[base,config.purchaseUnit,config.saleUnit,...(config.additionalUnits||[])].filter(Boolean);
   const code=String(requestedCode||base.code);
   const unit=options.find(x=>String(x.code)===code);
   if(!unit)throw new Error('Unité non autorisée pour ce produit. Actualisez la fiche produit.');
@@ -900,14 +900,18 @@ function getProductUnitConfig(attributes) {
   if(!cfg)return null;
   const clean=(unit)=>({code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)});
   const base=clean({...cfg.baseUnit,factor:1}),purchase=clean(cfg.purchaseUnit),sale=clean(cfg.saleUnit);
-  if(!base.code||!base.label||!purchase.code||!purchase.label||!sale.code||!sale.label||
-     ![purchase.factor,sale.factor].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100000000))
+  const additional=Array.isArray(cfg.additionalUnits)?cfg.additionalUnits.map(clean):[];
+  if(additional.length>20)throw new Error('Vous pouvez définir au maximum 20 unités supplémentaires.');
+  const all=[base,purchase,sale,...additional];
+  if(all.some(u=>!u.code||!u.label||!Number.isSafeInteger(u.factor)||u.factor<1||u.factor>100000000))
     throw new Error('Configurez correctement les unités et leurs coefficients.');
+  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++)if(all[i].code===all[j].code&&(all[i].label!==all[j].label||all[i].factor!==all[j].factor))
+    throw new Error('Un même code unité ne peut pas désigner deux conversions différentes.');
   if((base.code===purchase.code&&(base.label!==purchase.label||purchase.factor!==1))||
      (base.code===sale.code&&(base.label!==sale.label||sale.factor!==1))||
      (purchase.code===sale.code&&(purchase.label!==sale.label||purchase.factor!==sale.factor)))
     throw new Error('Une unité partagée doit conserver le même libellé et le même coefficient de conversion.');
-  return {baseUnit:base,purchaseUnit:purchase,saleUnit:sale};
+  return {baseUnit:base,purchaseUnit:purchase,saleUnit:sale,additionalUnits:additional};
 }
 
 app.post("/api/products", requirePermission("products.manage"), async (req, res) => {
