@@ -30,13 +30,18 @@ window.addEventListener("scroll",queueViewSave,{passive:true});
 document.addEventListener("scroll",queueViewSave,{passive:true,capture:true});
 function restoreLastView(){let saved=null;try{saved=JSON.parse(localStorage.getItem(viewStorageKey())||"null")}catch(e){}const requestedPage=saved?.page; if(requestedPage&&moduleMarkup[requestedPage]&&!document.getElementById(requestedPage+"Page"))ensureModulePage(requestedPage);const page=requestedPage&&(document.getElementById(requestedPage+"Page")||moduleMarkup[requestedPage])?requestedPage:"dashboard";const state=saved?.pages?.[page]||saved||{};viewRestoreInProgress=true;const restore=()=>{window.scrollTo(0,Math.max(0,Number(state.windowY??state.scrollY)||0));Object.entries(state.containers||{}).forEach(([id,y])=>{const el=document.getElementById(id);if(el&&document.getElementById(page+"Page")?.contains(el))el.scrollTop=Math.max(0,Number(y)||0)})};Promise.resolve(navigate(page)).then(()=>{requestAnimationFrame(()=>{restore();setTimeout(restore,250);setTimeout(restore,700);setTimeout(()=>{restore();viewRestoreInProgress=false;saveCurrentView()},1200)})}).catch(()=>{viewRestoreInProgress=false;navigate("dashboard")})}
 function showApp(){if(currentUser?.isPlatformAdmin){location.replace("/admin");return;} $("#settingsNav")?.classList.toggle("hidden",!(["Administrateur","Gérant"].includes(currentUser.role)));$("#settingsMenuBtn")?.classList.remove("hidden");$("#marketWorkspaceLink")?.classList.toggle("hidden",!["Administrateur","Gérant"].includes(currentUser.role));$("#appearanceSettingsEntry")?.classList.toggle("hidden",["Administrateur","Gérant"].includes(currentUser.role)); $("#publicHome")?.classList.add("hidden");$("#authView")?.classList.add("hidden");$("#appView")?.classList.remove("hidden");$("#platformNav")?.classList.toggle("hidden",!currentUser.isPlatformAdmin);$("#userName").textContent=currentUser.name;$("#welcomeName").textContent=currentUser.name.split(" ")[0];renderUserAvatar("",currentUser.name);api("/api/profile").then(p=>renderUserAvatar(p.avatar_url,p.full_name)).catch(()=>{});$("#userRole").textContent=currentUser.role;$("#companyLabel").textContent=currentUser.companyName||"Mon entreprise";$("#today").textContent=new Intl.DateTimeFormat("fr-FR",{dateStyle:"full"}).format(new Date());$("#year").textContent=new Date().getFullYear();refreshWorkspaceList();restoreLastView();api("/api/settings").then(d=>{companyRuntimeSettings=d||{};applyInterfaceLanguage(d.language||"fr")}).catch(()=>{});loadAppearancePreferences();}
+let workspaceListLoadVersion=0;
 async function refreshWorkspaceList(){
  const host=$("#workspaceList");if(!host||!currentUser||currentUser.isPlatformAdmin)return;
+ const loadVersion=++workspaceListLoadVersion;
  host.replaceChildren();
  try{
-  const spaces=await api("/api/account/workspaces");
-  if(!spaces.length){const p=document.createElement("p");p.className="muted";p.textContent="Aucun espace n’est encore associé à ce compte.";host.append(p);return;}
-  spaces.forEach(space=>{
+  const response=await api("/api/account/workspaces");
+  if(loadVersion!==workspaceListLoadVersion||!host.isConnected)return;
+  const spaces=Array.isArray(response)?response:[];
+  const uniqueSpaces=[...new Map(spaces.filter(space=>space&&space.id!=null).map(space=>[String(space.id),space])).values()];
+  if(!uniqueSpaces.length){const p=document.createElement("p");p.className="muted";p.textContent="Aucun espace n’est encore associé à ce compte.";host.append(p);return;}
+  uniqueSpaces.forEach(space=>{
    const card=document.createElement("article");card.className="workspace-choice"+(space.current?" current":"");
    const info=document.createElement("div");
    const name=document.createElement("strong");name.textContent=space.name;
@@ -47,7 +52,7 @@ async function refreshWorkspaceList(){
    action.disabled=false;action.dataset.current=space.current?"true":"false";action.dataset.workspaceId=String(space.id);
    card.append(action);host.append(card);
   });
- }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message||"Impossible de charger les espaces.";host.append(p);}
+ }catch(error){if(loadVersion!==workspaceListLoadVersion)return;const p=document.createElement("p");p.className="muted";p.textContent=error.message||"Impossible de charger les espaces.";host.append(p);}
 }
 function openWorkspaceModal(required=false){const modal=$("#workspaceModal");if(!modal)return;modal.classList.toggle("workspace-landing",!!required);modal.dataset.required=required?"true":"false";$("#workspaceModalClose")?.classList.toggle("hidden",!!required);modal.classList.remove("hidden");modal.setAttribute("aria-hidden","false");refreshWorkspaceList();if(!required)$("#workspaceCreateForm [name=company]")?.focus();}
 function closeWorkspaceModal(){const modal=$("#workspaceModal");if(modal?.dataset.required==="true")return;modal?.classList.remove("workspace-landing");modal?.classList.add("hidden");modal?.setAttribute("aria-hidden","true");}
