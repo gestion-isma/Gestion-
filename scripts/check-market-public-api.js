@@ -45,4 +45,9 @@ assert(managePage.includes('id="marketOrders"') && manageClient.includes("/api/m
 assert(orderMigration.includes("UNIQUE(company_id,checkout_key)") && orderMigration.includes("FOREIGN KEY(company_id,product_id)") && orderMigration.includes("FOREIGN KEY(company_id,listing_id)"), "Tenant-scoped order, listing and idempotency constraints missing");
 assert(server.includes("confirmationRequired:true") && server.includes('consumeAuthRateLimit("market-checkout-ip"'), "Checkout confirmation and rate limiting missing");
 assert(orderMigration.includes("status IN ('pending','contacted','declined','cancelled','completed')"), "Order status constraint missing");
+assert(server.includes("existing.rows.some(row=>row.request_fingerprint!==requestFingerprint)") && server.includes("duplicate:true"),
+  "Concurrent duplicate checkout must return the already-created order idempotently.");
+assert(server.includes("WHERE o.company_id=$1") && server.includes("WHERE id=$3 AND company_id=$4 AND status='pending'"),
+  "Merchant order reads and updates must be restricted to the active company.");
+
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
