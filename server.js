@@ -527,7 +527,7 @@ app.post("/api/register/verify",async(req,res)=>{
   let committed=false;
   try{
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-customer:"+email]);
     const challenge=await getValidOtpForUpdate(client,email,"register",code);
     if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
     if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
@@ -537,8 +537,11 @@ app.post("/api/register/verify",async(req,res)=>{
       await client.query("COMMIT");committed=true;
       return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
     }
-    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
-    if(existing.rowCount){
+    const [existing,existingCustomer]=await Promise.all([
+      client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]),
+      client.query("SELECT 1 FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1",[email])
+    ]);
+    if(existing.rowCount||existingCustomer.rowCount){
       await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
       await client.query("COMMIT");committed=true;
       return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte. Connectez-vous pour créer un autre espace."});
