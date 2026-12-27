@@ -40,6 +40,27 @@
       <div class="section-heading"><div><p class="eyebrow">LE CATALOGUE</p><h2 id="listingHeading">Produits disponibles</h2></div><span id="listingCount" class="muted"></span></div>
       <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
     </section>
+    <section class="section cart-section" id="cartSection">
+      <div class="section-heading"><div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mon panier <span id="cartCount" class="cart-count">0</span></h2></div></div>
+      <div class="cart-layout">
+        <div id="cartItems" class="cart-items"><p class="muted">Votre panier est vide.</p></div>
+        <form id="checkoutForm" class="checkout-form">
+          <h3>Envoyer ma demande</h3>
+          <label>Votre nom<input id="customerName" required maxlength="120" autocomplete="name"></label>
+          <label>Téléphone<input id="customerPhone" required maxlength="40" autocomplete="tel" placeholder="+224…"></label>
+          <label>Réception<select id="deliveryMethod"><option value="pickup">Retrait en boutique</option><option value="delivery">Demander une livraison</option></select></label>
+          <label id="deliveryAddressWrap" hidden>Adresse / quartier<input id="deliveryAddress" maxlength="300" placeholder="Ville, quartier, repère"></label>
+          <label>Message aux commerçants<textarea id="customerNote" rows="3" maxlength="1000" placeholder="Précisions utiles (facultatif)"></textarea></label>
+          <button id="checkoutButton" type="submit">Envoyer mes demandes de commande</button>
+          <p class="checkout-note">Aucun paiement n'est prélevé ici. Chaque boutique doit confirmer la disponibilité et les frais éventuels avant votre achat.</p>
+        </form>
+      </div>
+    </section>
+    <section class="section tracking-section">
+      <h2>Suivre une demande</h2>
+      <form id="trackingForm" class="tracking-form"><input id="trackingToken" placeholder="Votre code de suivi" required><button type="submit">Consulter</button></form>
+      <div id="trackingResults" aria-live="polite"></div>
+    </section>
     <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
   </main>
   <footer><span>© ISMAGLOBAL MARKET</span><span>Votre gestion, notre vision globale.</span><a href="/">Accès entreprise</a></footer>
