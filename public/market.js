@@ -12,6 +12,7 @@ async function sendJson(url,body){const response=await fetch(url,{method:"POST",
 
 function customerStatus(message,isError=false){const el=$("customerAccountStatus");if(el){el.textContent=message||"";el.classList.toggle("error",Boolean(isError));}}
 function renderCustomerProfile(customer){
+  document.querySelectorAll('a[href="/market/manage"]').forEach(link=>link.hidden=true);
   $("customerAuthPanel").hidden=true;$("customerProfilePanel").hidden=false;
   $("customerWelcome").textContent="Bonjour "+customer.name;$("customerEmail").textContent=customer.email;
   $("customerProfileName").value=customer.name||"";$("customerProfilePhone").value=customer.phone||"";
@@ -53,7 +54,7 @@ $("customerProfileForm").addEventListener("submit",async event=>{
   }catch(error){customerStatus(error.message,true);}finally{button.disabled=false;}
 });
 $("customerLogout").addEventListener("click",async()=>{
-  try{await fetch("/api/logout",{method:"POST",credentials:"include"});$("customerProfilePanel").hidden=true;$("customerAuthPanel").hidden=false;customerStatus("Vous êtes déconnecté.");}
+  try{await fetch("/api/logout",{method:"POST",credentials:"include"});$("customerProfilePanel").hidden=true;$("customerAuthPanel").hidden=false;document.querySelectorAll('a[href="/market/manage"]').forEach(link=>link.hidden=false);customerStatus("Vous êtes déconnecté.");}
   catch(error){customerStatus("La déconnexion a échoué.",true);}
 });
 
