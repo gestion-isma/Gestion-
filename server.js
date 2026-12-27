@@ -274,12 +274,13 @@ const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/login', '/api/logout', '/api/me'
 ]);
 function isPublicMarketplacePath(requestPath) {
-  return requestPath === '/api/market/shops' ||
-    requestPath === '/api/market/listings' ||
-    requestPath === '/api/market/orders' ||
-    /^\\/api\\/market\\/shops\\/[^/]+$/.test(requestPath) ||
-    /^\\/api\\/market\\/listings\\/\\d+\\/image$/.test(requestPath) ||
-    /^\\/api\\/market\\/orders\\/track\\/[^/]+$/.test(requestPath);
+  if (['/api/market/shops','/api/market/listings','/api/market/orders'].includes(requestPath)) return true;
+  const parts=requestPath.split('/');
+  if(parts.length===5&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='shops'&&parts[4].length>0)return true;
+  if(parts.length===6&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='listings'&&
+    Number.isSafeInteger(Number(parts[4]))&&Number(parts[4])>0&&parts[5]==='image')return true;
+  return parts.length===6&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='orders'&&
+    parts[4]==='track'&&parts[5].length>0;
 }
 app.use('/api', (req, res, next) => {
   const requestPath = String(req.originalUrl || req.path).split('?')[0];
