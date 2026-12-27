@@ -1,6 +1,6 @@
 "use strict";
 const CACHE_PREFIX = "ismaglobal-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v65";
+const CACHE_NAME = CACHE_PREFIX + "v66";
 const CORE_ASSETS = [
   "/",
   "/index.html",
