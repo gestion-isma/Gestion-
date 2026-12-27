@@ -86,6 +86,8 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
   res.type("application/json").sendFile(assetLinksPath);
 });
 
+app.get("/market", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market.html")); });
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
@@ -880,7 +882,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
     if(!result.rowCount)return res.status(404).json({error:"Boutique introuvable."});
     const shop=result.rows[0];
     const products=await pool.query(`
-      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,
+      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
              p.stock,p.product_code,p.sku,
@@ -889,6 +891,8 @@ app.get("/api/market/shops/:slug", async (req,res) => {
               ORDER BY pi.id LIMIT 1) AS primary_image_id
       FROM market_listings l
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
       WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
         AND p.deleted_at IS NULL AND p.stock>0
       ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
