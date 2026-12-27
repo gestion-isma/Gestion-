@@ -10,14 +10,20 @@
 </head>
 <body>
   <header class="market-header">
-    <a class="brand" href="/market"><span class="brand-mark">IS</span><span>ISMAGLOBAL <b>MARKET</b></span></a>
-    <a class="business-link" href="/market/manage">Gérer ma vitrine ↗</a>
+    <a class="brand" href="/market" aria-label="Accueil ISMAGLOBAL MARKET"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><span class="market-brand-name">MARKET</span></a>
+    <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#listings">Produits</a><a href="#trackingSection">Suivre ma demande</a></nav>
+    <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><a class="business-link" href="/market/manage">Espace vendeur ↗</a></div>
   </header>
-  <main>
+  <main id="home">
     <section class="hero">
-      <p class="eyebrow">LE MARCHÉ DES ENTREPRISES</p>
-      <h1 id="heroTitle">Trouvez ce qu'il vous faut.<br><em>Auprès des bons commerces.</em></h1>
-      <p class="hero-copy">Explorez les boutiques, comparez les produits disponibles et contactez directement les commerçants.</p>
+      <div class="hero-content">
+        <p class="eyebrow">LE GRAND MARCHÉ DU COMMERCE</p>
+        <h1 id="heroTitle">Vos achats, vos boutiques,<br><em>tout au même endroit.</em></h1>
+        <p class="hero-copy">Découvrez les commerces près de chez vous, trouvez les bons produits et envoyez vos demandes directement aux vendeurs.</p>
+        <div class="hero-actions"><a href="#listings" class="hero-primary">Explorer les produits <span>→</span></a><a href="#shopSection" class="hero-secondary">Découvrir les boutiques</a></div>
+        <div class="hero-trust"><span>✓ Boutiques identifiées</span><span>✓ Prix affichés en GNF</span><span>✓ Contact direct avec les vendeurs</span></div>
+      </div>
+      <div class="hero-visual" aria-hidden="true"><div class="market-orbit orbit-one"></div><div class="market-orbit orbit-two"></div><div class="market-showcase"><div class="showcase-top"><span>ISMAGLOBAL</span><b>MARKET</b></div><div class="showcase-bag">▧</div><div class="showcase-caption"><b>Le commerce guinéen</b><span>Des boutiques. Des produits. Un seul marché.</span></div><div class="showcase-tags"><i>Mode</i><i>Alimentation</i><i>Électronique</i></div></div></div>
       <form id="searchForm" class="search-panel">
         <label class="search-input"><span>⌕</span><input id="query" maxlength="100" placeholder="Que recherchez-vous ? Ex. ciment, riz, téléphone"></label>
         <select id="sector" aria-label="Secteur">
@@ -32,11 +38,25 @@
       </form>
       <p class="hero-note">Les disponibilités sont fournies par les entreprises participantes.</p>
     </section>
+    <section class="market-benefits" aria-label="Les avantages"><div><b>Un seul marché</b><span>Plusieurs commerces réunis</span></div><div><b>Des vitrines dédiées</b><span>Chaque boutique garde son identité</span></div><div><b>Une demande simple</b><span>Contact direct avec le commerçant</span></div></section>
+    <section id="categories" class="section categories-section">
+      <div class="section-heading"><div><p class="eyebrow">TROUVEZ VOTRE UNIVERS</p><h2>Explorer par catégorie</h2></div><span class="muted">Choisissez un secteur</span></div>
+      <div class="category-grid">
+        <button class="category-card category-food" type="button" data-sector-filter="food_retail"><span class="category-symbol">♧</span><b>Alimentation</b><small>Épicerie, boissons, produits frais</small></button>
+        <button class="category-card category-fashion" type="button" data-sector-filter="fashion"><span class="category-symbol">◇</span><b>Mode et habillement</b><small>Vêtements, chaussures, accessoires</small></button>
+        <button class="category-card category-electronics" type="button" data-sector-filter="electronics"><span class="category-symbol">▣</span><b>Électronique</b><small>Téléphones, informatique, appareils</small></button>
+        <button class="category-card category-beauty" type="button" data-sector-filter="cosmetics"><span class="category-symbol">✧</span><b>Beauté et cosmétiques</b><small>Soins, parfums et beauté</small></button>
+        <button class="category-card category-build" type="button" data-sector-filter="construction"><span class="category-symbol">⌂</span><b>Construction</b><small>Ciment, matériaux et outillage</small></button>
+        <button class="category-card category-home" type="button" data-sector-filter="furniture"><span class="category-symbol">▤</span><b>Maison et équipement</b><small>Meubles et équipements</small></button>
+        <button class="category-card category-auto" type="button" data-sector-filter="automotive"><span class="category-symbol">⚙</span><b>Automobile</b><small>Pièces et accessoires auto</small></button>
+        <button class="category-card category-general" type="button" data-sector-filter="general"><span class="category-symbol">▦</span><b>Commerce général</b><small>Une grande variété de produits</small></button>
+      </div>
+    </section>
     <section id="shopSection" class="section">
       <div class="section-heading"><div><p class="eyebrow">NOS COMMERÇANTS</p><h2>Explorez les boutiques</h2></div><span id="shopCount" class="muted"></span></div>
       <div id="shops" class="shop-grid"><p class="muted">Chargement des boutiques…</p></div>
     </section>
-    <section class="section listings-section">
+    <section id="listings" class="section listings-section">
       <div class="section-heading"><div><p class="eyebrow">LE CATALOGUE</p><h2 id="listingHeading">Produits disponibles</h2></div><span id="listingCount" class="muted"></span></div>
       <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
     </section>
@@ -56,14 +76,15 @@
         </form>
       </div>
     </section>
-    <section class="section tracking-section">
+    <section id="trackingSection" class="section tracking-section">
       <h2>Suivre une demande</h2>
       <form id="trackingForm" class="tracking-form"><input id="trackingToken" placeholder="Votre code de suivi" required><button type="submit">Consulter</button></form>
       <div id="trackingResults" aria-live="polite"></div>
     </section>
+    <section class="seller-invitation"><div><p class="eyebrow">VOUS ÊTES COMMERÇANT ?</p><h2>Votre boutique mérite sa place sur le marché.</h2><p>Créez votre vitrine, choisissez les produits à publier et recevez les demandes de vos clients depuis votre espace ISMAGLOBAL.</p></div><a href="/market/manage">Ouvrir mon espace vendeur <span>→</span></a></section>
     <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
   </main>
-  <footer><span>© ISMAGLOBAL MARKET</span><span>Votre gestion, notre vision globale.</span><a href="/">Accès entreprise</a></footer>
+  <footer><a class="footer-brand" href="/market">ISMAGLOBAL <b>MARKET</b></a><span>Votre gestion, notre vision globale.</span><div><a href="#home">Accueil</a><a href="/market/manage">Espace vendeur</a><a href="/">ISMAGLOBAL Gestion</a></div><small>© 2026 ISMAGLOBAL MARKET · Guinée</small></footer>
   <script src="/market.js" defer></script>
 </body>
 </html>
