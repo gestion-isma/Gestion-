@@ -28,6 +28,9 @@ CREATE INDEX IF NOT EXISTS market_orders_company_status_idx
 CREATE INDEX IF NOT EXISTS market_orders_tracking_idx
   ON market_orders(tracking_token_hash);
 
+CREATE UNIQUE INDEX IF NOT EXISTS market_listings_company_id_id_unique_idx
+  ON market_listings(company_id,id);
+
 CREATE TABLE IF NOT EXISTS market_order_items (
   id BIGSERIAL PRIMARY KEY,
   company_id INTEGER NOT NULL,
@@ -42,7 +45,9 @@ CREATE TABLE IF NOT EXISTS market_order_items (
   CONSTRAINT market_order_items_order_fk
     FOREIGN KEY(company_id,order_id) REFERENCES market_orders(company_id,id) ON DELETE CASCADE,
   CONSTRAINT market_order_items_product_fk
-    FOREIGN KEY(company_id,product_id) REFERENCES products(company_id,id) ON DELETE RESTRICT
+    FOREIGN KEY(company_id,product_id) REFERENCES products(company_id,id) ON DELETE RESTRICT,
+  CONSTRAINT market_order_items_listing_fk
+    FOREIGN KEY(company_id,listing_id) REFERENCES market_listings(company_id,id) ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS market_order_items_order_idx
