@@ -28,7 +28,7 @@ const checks = [
   ["la restauration et son journal sont dans la transaction d'annulation", cancellation.includes("BEGIN") && cancellation.includes("COMMIT") && cancellation.indexOf("movement_type,quantity,note,created_by") < cancellation.indexOf("COMMIT")],
   ["les ajustements conservent un mouvement de stock", adjustment.includes("movement_type,quantity,note,created_by") && adjustment.includes("'adjustment'")],
   ["le catalogue ne modifie pas directement les quantités", !/\bSET\s+stock\s*=/.test(productUpdate)],
-  ["l'interface reconnaît les retours et annulations", app.includes("return:'Retour'")]
+  ["l'interface reconnaît les retours et annulations", app.includes("return:'Retour / annulation'") && app.includes("opening_balance:'Stock initial'")]
 ];
 
 const failed = checks.filter(([, ok]) => !ok);
