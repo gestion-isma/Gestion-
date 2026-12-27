@@ -27,6 +27,15 @@
     materials_delivery:[["delivery_required","Livraison nécessaire","checkbox"],["weight","Poids / volume","text"]],
     labor_services:[["labor_type","Type de main-d’œuvre","text"],["service_duration","Durée estimée (heures)","number"]]
   };
+  const universalUnitPresets=[
+    {label:"Carton de 24 pièces",base:"Pièce",purchase:"Carton",purchaseFactor:24,sale:"Pièce",saleFactor:1,extra:"Demi-carton=12"},
+    {label:"Sac de 50 kg",base:"kg",purchase:"Sac",purchaseFactor:50,sale:"kg",saleFactor:1,extra:"Tonne=1000"},
+    {label:"Bidon de 20 litres",base:"Litre",purchase:"Bidon",purchaseFactor:20,sale:"Litre",saleFactor:1,extra:"Demi-bidon=10"},
+    {label:"Rouleau de 100 mètres",base:"Mètre",purchase:"Rouleau",purchaseFactor:100,sale:"Mètre",saleFactor:1,extra:"Demi-rouleau=50"},
+    {label:"Paquet de 10 m²",base:"m²",purchase:"Paquet",purchaseFactor:10,sale:"m²",saleFactor:1,extra:"Demi-paquet=5"},
+    {label:"Palette de 40 sacs",base:"Sac",purchase:"Palette",purchaseFactor:40,sale:"Sac",saleFactor:1,extra:"Demi-palette=20"},
+    {label:"Tonne de 1 000 kg",base:"kg",purchase:"Tonne",purchaseFactor:1000,sale:"kg",saleFactor:1,extra:"Quintal=100"}
+  ];
   const unitPresets={
     food_retail:[
       {label:"Carton de 24 bouteilles",base:"Bouteille",purchase:"Carton",purchaseFactor:24,sale:"Bouteille",saleFactor:1,extra:"Pack=6"},
@@ -58,7 +67,7 @@
   };
   window.renderProductUnitSuggestions=function(root,sector,form){
     if(!root||!form)return;
-    const presets=unitPresets[sector]||unitPresets.general;
+    const presets=[...(unitPresets[sector]||unitPresets.general),...universalUnitPresets];
     root.innerHTML='<p class="muted">Exemples adaptés à votre secteur. Choisissez un modèle puis ajustez les quantités selon votre fournisseur.</p>'+presets.map((preset,index)=>'<button type="button" class="secondary small product-unit-preset" data-unit-preset="'+index+'">'+preset.label+'</button>').join(' ');
     root.querySelectorAll('[data-unit-preset]').forEach(button=>button.addEventListener('click',()=>{
       const preset=presets[Number(button.dataset.unitPreset)];if(!preset)return;
