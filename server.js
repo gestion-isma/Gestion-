@@ -273,9 +273,17 @@ const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me'
 ]);
+function isPublicMarketplacePath(requestPath) {
+  return requestPath === '/api/market/shops' ||
+    requestPath === '/api/market/listings' ||
+    requestPath === '/api/market/orders' ||
+    /^\\/api\\/market\\/shops\\/[^/]+$/.test(requestPath) ||
+    /^\\/api\\/market\\/listings\\/\\d+\\/image$/.test(requestPath) ||
+    /^\\/api\\/market\\/orders\\/track\\/[^/]+$/.test(requestPath);
+}
 app.use('/api', (req, res, next) => {
   const requestPath = String(req.originalUrl || req.path).split('?')[0];
-  if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || requestPath.startsWith('/api/platform/')) return next();
+  if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || isPublicMarketplacePath(requestPath) || requestPath.startsWith('/api/platform/')) return next();
   return requireAuth(req, res, next);
 });
 const companyId = (req) => req.session.user.companyId;
