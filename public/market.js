@@ -11,6 +11,9 @@ function saveCart(){try{localStorage.setItem("ismaglobalMarketCart",JSON.stringi
 async function getJson(url){const response=await fetch(url,{headers:{Accept:"application/json"},credentials:"omit"});if(!response.ok)throw new Error("Chargement impossible ("+response.status+")");return response.json();}
 async function sendJson(url,body){const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"omit",body:JSON.stringify(body)});let data={};try{data=await response.json();}catch(_){}if(!response.ok)throw new Error(data.error||"Envoi impossible ("+response.status+")");return data;}
 
+async function shareMarket(){const url=window.location.origin+"/market";const shareData={title:"ISMAGLOBAL MARKET",text:"Découvrez librement les boutiques, produits et services sur ISMAGLOBAL MARKET.",url};try{if(navigator.share){await navigator.share(shareData);$("marketStatus").textContent="Merci d’avoir partagé ISMAGLOBAL MARKET.";}else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);$("marketStatus").textContent="Lien ISMAGLOBAL MARKET copié. Vous pouvez le partager.";}else{const field=document.createElement("textarea");field.value=url;field.setAttribute("readonly","");field.style.position="absolute";field.style.left="-9999px";document.body.appendChild(field);field.select();const copied=document.execCommand("copy");field.remove();$("marketStatus").textContent=copied?"Lien ISMAGLOBAL MARKET copié.":"Copiez ce lien : "+url;}}catch(error){if(error.name!=="AbortError")$("marketStatus").textContent="Partage indisponible. Lien : "+url;}}
+$("marketShareButton")?.addEventListener("click",shareMarket);
+
 function customerStatus(message,isError=false){const el=$("customerAccountStatus");if(el){el.textContent=message||"";el.classList.toggle("error",Boolean(isError));}}
 function renderCustomerProfile(customer){
   currentCustomerAccount=customer;
