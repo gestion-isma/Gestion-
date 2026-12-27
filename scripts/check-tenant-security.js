@@ -18,6 +18,8 @@ const checks = [
   ["appartenance à l’espace vérifiée en base", /LEFT JOIN personal_account_memberships m[\s\S]{0,250}m\.user_id = u\.id/.test(server) && /m\.active AS membership_active/.test(server)],
   ["changement d’espace protégé par l’appartenance au compte", /app\.post\("\/api\/account\/workspaces\/switch"[\s\S]{0,1800}WHERE m\.personal_account_id=\$1 AND m\.company_id=\$2 AND m\.active=TRUE/.test(server)],
   ["désactivation des sessions des comptes suspendus", /req\.session\.destroy\(\(\)\s*=>\s*\{\}\)/.test(server)],
+  ["liste des sessions compare l'identifiant bigint du compte avec un cast explicite", /app\.get\('\/api\/security\/sessions'[\s\S]{0,900}personal_account_id=\$2::bigint/.test(server) && /sess->'user'->>'accountId'=\$2::text/.test(server)],
+  ["révocation des sessions conserve le contrôle du compte personnel", /app\.delete\('\/api\/security\/sessions\/:sid'[\s\S]{0,900}personal_account_id=\$2::bigint/.test(server)],
   ["permissions personnalisées liées à company_id", /FROM role_permissions WHERE company_id=\$1 AND role=\$2/.test(server)],
   ["permissions refusées par défaut", /return res\.status\(403\)\.json\(\{error:'Votre rôle ne possède pas cette permission\.'/ .test(server)],
   ["contrôle central relu en base à chaque requête", /SELECT active,is_platform_admin,platform_admin_type FROM users WHERE id=\$1/.test(server)],
