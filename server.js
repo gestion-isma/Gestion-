@@ -1164,7 +1164,21 @@ app.post("/api/market/orders", async (req,res) => {
     res.status(201).json({orders,trackingToken,confirmationRequired:true});
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
-    if(error.code==="23505")return res.status(409).json({error:"Cette commande est déjà en cours de traitement. Consultez son suivi."});
+    if(error.code==="23505"){
+      const existing=await client.query(
+        "SELECT id,company_id,status,subtotal_gnf,created_at,request_fingerprint FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2 ORDER BY id",
+        [checkoutKey,trackingHash]
+      ).catch(()=>({rows:[]}));
+      if(existing.rows.length){
+        if(existing.rows.some(row=>row.request_fingerprint!==requestFingerprint))
+          return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});
+        return res.json({
+          orders:existing.rows.map(({id,company_id,status,subtotal_gnf,created_at})=>({id,company_id,status,subtotal_gnf,created_at})),
+          trackingToken,duplicate:true
+        });
+      }
+      return res.status(409).json({error:"Cette commande est déjà en cours de traitement. Consultez son suivi."});
+    }
     if(error.message&&/panier|Stock insuffisant|prix public|variantes|IMEI|numéro de série|quantité|commande|boutique|livraison|retrait/i.test(error.message))return res.status(400).json({error:error.message});
     console.error("Marketplace order:",error);
     res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
