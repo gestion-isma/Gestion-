@@ -7,6 +7,7 @@ const client = fs.readFileSync("public/market.js", "utf8");
 const styles = fs.readFileSync("public/market.css", "utf8");
 const managePage = fs.readFileSync("public/market-manage.html", "utf8");
 const manageClient = fs.readFileSync("public/market-manage.js", "utf8");
+const orderMigration = fs.readFileSync("migrations/1008_marketplace_orders.sql", "utf8");
 const required = [
   'app.get("/api/market/shops"',
   'app.get("/api/market/shops/:slug"',
@@ -16,6 +17,10 @@ const required = [
   'app.put("/api/market/manage/storefront", requirePermission("market.manage")',
   'app.put("/api/market/manage/listings/:productId", requirePermission("market.manage")',
   'app.get("/market/manage"',
+  'app.post("/api/market/orders"',
+  'app.get("/api/market/orders/track/:token"',
+  'app.get("/api/market/manage/orders",requirePermission("market.manage")',
+  'app.put("/api/market/manage/orders/:orderId",requirePermission("market.manage")',
   "s.public_enabled=TRUE",
   "l.public_enabled=TRUE AND l.status='published'",
   "p.deleted_at IS NULL AND p.stock>0",
@@ -33,4 +38,11 @@ assert(client.includes('credentials:"omit"'), "Public marketplace requests must 
 assert(styles.includes("@media(max-width:520px)"), "Mobile responsive layout missing");
 assert(managePage.includes("storeForm") && managePage.includes("manageProducts"), "Company storefront manager UI missing");
 assert(manageClient.includes("/api/market/manage/storefront") && manageClient.includes("/api/market/manage/listings/"), "Company storefront manager API integration missing");
+assert(page.includes('id="checkoutForm"') && page.includes('id="trackingForm"'), "Customer checkout and tracking UI missing");
+assert(client.includes("/api/market/orders") && client.includes("/api/market/orders/track/"), "Customer checkout and tracking integration missing");
+assert(client.includes("ismaglobalMarketCart") && client.includes("ismaglobalMarketCheckoutAttempt"), "Cart persistence and checkout retry safety missing");
+assert(managePage.includes('id="marketOrders"') && manageClient.includes("/api/market/manage/orders"), "Merchant order inbox missing");
+assert(orderMigration.includes("UNIQUE(company_id,checkout_key)") && orderMigration.includes("FOREIGN KEY(company_id,product_id)"), "Tenant-scoped order and idempotency constraints missing");
+assert(server.includes("confirmationRequired:true") && server.includes('consumeAuthRateLimit("market-checkout-ip"'), "Checkout confirmation and rate limiting missing");
+assert(orderMigration.includes("status IN ('pending','contacted','declined','cancelled','completed')"), "Order status constraint missing");
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
