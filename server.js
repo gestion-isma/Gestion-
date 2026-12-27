@@ -272,7 +272,8 @@ const requireAuth = async (req, res, next) => {
 const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me', '/api/customer/register',
-  '/api/customer/me', '/api/customer/profile', '/api/customer/orders', '/api/customer/service-requests'
+  '/api/customer/me', '/api/customer/profile', '/api/customer/orders', '/api/customer/service-requests',
+  '/api/customer/market/orders', '/api/customer/market/service-requests'
 ]);
 function isPublicMarketplacePath(requestPath) {
   if (['/api/market/shops','/api/market/listings','/api/market/orders','/api/market/services','/api/market/service-requests'].includes(requestPath)) return true;
@@ -1226,7 +1227,7 @@ app.get("/api/market/services",async(req,res)=>{
     res.json({services:result.rows});
   }catch(error){console.error("Marketplace services:",error);res.status(500).json({error:"Impossible de charger les services."});}
 });
-app.post("/api/market/service-requests",async(req,res)=>{
+const createMarketServiceRequest=async(req,res)=>{
   const serviceId=Number(req.body?.serviceId),name=String(req.body?.customerName||"").trim().slice(0,120),
     phone=String(req.body?.customerPhone||"").trim().slice(0,40),message=String(req.body?.message||"").trim().slice(0,1200);
   if(!Number.isSafeInteger(serviceId)||serviceId<1||name.length<2||phone.length<6)
@@ -1246,7 +1247,10 @@ app.post("/api/market/service-requests",async(req,res)=>{
       [service.rows[0].company_id,customerAccountId,serviceId,name,phone,message]);
     res.status(201).json({request:result.rows[0],confirmationRequired:true});
   }catch(error){console.error("Marketplace service request:",error);res.status(500).json({error:"Impossible d'envoyer votre demande."});}
-});
+};
+app.post("/api/market/service-requests",createMarketServiceRequest);
+app.post("/api/customer/market/service-requests",requireCustomerAuth,createMarketServiceRequest);
+
 app.get("/api/market/manage/services",requirePermission("market.manage"),async(req,res)=>{
   try{
     const result=await pool.query("SELECT id,title,description,category,pricing_mode,price_gnf,public_enabled,status FROM market_services WHERE company_id=$1 ORDER BY updated_at DESC",[companyId(req)]);
@@ -1301,7 +1305,7 @@ app.put("/api/market/manage/service-requests/:requestId",requirePermission("mark
 });
 
 // Commandes MARKET : une commande distincte par entreprise, sans paiement ni mouvement de stock à cette étape.
-app.post("/api/market/orders", async (req,res) => {
+const createMarketOrders = async (req,res) => {
   const body=req.body||{};
   const checkoutKey=String(body.checkoutKey||"").trim();
   const trackingToken=String(body.trackingToken||"").trim();
@@ -1430,7 +1434,9 @@ app.post("/api/market/orders", async (req,res) => {
     console.error("Marketplace order:",error);
     res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
   }finally{client.release();}
-});
+};
+app.post("/api/market/orders",createMarketOrders);
+app.post("/api/customer/market/orders",requireCustomerAuth,createMarketOrders);
 
 app.get("/api/market/orders/track/:token",async(req,res)=>{
   const token=String(req.params.token||"");
