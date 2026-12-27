@@ -11,7 +11,7 @@
 <body>
   <header class="market-header">
     <a class="brand" href="/market" aria-label="Accueil ISMAGLOBAL MARKET"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><span class="market-brand-name">MARKET</span></a>
-    <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#productsSection">Produits</a><a href="#trackingSection">Suivre ma demande</a></nav>
+    <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#productsSection">Produits</a><a href="#servicesSection">Services</a><a href="#trackingSection">Suivre ma demande</a></nav>
     <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace vendeur ↗</a></div>
   </header>
   <main id="home">
@@ -60,7 +60,7 @@
       <div class="section-heading"><div><p class="eyebrow">LE CATALOGUE</p><h2 id="listingHeading">Produits disponibles</h2></div><span id="listingCount" class="muted"></span></div>
       <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
     </section>
-    <section class="section cart-section" id="cartSection">
+    <section id="servicesSection" class="section"><div class="section-heading"><div><p class="eyebrow">PRESTATIONS & SAVOIR-FAIRE</p><h2>Services disponibles</h2></div><span id="serviceCount" class="muted"></span></div><div id="marketServices" class="product-grid"><p class="muted">Chargement des services…</p></div><form id="serviceRequestForm" class="checkout-form" hidden><h3>Demander un renseignement ou un devis</h3><input id="requestedServiceId" type="hidden"><p id="requestedServiceTitle" class="muted"></p><label>Votre nom<input id="serviceCustomerName" required maxlength="120"></label><label>Téléphone<input id="serviceCustomerPhone" required maxlength="40" placeholder="+224…"></label><label>Votre besoin<textarea id="serviceCustomerMessage" rows="3" maxlength="1200" placeholder="Décrivez votre besoin, le lieu ou la période souhaitée…"></textarea></label><button type="submit">Envoyer ma demande</button><p class="checkout-note">Votre demande sera transmise au prestataire. Aucun paiement ni réservation automatique n’est effectué.</p></form></section><section class="section cart-section" id="cartSection">
       <div class="section-heading"><div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mon panier <span id="cartCount" class="cart-count">0</span></h2></div></div>
       <div class="cart-layout">
         <div id="cartItems" class="cart-items"><p class="muted">Votre panier est vide.</p></div>

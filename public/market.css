@@ -12,3 +12,17 @@
 
 /* Mise en avant des annonces */
 .product-card.is-featured{border-color:#e6b77e;box-shadow:0 8px 24px #b66b1b14}.market-featured-label{display:inline-block;margin:0 0 7px;padding:4px 8px;border-radius:20px;background:#fff1df;color:#a95e19;font-size:10px;font-weight:800}
+
+/* Services MARKET : cartes distinctes des produits physiques. */
+.service-card{display:flex;gap:16px;align-items:flex-start;padding:20px;border:1px solid #e2e8f0;border-radius:18px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.05)}
+.service-symbol{width:48px;height:48px;flex:0 0 48px;border-radius:14px;display:grid;place-items:center;background:#fff2e8;color:#d97706;font-size:24px}
+.service-content{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.service-category{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+.service-content h3{margin:0;font-size:18px;color:#142b45}
+.service-content p{margin:0;color:#64748b;line-height:1.5}
+.service-price{font-size:17px;color:#d97706}
+.service-content small{color:#64748b}
+.service-content button{margin-top:6px;border:0;border-radius:10px;background:#142b45;color:white;padding:11px 14px;font-weight:700;cursor:pointer}
+#serviceRequestForm{max-width:620px;margin:24px auto;padding:22px;border:1px solid #e2e8f0;border-radius:18px;background:#fff}
+#serviceRequestForm[hidden]{display:none}
+@media(max-width:600px){.service-card{padding:15px;gap:12px}.service-symbol{width:40px;height:40px;flex-basis:40px}}

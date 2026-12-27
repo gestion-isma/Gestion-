@@ -274,7 +274,7 @@ const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/login', '/api/logout', '/api/me'
 ]);
 function isPublicMarketplacePath(requestPath) {
-  if (['/api/market/shops','/api/market/listings','/api/market/orders'].includes(requestPath)) return true;
+  if (['/api/market/shops','/api/market/listings','/api/market/orders','/api/market/services','/api/market/service-requests'].includes(requestPath)) return true;
   const parts=requestPath.split('/');
   if(parts.length===5&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='shops'&&parts[4].length>0)return true;
   if(parts.length===6&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='listings'&&
@@ -1068,6 +1068,94 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
     console.error("Marketplace listing save:",error);
     res.status(500).json({error:"Impossible d'enregistrer cette publication."});
   }
+});
+
+// Services MARKET : prestations indépendantes du catalogue physique et sans incidence sur le stock.
+app.get("/api/market/services",async(req,res)=>{
+  const q=String(req.query.q||"").trim().slice(0,100),city=String(req.query.city||"").trim().slice(0,80),shop=String(req.query.shop||"").trim().toLowerCase().slice(0,80);
+  try{
+    const result=await pool.query(`
+      SELECT s.id,s.title,s.description,s.category,s.pricing_mode,s.price_gnf,
+             f.slug AS shop_slug,COALESCE(NULLIF(f.display_name,''),c.name) AS shop_name,f.city,c.business_type
+      FROM market_services s JOIN companies c ON c.id=s.company_id AND c.status='active'
+      LEFT JOIN company_storefronts f ON f.company_id=s.company_id AND f.public_enabled=TRUE
+      WHERE s.public_enabled=TRUE AND s.status='published'
+        AND ($1='' OR (s.title ILIKE '%'||$1||'%' OR s.description ILIKE '%'||$1||'%' OR s.category ILIKE '%'||$1||'%'))
+        AND ($2='' OR COALESCE(f.city,'') ILIKE '%'||$2||'%')
+        AND ($3='' OR f.slug=$3)
+      ORDER BY s.updated_at DESC LIMIT 100
+    `,[q,city,shop]);
+    res.set("Cache-Control","public, max-age=20, stale-while-revalidate=40");
+    res.json({services:result.rows});
+  }catch(error){console.error("Marketplace services:",error);res.status(500).json({error:"Impossible de charger les services."});}
+});
+app.post("/api/market/service-requests",async(req,res)=>{
+  const serviceId=Number(req.body?.serviceId),name=String(req.body?.customerName||"").trim().slice(0,120),
+    phone=String(req.body?.customerPhone||"").trim().slice(0,40),message=String(req.body?.message||"").trim().slice(0,1200);
+  if(!Number.isSafeInteger(serviceId)||serviceId<1||name.length<2||phone.length<6)
+    return res.status(400).json({error:"Indiquez le service, votre nom et un téléphone valide."});
+  try{
+    const rate=await consumeAuthRateLimit("market-service-request-ip",String(req.ip||req.socket?.remoteAddress||"unknown"),8,900);
+    if(!rate.allowed)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
+    const service=await pool.query("SELECT id,company_id FROM market_services WHERE id=$1 AND public_enabled=TRUE AND status='published'",[serviceId]);
+    if(!service.rowCount)return res.status(404).json({error:"Ce service n'est plus disponible."});
+    const result=await pool.query(`INSERT INTO market_service_requests(company_id,service_id,customer_name,customer_phone,customer_message)
+      VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at`,
+      [service.rows[0].company_id,serviceId,name,phone,message]);
+    res.status(201).json({request:result.rows[0],confirmationRequired:true});
+  }catch(error){console.error("Marketplace service request:",error);res.status(500).json({error:"Impossible d'envoyer votre demande."});}
+});
+app.get("/api/market/manage/services",requirePermission("market.manage"),async(req,res)=>{
+  try{
+    const result=await pool.query("SELECT id,title,description,category,pricing_mode,price_gnf,public_enabled,status FROM market_services WHERE company_id=$1 ORDER BY updated_at DESC",[companyId(req)]);
+    res.set("Cache-Control","no-store");res.json({services:result.rows});
+  }catch(error){console.error("Market manage services:",error);res.status(500).json({error:"Impossible de charger vos services."});}
+});
+app.post("/api/market/manage/services",requirePermission("market.manage"),async(req,res)=>{
+  const b=req.body||{},title=String(b.title||"").trim().slice(0,160),description=String(b.description||"").trim().slice(0,1200),
+    category=String(b.category||"Service").trim().slice(0,100)||"Service",mode=String(b.pricingMode||"quote"),
+    price=b.priceGnf===""||b.priceGnf===null||b.priceGnf===undefined?null:Number(b.priceGnf),publish=b.publish===true;
+  if(title.length<2||!["fixed","from","quote"].includes(mode)||(mode!=="quote"&&(!Number.isSafeInteger(price)||price<0)))
+    return res.status(400).json({error:"Vérifiez le titre et le tarif du service."});
+  try{
+    const r=await pool.query(`INSERT INTO market_services(company_id,title,description,category,pricing_mode,price_gnf,public_enabled,status)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [companyId(req),title,description,category,mode,price,publish,publish?"published":"draft"]);
+    res.status(201).json({service:r.rows[0]});
+  }catch(error){console.error("Market service create:",error);res.status(500).json({error:"Impossible d'enregistrer ce service."});}
+});
+app.put("/api/market/manage/services/:serviceId",requirePermission("market.manage"),async(req,res)=>{
+  const id=Number(req.params.serviceId),b=req.body||{},title=String(b.title||"").trim().slice(0,160),
+    description=String(b.description||"").trim().slice(0,1200),category=String(b.category||"Service").trim().slice(0,100)||"Service",
+    mode=String(b.pricingMode||"quote"),price=b.priceGnf===""||b.priceGnf===null||b.priceGnf===undefined?null:Number(b.priceGnf),publish=b.publish===true;
+  if(!Number.isSafeInteger(id)||id<1||title.length<2||!["fixed","from","quote"].includes(mode)||(mode!=="quote"&&(!Number.isSafeInteger(price)||price<0)))
+    return res.status(400).json({error:"Vérifiez les informations du service."});
+  try{
+    const r=await pool.query(`UPDATE market_services SET title=$1,description=$2,category=$3,pricing_mode=$4,price_gnf=$5,
+      public_enabled=$6,status=$7,updated_at=NOW() WHERE id=$8 AND company_id=$9 RETURNING *`,
+      [title,description,category,mode,price,publish,publish?"published":"draft",id,companyId(req)]);
+    if(!r.rowCount)return res.status(404).json({error:"Service introuvable dans votre entreprise."});
+    res.json({service:r.rows[0]});
+  }catch(error){console.error("Market service update:",error);res.status(500).json({error:"Impossible de modifier ce service."});}
+});
+app.get("/api/market/manage/service-requests",requirePermission("market.manage"),async(req,res)=>{
+  try{
+    const r=await pool.query(`SELECT r.id,r.service_id,r.customer_name,r.customer_phone,r.customer_message,r.status,r.merchant_note,r.created_at,s.title AS service_title
+      FROM market_service_requests r JOIN market_services s ON s.id=r.service_id AND s.company_id=r.company_id
+      WHERE r.company_id=$1 ORDER BY r.created_at DESC LIMIT 200`,[companyId(req)]);
+    res.set("Cache-Control","no-store");res.json({requests:r.rows});
+  }catch(error){console.error("Market service requests:",error);res.status(500).json({error:"Impossible de charger les demandes de services."});}
+});
+app.put("/api/market/manage/service-requests/:requestId",requirePermission("market.manage"),async(req,res)=>{
+  const id=Number(req.params.requestId),status=String(req.body?.status||""),note=String(req.body?.note||"").trim().slice(0,1000);
+  if(!Number.isSafeInteger(id)||id<1||!["contacted","quoted","declined","completed"].includes(status))
+    return res.status(400).json({error:"Statut de demande invalide."});
+  try{
+    const r=await pool.query("UPDATE market_service_requests SET status=$1,merchant_note=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4 RETURNING id,status",
+      [status,note,id,companyId(req)]);
+    if(!r.rowCount)return res.status(404).json({error:"Demande introuvable dans votre entreprise."});
+    res.json({request:r.rows[0]});
+  }catch(error){console.error("Market service request update:",error);res.status(500).json({error:"Impossible de mettre à jour la demande."});}
 });
 
 // Commandes MARKET : une commande distincte par entreprise, sans paiement ni mouvement de stock à cette étape.
