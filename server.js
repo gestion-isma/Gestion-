@@ -840,6 +840,133 @@ app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) 
   }
 });
 
+// Catalogue public ISMAGLOBAL MARKET : seules les fiches publiées volontairement sont visibles.
+app.get("/api/market/shops", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
+             s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
+             c.business_type,
+             COUNT(l.id)::int AS published_products
+      FROM company_storefronts s
+      JOIN companies c ON c.id=s.company_id AND c.status='active'
+      LEFT JOIN market_listings l ON l.company_id=s.company_id
+        AND l.public_enabled=TRUE AND l.status='published'
+      WHERE s.public_enabled=TRUE
+      GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
+               s.public_address,s.delivery_available,s.pickup_available,c.business_type
+      ORDER BY name
+      LIMIT 100
+    `);
+    res.set("Cache-Control","public, max-age=30, stale-while-revalidate=60");
+    res.json({shops:result.rows});
+  } catch (error) {
+    console.error("Marketplace shops:",error);
+    res.status(500).json({error:"Impossible de charger les boutiques publiques."});
+  }
+});
+
+app.get("/api/market/shops/:slug", async (req,res) => {
+  const slug=String(req.params.slug||"").trim().toLowerCase();
+  try {
+    const result=await pool.query(`
+      SELECT s.company_id,s.slug,COALESCE(NULLIF(s.display_name,''),c.name) AS name,
+             s.description,s.contact_phone,s.public_address,s.city,
+             s.delivery_available,s.pickup_available,c.business_type
+      FROM company_storefronts s
+      JOIN companies c ON c.id=s.company_id AND c.status='active'
+      WHERE s.slug=$1 AND s.public_enabled=TRUE
+    `,[slug]);
+    if(!result.rowCount)return res.status(404).json({error:"Boutique introuvable."});
+    const shop=result.rows[0];
+    const products=await pool.query(`
+      SELECT l.id,p.id AS product_id,l.public_title,l.public_description,
+             COALESCE(l.public_category,p.category) AS category,
+             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
+             p.stock,p.product_code,p.sku,
+             (SELECT pi.id FROM product_images pi
+              WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+              ORDER BY pi.id LIMIT 1) AS primary_image_id
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL AND p.stock>0
+      ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
+      LIMIT 200
+    `,[shop.company_id]);
+    delete shop.company_id;
+    res.set("Cache-Control","public, max-age=20, stale-while-revalidate=40");
+    res.json({shop,products:products.rows});
+  } catch(error) {
+    console.error("Marketplace storefront:",error);
+    res.status(500).json({error:"Impossible de charger cette boutique."});
+  }
+});
+
+app.get("/api/market/listings", async (req,res) => {
+  const q=String(req.query.q||"").trim().slice(0,100);
+  const sector=String(req.query.sector||"").trim().slice(0,40);
+  const city=String(req.query.city||"").trim().slice(0,80);
+  const limit=Math.min(60,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+  const offset=Math.min(10000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
+  try {
+    const result=await pool.query(`
+      SELECT l.id,l.public_title,l.public_description,
+             COALESCE(l.public_category,p.category) AS category,
+             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
+             p.stock,p.product_code,p.sku,
+             s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
+             s.city,c.business_type,
+             (SELECT pi.id FROM product_images pi
+              WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+              ORDER BY pi.id LIMIT 1) AS primary_image_id
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
+      WHERE l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL AND p.stock>0
+        AND ($1='' OR (COALESCE(l.public_title,p.name) ILIKE '%'||$1||'%'
+          OR COALESCE(l.public_description,'') ILIKE '%'||$1||'%'
+          OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
+        AND ($2='' OR c.business_type=$2)
+        AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
+      ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
+      LIMIT $4 OFFSET $5
+    `,[q,sector,city,limit,offset]);
+    res.set("Cache-Control","public, max-age=15, stale-while-revalidate=30");
+    res.json({listings:result.rows,limit,offset});
+  } catch(error) {
+    console.error("Marketplace listings:",error);
+    res.status(500).json({error:"Impossible de charger les produits publics."});
+  }
+});
+
+// Une photo du catalogue n'est publique que si le produit est actuellement publié.
+app.get("/api/market/listings/:listingId/image", async (req,res) => {
+  const listingId=Number(req.params.listingId);
+  if(!Number.isSafeInteger(listingId)||listingId<1)return res.status(400).end();
+  try {
+    const result=await pool.query(`
+      SELECT pi.mime_type,pi.image_data
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
+      WHERE l.id=$1 AND l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL
+      ORDER BY pi.id LIMIT 1
+    `,[listingId]);
+    if(!result.rowCount)return res.status(404).end();
+    res.set("Cache-Control","public, max-age=300");
+    res.type(result.rows[0].mime_type).send(result.rows[0].image_data);
+  } catch(error) {
+    console.error("Marketplace product image:",error);
+    res.status(500).end();
+  }
+});
+
 app.get("/api/products", requirePermission("products.view"), async (req, res) => {
   try {
     const result = await pool.query(`SELECT p.*,
