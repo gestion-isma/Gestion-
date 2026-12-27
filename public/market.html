@@ -4,15 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#142b45">
-  <meta name="description" content="Découvrez les boutiques et produits disponibles sur ISMAGLOBAL MARKET.">
+  <meta name="description" content="Explorez librement ISMAGLOBAL MARKET : produits, boutiques et services des commerces participants en Guinée. Consultez le catalogue sans créer de compte.">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://gestion-p5z4.onrender.com/market">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_GN">
+  <meta property="og:site_name" content="ISMAGLOBAL MARKET">
+  <meta property="og:title" content="ISMAGLOBAL MARKET — Le marché en ligne des commerces">
+  <meta property="og:description" content="Découvrez des boutiques, produits et services en Guinée. Parcourez librement le marché, sans inscription obligatoire.">
+  <meta property="og:url" content="https://gestion-p5z4.onrender.com/market">
+  <meta name="twitter:card" content="summary">
   <link rel="stylesheet" href="/market.css">
-  <title>ISMAGLOBAL MARKET — Trouvez vos produits</title>
+  <title>ISMAGLOBAL MARKET — Boutiques, produits et services en Guinée</title>
 </head>
 <body>
   <header class="market-header">
     <a class="brand" href="/market" aria-label="Accueil ISMAGLOBAL MARKET"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><span class="market-brand-name">MARKET</span></a>
     <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#productsSection">Produits</a><a href="#servicesSection">Services</a><a href="#trackingSection">Suivre ma demande</a></nav>
-    <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><a class="business-link" href="#customerAccountSection">Compte client</a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace vendeur ↗</a></div>
+    <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><button id="marketShareButton" class="market-share-button" type="button">Partager le marché ↗</button><a class="business-link" href="#customerAccountSection">Compte client</a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace entreprise ↗</a></div>
   </header>
   <main id="home">
     <section class="hero">
@@ -21,7 +30,7 @@
         <h1 id="heroTitle">Vos achats, vos boutiques,<br><em>tout au même endroit.</em></h1>
         <p class="hero-copy">Découvrez les commerces près de chez vous, trouvez les bons produits et envoyez vos demandes directement aux vendeurs.</p>
         <div class="hero-actions"><a href="#productsSection" class="hero-primary">Explorer les produits <span>→</span></a><a href="#shopSection" class="hero-secondary">Découvrir les boutiques</a></div>
-        <div class="hero-trust"><span>✓ Boutiques identifiées</span><span>✓ Prix affichés en GNF</span><span>✓ Contact direct avec les vendeurs</span></div>
+        <div class="hero-trust"><span>✓ Boutiques identifiées</span><span>✓ Prix affichés en GNF</span><span>✓ Contact direct avec les vendeurs</span></div><p class="market-open-access"><strong>Accès libre :</strong> explorez les boutiques, produits et services sans créer de compte. Un compte client est facultatif pour retrouver vos demandes.</p>
       </div>
       <div class="hero-visual" aria-hidden="true"><div class="market-orbit orbit-one"></div><div class="market-orbit orbit-two"></div><div class="market-showcase"><div class="showcase-top"><span>ISMAGLOBAL</span><b>MARKET</b></div><div class="showcase-bag">▧</div><div class="showcase-caption"><b>Le commerce guinéen</b><span>Des boutiques. Des produits. Un seul marché.</span></div><div class="showcase-tags"><i>Mode</i><i>Alimentation</i><i>Électronique</i></div></div></div>
       <form id="searchForm" class="search-panel">
@@ -107,10 +116,10 @@
       </div>
       <p id="customerAccountStatus" class="status" role="status" aria-live="polite"></p>
     </section>
-        <section class="seller-invitation"><div><p class="eyebrow">VOUS ÊTES COMMERÇANT ?</p><h2>Votre boutique mérite sa place sur le marché.</h2><p>Créez votre vitrine, choisissez les produits à publier et recevez les demandes de vos clients depuis votre espace ISMAGLOBAL.</p></div><a href="/market/manage">Ouvrir mon espace vendeur <span>→</span></a></section>
+        <section class="seller-invitation"><div><p class="eyebrow">VOUS ÊTES DÉJÀ INSCRIT SUR ISMAGLOBAL ?</p><h2>Présentez votre commerce sur ISMAGLOBAL MARKET.</h2><p>La création et la gestion d’une vitrine sont réservées aux entreprises disposant déjà d’un compte professionnel ISMAGLOBAL actif. Connectez-vous avec ce compte pour publier vos produits et services. Les visiteurs peuvent continuer à explorer le marché librement, sans inscription.</p></div><a href="/market/manage">Accéder à mon espace entreprise <span>→</span></a></section>
     <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
   </main>
-  <footer><a class="footer-brand" href="/market">ISMAGLOBAL <b>MARKET</b></a><span>Votre gestion, notre vision globale.</span><div><a href="#home">Accueil</a><a href="/market/manage">Espace vendeur</a><a href="/">ISMAGLOBAL Gestion</a></div><small>© 2026 ISMAGLOBAL MARKET · Guinée</small></footer>
+  <footer><a class="footer-brand" href="/market">ISMAGLOBAL <b>MARKET</b></a><span>Votre gestion, notre vision globale.</span><div><a href="#home">Accueil</a><a href="#customerAccountSection">Compte client</a><a href="/market/manage">Espace entreprise</a><a href="/">ISMAGLOBAL Gestion</a></div><small>© 2026 ISMAGLOBAL MARKET · Guinée</small></footer>
   <script src="/market.js" defer></script>
 </body>
 </html>

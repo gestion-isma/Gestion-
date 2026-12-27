@@ -45,3 +45,10 @@
 .customer-history-item ul{margin:4px 0;padding-left:18px;color:#50647a;font-size:13px}
 #customerAccountStatus{margin-top:12px}
 @media(max-width:700px){.customer-auth-grid,.customer-history-grid{grid-template-columns:1fr}.customer-profile-form{grid-template-columns:1fr}.customer-profile-head{align-items:flex-start;flex-direction:column}.customer-auth-card,.customer-profile-panel{padding:16px}}
+
+/* Accès public et partage du marché */
+.market-share-button{border:1px solid #d9e3ec;border-radius:9px;background:#fff;color:#1d4d73;padding:11px 13px;font:inherit;font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer}
+.market-share-button:hover{background:#edf4fa;border-color:#a9bfd2}
+.market-open-access{max-width:760px;margin:16px 0 0;padding:11px 14px;border-left:3px solid #ffc16f;border-radius:0 9px 9px 0;background:#ffffff12;color:#dbe8f2;font-size:12px;line-height:1.6}
+.market-open-access strong{color:#ffc16f}
+@media(max-width:650px){.market-header-actions{flex-wrap:wrap;justify-content:flex-end}.market-share-button{padding:9px 10px;font-size:10px}.market-header-actions .business-link{font-size:10px}.market-open-access{font-size:11px}}
