@@ -86,6 +86,9 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
   res.type("application/json").sendFile(assetLinksPath);
 });
 
+app.get("/market", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market.html")); });
+app.get("/market/manage", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market-manage.html")); });
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Portail de connexion séparé pour l’administration centrale. Les API restent protégées par requirePlatformAdmin.
@@ -270,9 +273,18 @@ const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
   '/api/login', '/api/logout', '/api/me'
 ]);
+function isPublicMarketplacePath(requestPath) {
+  if (['/api/market/shops','/api/market/listings','/api/market/orders'].includes(requestPath)) return true;
+  const parts=requestPath.split('/');
+  if(parts.length===5&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='shops'&&parts[4].length>0)return true;
+  if(parts.length===6&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='listings'&&
+    Number.isSafeInteger(Number(parts[4]))&&Number(parts[4])>0&&parts[5]==='image')return true;
+  return parts.length===6&&parts[1]==='api'&&parts[2]==='market'&&parts[3]==='orders'&&
+    parts[4]==='track'&&parts[5].length>0;
+}
 app.use('/api', (req, res, next) => {
   const requestPath = String(req.originalUrl || req.path).split('?')[0];
-  if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || requestPath.startsWith('/api/platform/')) return next();
+  if (API_ACCESS_EXEMPT_PATHS.has(requestPath) || isPublicMarketplacePath(requestPath) || requestPath.startsWith('/api/platform/')) return next();
   return requireAuth(req, res, next);
 });
 const companyId = (req) => req.session.user.companyId;
@@ -838,6 +850,407 @@ app.get("/api/dashboard", requirePermission("dashboard.view"), async (req, res) 
     console.error("Erreur tableau de bord :", error);
     res.status(500).json({ error: "Impossible de charger le tableau de bord." });
   }
+});
+
+// Catalogue public ISMAGLOBAL MARKET : seules les fiches publiées volontairement sont visibles.
+app.get("/api/market/shops", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
+             s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
+             c.business_type,
+             COUNT(p.id)::int AS published_products
+      FROM company_storefronts s
+      JOIN companies c ON c.id=s.company_id AND c.status='active'
+      LEFT JOIN market_listings l ON l.company_id=s.company_id
+        AND l.public_enabled=TRUE AND l.status='published'
+      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND p.stock>0
+      WHERE s.public_enabled=TRUE
+      GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
+               s.public_address,s.delivery_available,s.pickup_available,c.business_type
+      ORDER BY name
+      LIMIT 100
+    `);
+    res.set("Cache-Control","public, max-age=30, stale-while-revalidate=60");
+    res.json({shops:result.rows});
+  } catch (error) {
+    console.error("Marketplace shops:",error);
+    res.status(500).json({error:"Impossible de charger les boutiques publiques."});
+  }
+});
+
+app.get("/api/market/shops/:slug", async (req,res) => {
+  const slug=String(req.params.slug||"").trim().toLowerCase();
+  try {
+    const result=await pool.query(`
+      SELECT s.company_id,s.slug,COALESCE(NULLIF(s.display_name,''),c.name) AS name,
+             s.description,s.contact_phone,s.public_address,s.city,
+             s.delivery_available,s.pickup_available,c.business_type
+      FROM company_storefronts s
+      JOIN companies c ON c.id=s.company_id AND c.status='active'
+      WHERE s.slug=$1 AND s.public_enabled=TRUE
+    `,[slug]);
+    if(!result.rowCount)return res.status(404).json({error:"Boutique introuvable."});
+    const shop=result.rows[0];
+    const products=await pool.query(`
+      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
+             COALESCE(l.public_category,p.category) AS category,
+             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
+             p.stock,p.product_code,p.sku,
+             (SELECT pi.id FROM product_images pi
+              WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+              ORDER BY pi.id LIMIT 1) AS primary_image_id
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
+      WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL AND p.stock>0
+      ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
+      LIMIT 200
+    `,[shop.company_id]);
+    delete shop.company_id;
+    res.set("Cache-Control","public, max-age=20, stale-while-revalidate=40");
+    res.json({shop,products:products.rows});
+  } catch(error) {
+    console.error("Marketplace storefront:",error);
+    res.status(500).json({error:"Impossible de charger cette boutique."});
+  }
+});
+
+app.get("/api/market/listings", async (req,res) => {
+  const q=String(req.query.q||"").trim().slice(0,100);
+  const sector=String(req.query.sector||"").trim().slice(0,40);
+  const city=String(req.query.city||"").trim().slice(0,80);
+  const limit=Math.min(60,Math.max(1,Number.parseInt(req.query.limit,10)||30));
+  const offset=Math.min(10000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
+  try {
+    const result=await pool.query(`
+      SELECT l.id,COALESCE(l.public_title,p.name) AS title,l.public_description,
+             COALESCE(l.public_category,p.category) AS category,
+             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
+             p.stock,p.product_code,p.sku,
+             s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
+             s.city,c.business_type,
+             (SELECT pi.id FROM product_images pi
+              WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+              ORDER BY pi.id LIMIT 1) AS primary_image_id
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
+      WHERE l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL AND p.stock>0
+        AND ($1='' OR (COALESCE(l.public_title,p.name) ILIKE '%'||$1||'%'
+          OR COALESCE(l.public_description,'') ILIKE '%'||$1||'%'
+          OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
+        AND ($2='' OR c.business_type=$2)
+        AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
+      ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
+      LIMIT $4 OFFSET $5
+    `,[q,sector,city,limit,offset]);
+    res.set("Cache-Control","public, max-age=15, stale-while-revalidate=30");
+    res.json({listings:result.rows,limit,offset});
+  } catch(error) {
+    console.error("Marketplace listings:",error);
+    res.status(500).json({error:"Impossible de charger les produits publics."});
+  }
+});
+
+// Une photo du catalogue n'est publique que si le produit est actuellement publié.
+app.get("/api/market/listings/:listingId/image", async (req,res) => {
+  const listingId=Number(req.params.listingId);
+  if(!Number.isSafeInteger(listingId)||listingId<1)return res.status(400).end();
+  try {
+    const result=await pool.query(`
+      SELECT pi.mime_type,pi.image_data
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id AND c.status='active'
+      WHERE l.id=$1 AND l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL
+      ORDER BY pi.id LIMIT 1
+    `,[listingId]);
+    if(!result.rowCount)return res.status(404).end();
+    res.set("Cache-Control","public, max-age=300");
+    res.type(result.rows[0].mime_type).send(result.rows[0].image_data);
+  } catch(error) {
+    console.error("Marketplace product image:",error);
+    res.status(500).end();
+  }
+});
+
+// Gestion privée de la vitrine et des publications : réservée aux administrateurs et gérants.
+app.get("/api/market/manage", requirePermission("market.manage"), async (req,res) => {
+  try {
+    const cid=companyId(req);
+    const [store,products]=await Promise.all([
+      pool.query("SELECT slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available FROM company_storefronts WHERE company_id=$1",[cid]),
+      pool.query(`
+        SELECT p.id,p.name,p.product_code,p.category,p.stock,p.suggested_price,
+               l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,
+               l.public_title,l.public_description,l.public_category,l.public_price_gnf
+        FROM products p
+        LEFT JOIN market_listings l ON l.company_id=p.company_id AND l.product_id=p.id
+        WHERE p.company_id=$1 AND p.deleted_at IS NULL
+        ORDER BY p.name
+        LIMIT 1000
+      `,[cid])
+    ]);
+    res.set("Cache-Control","no-store");
+    res.json({storefront:store.rows[0]||null,products:products.rows});
+  } catch(error) {
+    console.error("Marketplace manage:",error);
+    res.status(500).json({error:"Impossible de charger les paramètres MARKET."});
+  }
+});
+
+app.put("/api/market/manage/storefront", requirePermission("market.manage"), async (req,res) => {
+  const body=req.body||{},cid=companyId(req);
+  const slug=String(body.slug||"").trim().toLowerCase();
+  const displayName=String(body.displayName||"").trim().slice(0,160);
+  const description=String(body.description||"").trim().slice(0,1200);
+  const phone=String(body.contactPhone||"").trim().slice(0,40);
+  const address=String(body.publicAddress||"").trim().slice(0,240);
+  const city=String(body.city||"").trim().slice(0,100);
+  const enabled=body.publicEnabled===true;
+  if(!/^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])$/.test(slug))return res.status(400).json({error:"Identifiant public invalide : utilisez 3 à 80 caractères, lettres sans accents, chiffres et tirets."});
+  try {
+    const result=await pool.query(`
+      INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT(company_id) DO UPDATE SET slug=EXCLUDED.slug,public_enabled=EXCLUDED.public_enabled,
+        display_name=EXCLUDED.display_name,description=EXCLUDED.description,contact_phone=EXCLUDED.contact_phone,
+        public_address=EXCLUDED.public_address,city=EXCLUDED.city,delivery_available=EXCLUDED.delivery_available,
+        pickup_available=EXCLUDED.pickup_available,updated_at=NOW()
+      RETURNING slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available
+    `,[cid,slug,enabled,displayName,description,phone,address,city,body.deliveryAvailable===true,body.pickupAvailable!==false]);
+    res.set("Cache-Control","no-store");
+    res.json({storefront:result.rows[0]});
+  } catch(error) {
+    if(error.code==="23505")return res.status(409).json({error:"Cet identifiant de boutique est déjà utilisé."});
+    console.error("Marketplace storefront save:",error);
+    res.status(500).json({error:"Impossible d'enregistrer la vitrine."});
+  }
+});
+
+app.put("/api/market/manage/listings/:productId", requirePermission("market.manage"), async (req,res) => {
+  const cid=companyId(req),productId=Number(req.params.productId),body=req.body||{};
+  if(!Number.isSafeInteger(productId)||productId<1)return res.status(400).json({error:"Produit invalide."});
+  const title=String(body.title||"").trim().slice(0,200);
+  const description=body.description===undefined?null:String(body.description||"").trim().slice(0,1200);
+  const category=body.category===undefined?null:String(body.category||"").trim().slice(0,100);
+  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf);
+  const publish=body.publish===true;
+  if(price!==null&&(!Number.isSafeInteger(price)||price<0))return res.status(400).json({error:"Le prix public doit être un montant entier en GNF."});
+  try {
+    const store=await pool.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
+    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))return res.status(409).json({error:"Activez d'abord votre vitrine publique."});
+    const product=await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL",[productId,cid]);
+    if(!product.rowCount)return res.status(404).json({error:"Produit introuvable dans votre entreprise."});
+    const result=await pool.query(`
+      INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,published_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $3 THEN NOW() ELSE NULL END)
+      ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
+        public_title=EXCLUDED.public_title,public_description=COALESCE(EXCLUDED.public_description,market_listings.public_description),
+        public_category=COALESCE(EXCLUDED.public_category,market_listings.public_category),public_price_gnf=EXCLUDED.public_price_gnf,
+        published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
+        updated_at=NOW()
+      RETURNING id,product_id,public_enabled,status
+    `,[cid,productId,publish,publish?"published":"draft",title,description,category,price]);
+    res.json({listing:result.rows[0]});
+  } catch(error) {
+    console.error("Marketplace listing save:",error);
+    res.status(500).json({error:"Impossible d'enregistrer cette publication."});
+  }
+});
+
+// Commandes MARKET : une commande distincte par entreprise, sans paiement ni mouvement de stock à cette étape.
+app.post("/api/market/orders", async (req,res) => {
+  const body=req.body||{};
+  const checkoutKey=String(body.checkoutKey||"").trim();
+  const trackingToken=String(body.trackingToken||"").trim();
+  const customerName=String(body.customerName||"").trim().slice(0,120);
+  const customerPhone=String(body.customerPhone||"").trim().slice(0,40);
+  const deliveryMethod=String(body.deliveryMethod||"pickup");
+  const deliveryAddress=String(body.deliveryAddress||"").trim().slice(0,300);
+  const customerNote=String(body.customerNote||"").trim().slice(0,1000);
+  const rawItems=Array.isArray(body.items)?body.items:[];
+  if(checkoutKey.length<16||checkoutKey.length>120||trackingToken.length<32||trackingToken.length>128)
+    return res.status(400).json({error:"Session de commande invalide. Actualisez le panier."});
+  if(customerName.length<2||customerPhone.length<6)
+    return res.status(400).json({error:"Renseignez votre nom et un numéro de téléphone valide."});
+  if(!["pickup","delivery"].includes(deliveryMethod))
+    return res.status(400).json({error:"Mode de réception invalide."});
+  if(deliveryMethod==="delivery"&&deliveryAddress.length<5)
+    return res.status(400).json({error:"Précisez l'adresse ou le quartier de livraison."});
+  if(!rawItems.length||rawItems.length>30)
+    return res.status(400).json({error:"Votre panier doit contenir entre 1 et 30 références."});
+  const itemsMap=new Map();
+  for(const item of rawItems){
+    const listingId=Number(item?.listingId),quantity=Number(item?.quantity);
+    if(!Number.isSafeInteger(listingId)||listingId<1||!Number.isSafeInteger(quantity)||quantity<1||quantity>100)
+      return res.status(400).json({error:"Un produit ou une quantité du panier est invalide."});
+    itemsMap.set(listingId,(itemsMap.get(listingId)||0)+quantity);
+  }
+  if([...itemsMap.values()].some(q=>q>100))return res.status(400).json({error:"La quantité demandée est trop élevée."});
+  const normalizedItems=[...itemsMap.entries()].sort((a,b)=>a[0]-b[0]).map(([listingId,quantity])=>({listingId,quantity}));
+  const requestFingerprint=createHash("sha256").update(JSON.stringify({customerName,customerPhone,deliveryMethod,deliveryAddress,customerNote,items:normalizedItems})).digest("hex");
+  const trackingHash=createHash("sha256").update(trackingToken).digest("hex");
+  try{
+    const rate=await consumeAuthRateLimit("market-checkout-ip",String(req.ip||req.socket?.remoteAddress||"unknown"),12,900);
+    if(!rate.allowed)return res.status(429).json({error:"Trop de demandes de commande. Réessayez dans quelques minutes."});
+  }catch(error){console.error("Marketplace checkout rate limit:",error);return res.status(503).json({error:"Le service de commande est temporairement indisponible."});}
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const prior=await client.query("SELECT id,company_id,status,subtotal_gnf,created_at FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2 ORDER BY id",[checkoutKey,trackingHash]);
+    if(prior.rowCount){
+      const fingerprint=await client.query("SELECT bool_and(request_fingerprint=$3) AS matches FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2",[checkoutKey,trackingHash,requestFingerprint]);
+      if(!fingerprint.rows[0]?.matches){await client.query("ROLLBACK");return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});}
+      await client.query("COMMIT");
+      return res.json({orders:prior.rows,trackingToken,duplicate:true});
+    }
+    const listingIds=normalizedItems.map(x=>x.listingId);
+    const locked=await client.query(`
+      SELECT l.id AS listing_id,l.company_id,l.product_id,
+             COALESCE(l.public_title,p.name) AS title,
+             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
+             p.stock,p.attributes,s.delivery_available,s.pickup_available,c.status AS company_status
+      FROM market_listings l
+      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
+      JOIN companies c ON c.id=l.company_id
+      WHERE l.id=ANY($1::bigint[]) AND l.public_enabled=TRUE AND l.status='published'
+        AND p.deleted_at IS NULL AND p.stock>0 AND c.status='active'
+      ORDER BY l.company_id,l.product_id
+      FOR UPDATE OF p
+    `,[listingIds]);
+    const byListing=new Map(locked.rows.map(row=>[Number(row.listing_id),row]));
+    if(byListing.size!==normalizedItems.length)throw new Error("Un ou plusieurs produits ne sont plus publiés ou disponibles. Actualisez votre panier.");
+    const prepared=[];
+    const totalsByProduct=new Map();
+    for(const item of normalizedItems){
+      const row=byListing.get(item.listingId);
+      const totalQuantity=(totalsByProduct.get(row.company_id+":"+row.product_id)||0)+item.quantity;
+      totalsByProduct.set(row.company_id+":"+row.product_id,totalQuantity);
+      if(deliveryMethod==="delivery"&&!row.delivery_available)throw new Error("Une boutique de votre panier ne propose pas la livraison. Choisissez le retrait ou retirez ses produits.");
+      if(deliveryMethod==="pickup"&&!row.pickup_available)throw new Error("Une boutique de votre panier ne propose pas le retrait. Contactez-la avant de commander.");
+      const price=Number(row.price_gnf);
+      if(!Number.isSafeInteger(price)||price<0)throw new Error("Le prix public d'un produit est invalide. Contactez la boutique.");
+      prepared.push({...item,row,price,lineTotal:price*item.quantity});
+    }
+    for(const [key,quantity] of totalsByProduct){
+      const row=prepared.find(x=>x.row.company_id+":"+x.row.product_id===key).row;
+      if(quantity>Number(row.stock))throw new Error("Stock insuffisant pour "+row.title+". La boutique doit confirmer la disponibilité.");
+      const variants=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=TRUE",[row.company_id,row.product_id]);
+      if(variants.rows[0].count>0)throw new Error("Un produit avec tailles, couleurs ou variantes doit être choisi avec son option exacte. Cette sélection sera ajoutée au panier prochainement.");
+      if(row.attributes?.track_serials)throw new Error("Un produit suivi par IMEI ou numéro de série nécessite une validation individuelle en boutique.");
+    }
+    const grouped=new Map();
+    for(const line of prepared){const cid=Number(line.row.company_id);if(!grouped.has(cid))grouped.set(cid,[]);grouped.get(cid).push(line);}
+    const orders=[];
+    for(const [cid,lines] of grouped){
+      const subtotal=lines.reduce((sum,line)=>sum+line.lineTotal,0);
+      if(!Number.isSafeInteger(subtotal)||subtotal<0)throw new Error("Le total de la commande est invalide.");
+      const order=await client.query(`
+        INSERT INTO market_orders(company_id,checkout_key,tracking_token_hash,request_fingerprint,
+          customer_name,customer_phone,delivery_method,delivery_address,customer_note,subtotal_gnf,status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+        RETURNING id,company_id,status,subtotal_gnf,created_at
+      `,[cid,checkoutKey,trackingHash,requestFingerprint,customerName,customerPhone,deliveryMethod,deliveryMethod==="delivery"?deliveryAddress:null,customerNote,subtotal]);
+      for(const line of lines){
+        await client.query(`
+          INSERT INTO market_order_items(company_id,order_id,product_id,listing_id,product_title,quantity,unit_price_gnf,line_total_gnf)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        `,[cid,order.rows[0].id,line.row.product_id,line.listingId,line.row.title,line.quantity,line.price,line.lineTotal]);
+      }
+      orders.push(order.rows[0]);
+    }
+    await client.query("COMMIT");
+    res.status(201).json({orders,trackingToken,confirmationRequired:true});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505"){
+      const existing=await client.query(
+        "SELECT id,company_id,status,subtotal_gnf,created_at,request_fingerprint FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2 ORDER BY id",
+        [checkoutKey,trackingHash]
+      ).catch(()=>({rows:[]}));
+      if(existing.rows.length){
+        if(existing.rows.some(row=>row.request_fingerprint!==requestFingerprint))
+          return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});
+        return res.json({
+          orders:existing.rows.map(({id,company_id,status,subtotal_gnf,created_at})=>({id,company_id,status,subtotal_gnf,created_at})),
+          trackingToken,duplicate:true
+        });
+      }
+      return res.status(409).json({error:"Cette commande est déjà en cours de traitement. Consultez son suivi."});
+    }
+    if(error.message&&/panier|Stock insuffisant|prix public|variantes|IMEI|numéro de série|quantité|commande|boutique|livraison|retrait/i.test(error.message))return res.status(400).json({error:error.message});
+    console.error("Marketplace order:",error);
+    res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
+  }finally{client.release();}
+});
+
+app.get("/api/market/orders/track/:token",async(req,res)=>{
+  const token=String(req.params.token||"");
+  if(token.length<32||token.length>128)return res.status(404).json({error:"Suivi introuvable."});
+  const hash=createHash("sha256").update(token).digest("hex");
+  try{
+    const result=await pool.query(`
+      SELECT o.id,o.status,o.subtotal_gnf,o.delivery_method,o.delivery_address,o.merchant_note,o.created_at,
+             COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,s.city,
+             COALESCE(json_agg(json_build_object('title',i.product_title,'quantity',i.quantity,'unitPrice',i.unit_price_gnf,'lineTotal',i.line_total_gnf) ORDER BY i.id)
+               FILTER(WHERE i.id IS NOT NULL),'[]'::json) AS items
+      FROM market_orders o
+      JOIN companies c ON c.id=o.company_id
+      LEFT JOIN company_storefronts s ON s.company_id=o.company_id
+      LEFT JOIN market_order_items i ON i.company_id=o.company_id AND i.order_id=o.id
+      WHERE o.tracking_token_hash=$1
+      GROUP BY o.id,s.display_name,c.name,s.city
+      ORDER BY o.id
+    `,[hash]);
+    if(!result.rowCount)return res.status(404).json({error:"Aucune commande ne correspond à ce code de suivi."});
+    res.set("Cache-Control","no-store");
+    res.json({orders:result.rows});
+  }catch(error){console.error("Marketplace order tracking:",error);res.status(500).json({error:"Impossible de consulter ce suivi."});}
+});
+
+app.get("/api/market/manage/orders",requirePermission("market.manage"),async(req,res)=>{
+  try{
+    const result=await pool.query(`
+      SELECT o.id,o.customer_name,o.customer_phone,o.delivery_method,o.delivery_address,o.customer_note,
+             o.subtotal_gnf,o.status,o.merchant_note,o.created_at,o.contacted_at,
+             COALESCE(json_agg(json_build_object('title',i.product_title,'quantity',i.quantity,'unitPrice',i.unit_price_gnf,'lineTotal',i.line_total_gnf) ORDER BY i.id)
+               FILTER(WHERE i.id IS NOT NULL),'[]'::json) AS items
+      FROM market_orders o LEFT JOIN market_order_items i
+        ON i.company_id=o.company_id AND i.order_id=o.id
+      WHERE o.company_id=$1
+      GROUP BY o.id ORDER BY o.created_at DESC LIMIT 200
+    `,[companyId(req)]);
+    res.set("Cache-Control","no-store");
+    res.json({orders:result.rows});
+  }catch(error){console.error("Marketplace merchant orders:",error);res.status(500).json({error:"Impossible de charger les commandes MARKET."});}
+});
+
+app.put("/api/market/manage/orders/:orderId",requirePermission("market.manage"),async(req,res)=>{
+  const orderId=Number(req.params.orderId),status=String(req.body?.status||"");
+  const note=String(req.body?.note||"").trim().slice(0,500);
+  if(!Number.isSafeInteger(orderId)||orderId<1)return res.status(400).json({error:"Commande invalide."});
+  if(!["contacted","declined"].includes(status))return res.status(400).json({error:"Statut de commande invalide."});
+  if(status==="declined"&&!note)return res.status(400).json({error:"Indiquez le motif du refus."});
+  try{
+    const result=await pool.query(`
+      UPDATE market_orders SET status=$1,merchant_note=$2,
+        contacted_at=CASE WHEN $1='contacted' THEN NOW() ELSE contacted_at END,updated_at=NOW()
+      WHERE id=$3 AND company_id=$4 AND status='pending'
+      RETURNING id,status,merchant_note,contacted_at
+    `,[status,note||null,orderId,companyId(req)]);
+    if(!result.rowCount)return res.status(409).json({error:"Commande introuvable ou déjà traitée."});
+    res.json({order:result.rows[0]});
+  }catch(error){console.error("Marketplace order update:",error);res.status(500).json({error:"Impossible de mettre à jour cette commande."});}
 });
 
 app.get("/api/products", requirePermission("products.view"), async (req, res) => {

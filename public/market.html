@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#142b45">
+  <meta name="description" content="Découvrez les boutiques et produits disponibles sur ISMAGLOBAL MARKET.">
+  <link rel="stylesheet" href="/market.css">
+  <title>ISMAGLOBAL MARKET — Trouvez vos produits</title>
+</head>
+<body>
+  <header class="market-header">
+    <a class="brand" href="/market"><span class="brand-mark">IS</span><span>ISMAGLOBAL <b>MARKET</b></span></a>
+    <a class="business-link" href="/market/manage">Gérer ma vitrine ↗</a>
+  </header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">LE MARCHÉ DES ENTREPRISES</p>
+      <h1 id="heroTitle">Trouvez ce qu'il vous faut.<br><em>Auprès des bons commerces.</em></h1>
+      <p class="hero-copy">Explorez les boutiques, comparez les produits disponibles et contactez directement les commerçants.</p>
+      <form id="searchForm" class="search-panel">
+        <label class="search-input"><span>⌕</span><input id="query" maxlength="100" placeholder="Que recherchez-vous ? Ex. ciment, riz, téléphone"></label>
+        <select id="sector" aria-label="Secteur">
+          <option value="">Tous les secteurs</option>
+          <option value="food_retail">Alimentation</option><option value="fashion">Mode et habillement</option>
+          <option value="electronics">Électronique</option><option value="cosmetics">Beauté et cosmétiques</option>
+          <option value="construction">Construction et matériaux</option><option value="furniture">Maison et équipement</option>
+          <option value="automotive">Automobile</option><option value="general">Commerce général</option>
+        </select>
+        <input id="city" maxlength="80" placeholder="Ville (ex. Conakry)" aria-label="Ville">
+        <button type="submit">Rechercher</button>
+      </form>
+      <p class="hero-note">Les disponibilités sont fournies par les entreprises participantes.</p>
+    </section>
+    <section id="shopSection" class="section">
+      <div class="section-heading"><div><p class="eyebrow">NOS COMMERÇANTS</p><h2>Explorez les boutiques</h2></div><span id="shopCount" class="muted"></span></div>
+      <div id="shops" class="shop-grid"><p class="muted">Chargement des boutiques…</p></div>
+    </section>
+    <section class="section listings-section">
+      <div class="section-heading"><div><p class="eyebrow">LE CATALOGUE</p><h2 id="listingHeading">Produits disponibles</h2></div><span id="listingCount" class="muted"></span></div>
+      <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
+    </section>
+    <section class="section cart-section" id="cartSection">
+      <div class="section-heading"><div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mon panier <span id="cartCount" class="cart-count">0</span></h2></div></div>
+      <div class="cart-layout">
+        <div id="cartItems" class="cart-items"><p class="muted">Votre panier est vide.</p></div>
+        <form id="checkoutForm" class="checkout-form">
+          <h3>Envoyer ma demande</h3>
+          <label>Votre nom<input id="customerName" required maxlength="120" autocomplete="name"></label>
+          <label>Téléphone<input id="customerPhone" required maxlength="40" autocomplete="tel" placeholder="+224…"></label>
+          <label>Réception<select id="deliveryMethod"><option value="pickup">Retrait en boutique</option><option value="delivery">Demander une livraison</option></select></label>
+          <label id="deliveryAddressWrap" hidden>Adresse / quartier<input id="deliveryAddress" maxlength="300" placeholder="Ville, quartier, repère"></label>
+          <label>Message aux commerçants<textarea id="customerNote" rows="3" maxlength="1000" placeholder="Précisions utiles (facultatif)"></textarea></label>
+          <button id="checkoutButton" type="submit">Envoyer mes demandes de commande</button>
+          <p class="checkout-note">Aucun paiement n'est prélevé ici. Chaque boutique doit confirmer la disponibilité et les frais éventuels avant votre achat.</p>
+        </form>
+      </div>
+    </section>
+    <section class="section tracking-section">
+      <h2>Suivre une demande</h2>
+      <form id="trackingForm" class="tracking-form"><input id="trackingToken" placeholder="Votre code de suivi" required><button type="submit">Consulter</button></form>
+      <div id="trackingResults" aria-live="polite"></div>
+    </section>
+    <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
+  </main>
+  <footer><span>© ISMAGLOBAL MARKET</span><span>Votre gestion, notre vision globale.</span><a href="/">Accès entreprise</a></footer>
+  <script src="/market.js" defer></script>
+</body>
+</html>
