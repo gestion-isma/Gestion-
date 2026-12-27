@@ -25,7 +25,7 @@ function renderCustomerRequests(requests){
 }
 async function loadCustomerPortal(){
   try{
-    const profile=await getJson("/api/customer/me");renderCustomerProfile(profile.customer);
+    const profile=await getJson("/api/customer/me");renderCustomerProfile(profile.customer);document.querySelectorAll('a[href="/market/manage"]').forEach(link=>link.hidden=true);
     const [orders,requests]=await Promise.all([getJson("/api/customer/orders"),getJson("/api/customer/service-requests")]);
     renderCustomerOrders(orders.orders||[]);renderCustomerRequests(requests.requests||[]);
     return true;
