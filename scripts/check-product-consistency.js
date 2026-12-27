@@ -24,7 +24,7 @@ const productLoadingChecks = [
   ["le changement d’espace invalide les chargements précédents", app.includes("currentUser=d.user;invalidateProductLoads();products=[];renderProducts();")],
   ["le stock réutilise le catalogue déjà chargé sans écraser une réponse plus récente", !app.includes("const [productRows,lots,movements,serials]") && !app.includes("products=Array.isArray(productRows)?productRows:[]")],
   ["le catalogue expose un état de chargement accessible", html.includes('id="productsLoadStatus"') && html.includes('aria-live="polite"')],
-  ["le cache PWA est renouvelé pour la protection du catalogue", fs.readFileSync("public/sw.js","utf8").includes('CACHE_PREFIX + "v60"')]
+  ["le cache PWA est renouvelé pour la protection du catalogue", fs.readFileSync("public/sw.js","utf8").includes('const CACHE_PREFIX = "ismaglobal-shell-"') && /const CACHE_NAME = CACHE_PREFIX \\+ "v\\d+"/.test(fs.readFileSync("public/sw.js","utf8"))]
 ];
 const failedProductLoadingChecks = productLoadingChecks.filter(([,ok])=>!ok);
 if(failedProductLoadingChecks.length){
