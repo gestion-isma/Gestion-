@@ -167,6 +167,28 @@ async function main() {
   check("le client peut modifier son profil",updatedCustomer.status,200);
   const customerLoginCookie=await login(clientEmail);
   check("un client peut se reconnecter avec son e-mail et son mot de passe", (await request("/api/customer/me",{cookie:customerLoginCookie})).status,200);
+  await pool.query("INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,pickup_available) VALUES($1,$2,TRUE,$3,TRUE)",[companyA.id,base+"-market-shop","Boutique test MARKET"]);
+  const customerListing=await pool.query("INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_price_gnf) VALUES($1,$2,TRUE,'published',$3,10) RETURNING id",[companyA.id,productA.rows[0].id,base+"-produit-client"]);
+  const stockBeforeCustomerOrder=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const customerOrder=await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{
+    checkoutKey:base+"-client-checkout-001",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client modifié",customerPhone:"+224600000002",deliveryMethod:"pickup",
+    items:[{listingId:Number(customerListing.rows[0].id),quantity:1}]
+  }});
+  check("un client connecté peut envoyer une commande MARKET",customerOrder.status,201);
+  const customerOrderHistory=await request("/api/customer/orders",{cookie:customerLoginCookie});
+  check("la commande MARKET apparaît dans l'historique du client",customerOrderHistory.data.orders.length,1);
+  assert.equal(Number(customerOrderHistory.data.orders[0].id),Number(customerOrder.data.orders[0].id));
+  const stockAfterCustomerOrder=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterCustomerOrder.rows[0].stock),Number(stockBeforeCustomerOrder.rows[0].stock),"Une demande de commande MARKET ne doit pas déduire le stock.");
+  const customerService=await pool.query("INSERT INTO market_services(company_id,title,pricing_mode,public_enabled,status) VALUES($1,$2,'quote',TRUE,'published') RETURNING id",[companyA.id,base+"-service-client"]);
+  const customerServiceRequest=await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{
+    serviceId:Number(customerService.rows[0].id),customerName:"Client modifié",customerPhone:"+224600000002",message:"Demande de renseignement de test"
+  }});
+  check("un client connecté peut demander un service MARKET",customerServiceRequest.status,201);
+  const customerServiceHistory=await request("/api/customer/service-requests",{cookie:customerLoginCookie});
+  check("la demande de service apparaît dans l'historique du client",customerServiceHistory.data.requests.length,1);
+  assert.equal(Number(customerServiceHistory.data.requests[0].id),Number(customerServiceRequest.data.request.id));
   check("les routes de commande authentifiées refusent un panier invalide après contrôle du compte", (await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   check("les routes de demandes de service authentifiées contrôlent les champs", (await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   const ownerCookie = await login(ownerA.email);
