@@ -8,6 +8,7 @@ const styles = fs.readFileSync("public/market.css", "utf8");
 const managePage = fs.readFileSync("public/market-manage.html", "utf8");
 const manageClient = fs.readFileSync("public/market-manage.js", "utf8");
 const orderMigration = fs.readFileSync("migrations/1008_marketplace_orders.sql", "utf8");
+const httpTests = fs.readFileSync("scripts/test-http-access.js", "utf8");
 const required = [
   'app.get("/api/market/shops"',
   'app.get("/api/market/shops/:slug"',
@@ -47,6 +48,12 @@ assert(server.includes("confirmationRequired:true") && server.includes('consumeA
 assert(orderMigration.includes("status IN ('pending','contacted','declined','cancelled','completed')"), "Order status constraint missing");
 assert(server.includes("existing.rows.some(row=>row.request_fingerprint!==requestFingerprint)") && server.includes("duplicate:true"),
   "Concurrent duplicate checkout must return the already-created order idempotently.");
+assert(httpTests.includes("Deux checkouts simultanés identiques") &&
+  httpTests.includes("la boutique A consulte sa boîte de commandes") &&
+  httpTests.includes("la boutique B consulte sa boîte de commandes") &&
+  httpTests.includes("le client retrouve les deux demandes avec son code de suivi") &&
+  httpTests.includes("une clé de checkout réutilisée avec un panier différent"),
+  "Marketplace HTTP integration coverage is incomplete.");
 assert(server.includes("WHERE o.company_id=$1") && server.includes("WHERE id=$3 AND company_id=$4 AND status='pending'"),
   "Merchant order reads and updates must be restricted to the active company.");
 
