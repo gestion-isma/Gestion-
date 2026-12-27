@@ -26,6 +26,7 @@ const checks = [
   ["le cache PWA est renouvelé pour les nouveaux choix de secteur", fs.readFileSync("public/sw.js","utf8").includes('CACHE_PREFIX + "v58"')],
   ["chaque secteur possède un profil métier serveur", sectorKeys.every(key => server.includes("  " + key + ": { label:"))],
   ["chaque secteur possède ses champs produits spécialisés", sectorKeys.every(key => fields.includes("    " + key + ":["))],
+  ["électronique combine le suivi individuel IMEI et l’identification facultative des lots de livraison", fields.includes('["track_serials","Suivre chaque appareil par IMEI / numéro de série","checkbox"]') && fields.includes('["batch_tracking","Identifier les lots de livraison (facultatif)","checkbox"]')],
   ["chaque secteur affiche son logo SVG correspondant", Object.entries(sectorLogos).every(([key, logo]) => html.includes('data-sector-choice="' + key + '"' ) && html.includes('/images/sector-logos.svg#' + logo) && logos.includes('id="' + logo + '"' ))],
   ["activités reconnues côté serveur", server.includes("const BUSINESS_ACTIVITIES = new Set(")],
   ["modules métier ajoutés selon les activités", server.includes("const ACTIVITY_MODULES = {") && server.includes("equipment_rental:") && server.includes("construction_projects:")],
