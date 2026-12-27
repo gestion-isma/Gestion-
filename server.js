@@ -1109,7 +1109,7 @@ app.post("/api/market/orders", async (req,res) => {
       SELECT l.id AS listing_id,l.company_id,l.product_id,
              COALESCE(l.public_title,p.name) AS title,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
-             p.stock,p.attributes,c.status AS company_status
+             p.stock,p.attributes,s.delivery_available,s.pickup_available,c.status AS company_status
       FROM market_listings l
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
@@ -1127,6 +1127,8 @@ app.post("/api/market/orders", async (req,res) => {
       const row=byListing.get(item.listingId);
       const totalQuantity=(totalsByProduct.get(row.company_id+":"+row.product_id)||0)+item.quantity;
       totalsByProduct.set(row.company_id+":"+row.product_id,totalQuantity);
+      if(deliveryMethod==="delivery"&&!row.delivery_available)throw new Error("Une boutique de votre panier ne propose pas la livraison. Choisissez le retrait ou retirez ses produits.");
+      if(deliveryMethod==="pickup"&&!row.pickup_available)throw new Error("Une boutique de votre panier ne propose pas le retrait. Contactez-la avant de commander.");
       const price=Number(row.price_gnf);
       if(!Number.isSafeInteger(price)||price<0)throw new Error("Le prix public d'un produit est invalide. Contactez la boutique.");
       prepared.push({...item,row,price,lineTotal:price*item.quantity});
