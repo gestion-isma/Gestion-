@@ -144,6 +144,29 @@ async function main() {
   check("une adresse e-mail déjà utilisée est refusée", (await request("/api/register", { method: "POST", body: {
     company: "Autre entreprise", name: "Autre responsable", email: directEmail, password
   }})).status, 409);
+  const clientEmail=base+"-compte-client@example.test";
+  const customerRegistration=await request("/api/customer/register",{method:"POST",body:{name:"Client de test",email:clientEmail,phone:"+224600000001",password}});
+  check("un compte client MARKET se crée sans entreprise",customerRegistration.status,201);
+  assert.equal(customerRegistration.data.user.accountType,"customer");
+  assert.equal(customerRegistration.data.user.companyId,undefined,"Un compte client ne doit recevoir aucun identifiant d'entreprise.");
+  const storedCustomer=await pool.query("SELECT id,email FROM customer_accounts WHERE LOWER(email)=$1",[clientEmail]);
+  assert.equal(storedCustomer.rowCount,1);
+  const customerCompany=await pool.query("SELECT id FROM companies WHERE LOWER(email)=$1",[clientEmail]);
+  assert.equal(customerCompany.rowCount,0,"L'inscription client ne doit créer aucune entreprise.");
+  const customerCookies=customerRegistration.response.headers.getSetCookie?.()||[];
+  const customerCookie=customerCookies.map(value=>value.split(";")[0]).find(value=>value.startsWith("ismaglobal.sid="));
+  assert.ok(customerCookie,"L'inscription client doit ouvrir une session.");
+  check("la session client est reconnue après actualisation", (await request("/api/me",{cookie:customerCookie})).data.user.accountType,"customer");
+  check("le profil du compte client est accessible", (await request("/api/customer/me",{cookie:customerCookie})).status,200);
+  check("l'historique client démarre sans commande", (await request("/api/customer/orders",{cookie:customerCookie})).data.orders.length,0);
+  check("un compte client ne peut pas accéder aux produits internes", (await request("/api/products",{cookie:customerCookie})).status,401);
+  check("un compte client ne peut pas accéder à la gestion MARKET", (await request("/api/market/manage",{cookie:customerCookie})).status,401);
+  check("un compte client ne peut pas créer d'espace entreprise", (await request("/api/account/workspaces",{cookie:customerCookie})).status,401);
+  check("une entreprise ne peut pas réutiliser l'e-mail d'un compte client", (await request("/api/register",{method:"POST",body:{company:"Boutique test",name:"Responsable",email:clientEmail,password}})).status,409);
+  const updatedCustomer=await request("/api/customer/profile",{cookie:customerCookie,method:"PUT",body:{name:"Client modifié",phone:"+224600000002"}});
+  check("le client peut modifier son profil",updatedCustomer.status,200);
+  const customerLoginCookie=await login(clientEmail);
+  check("un client peut se reconnecter avec son e-mail et son mot de passe", (await request("/api/customer/me",{cookie:customerLoginCookie})).status,200);
   const ownerCookie = await login(ownerA.email);
   const cashierCookie = await login(cashier.email);
   const cashierPaymentsCookie = await login(cashierPayments.email);
@@ -750,6 +773,29 @@ async function main() {
   assert.deepEqual(crossTenantOrderLine,{accepted:false,code:"23503"},
     "La clé étrangère composite doit bloquer un listing appartenant à une autre entreprise.");
   console.log("Marketplace validé : checkout multi-boutiques, idempotence, suivi, refus/contact, isolation et stock inchangé.");
+
+    const stockBeforeCustomerOrder=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const customerOrder=await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{
+    checkoutKey:base+"-client-checkout-001",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client modifié",customerPhone:"+224600000002",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),quantity:1}]
+  }});
+  check("un client connecté peut envoyer une commande MARKET",customerOrder.status,201);
+  const customerOrderHistory=await request("/api/customer/orders",{cookie:customerLoginCookie});
+  check("la commande MARKET apparaît dans l'historique du client",customerOrderHistory.data.orders.length,1);
+  assert.equal(Number(customerOrderHistory.data.orders[0].id),Number(customerOrder.data.orders[0].id));
+  const stockAfterCustomerOrder=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterCustomerOrder.rows[0].stock),Number(stockBeforeCustomerOrder.rows[0].stock),"Une demande de commande MARKET ne doit pas déduire le stock.");
+  const customerService=await pool.query("INSERT INTO market_services(company_id,title,pricing_mode,public_enabled,status) VALUES($1,$2,'quote',TRUE,'published') RETURNING id",[companyA.id,base+"-service-client"]);
+  const customerServiceRequest=await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{
+    serviceId:Number(customerService.rows[0].id),customerName:"Client modifié",customerPhone:"+224600000002",message:"Demande de renseignement de test"
+  }});
+  check("un client connecté peut demander un service MARKET",customerServiceRequest.status,201);
+  const customerServiceHistory=await request("/api/customer/service-requests",{cookie:customerLoginCookie});
+  check("la demande de service apparaît dans l'historique du client",customerServiceHistory.data.requests.length,1);
+  assert.equal(Number(customerServiceHistory.data.requests[0].id),Number(customerServiceRequest.data.request.id));
+  check("les routes de commande authentifiées refusent un panier invalide après contrôle du compte", (await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
+  check("les routes de demandes de service authentifiées contrôlent les champs", (await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   
   const legacyRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
     format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
@@ -841,6 +887,7 @@ main()
         await pool.query("DELETE FROM customers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM suppliers WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM companies WHERE id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM customer_accounts WHERE email LIKE $1", [base + "-%"]);
         await pool.query("DELETE FROM personal_accounts WHERE email LIKE $1", [base + "-%"]);
       }
     } catch (error) { console.error("Nettoyage des sociétés de test :", error.message); process.exitCode = 1; }

@@ -271,7 +271,9 @@ const requireAuth = async (req, res, next) => {
 // Les routes d'authentification restent accessibles ; le portail central garde son propre contrôle.
 const API_ACCESS_EXEMPT_PATHS = new Set([
   '/api/register', '/api/register/verify', '/api/password/forgot', '/api/password/reset',
-  '/api/login', '/api/logout', '/api/me'
+  '/api/login', '/api/logout', '/api/me', '/api/customer/register',
+  '/api/customer/me', '/api/customer/profile', '/api/customer/orders', '/api/customer/service-requests',
+  '/api/customer/market/orders', '/api/customer/market/service-requests'
 ]);
 function isPublicMarketplacePath(requestPath) {
   if (['/api/market/shops','/api/market/listings','/api/market/orders','/api/market/services','/api/market/service-requests'].includes(requestPath)) return true;
@@ -484,8 +486,12 @@ app.post("/api/register", async (req,res) => {
   try {
     const passwordHash=await bcrypt.hash(password,12);
     await client.query("BEGIN");
-    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous pour créer un nouvel espace."});}
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-customer:"+cleanEmail]);
+    const [existing,existingCustomer]=await Promise.all([
+      client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]),
+      client.query("SELECT 1 FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail])
+    ]);
+    if(existing.rowCount||existingCustomer.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous avec le compte existant."});}
     const accountResult=await client.query("INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[cleanEmail,name.trim(),passwordHash]);
     const companyResult=await client.query(
       "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id",
@@ -522,7 +528,7 @@ app.post("/api/register/verify",async(req,res)=>{
   let committed=false;
   try{
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-register:"+email]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-customer:"+email]);
     const challenge=await getValidOtpForUpdate(client,email,"register",code);
     if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
     if(challenge===false){await client.query("COMMIT");committed=true;return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
@@ -532,8 +538,11 @@ app.post("/api/register/verify",async(req,res)=>{
       await client.query("COMMIT");committed=true;
       return res.status(400).json({error:"Cette demande de création est invalide. Recommencez l'inscription."});
     }
-    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
-    if(existing.rowCount){
+    const [existing,existingCustomer]=await Promise.all([
+      client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]),
+      client.query("SELECT 1 FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1",[email])
+    ]);
+    if(existing.rowCount||existingCustomer.rowCount){
       await client.query("UPDATE auth_email_codes SET consumed_at=NOW(),payload=NULL WHERE email=$1 AND purpose='register' AND consumed_at IS NULL",[email]);
       await client.query("COMMIT");committed=true;
       return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte. Connectez-vous pour créer un autre espace."});
@@ -573,8 +582,11 @@ app.post("/api/password/forgot",async(req,res)=>{
   if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
   const genericMessage="Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé.";
   try{
-    const found=await pool.query("SELECT id FROM personal_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
-    if(found.rowCount){
+    const [found,customerFound]=await Promise.all([
+      pool.query("SELECT id FROM personal_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]),
+      pool.query("SELECT id FROM customer_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email])
+    ]);
+    if(found.rowCount||customerFound.rowCount){
       const sent=await createAndSendOtp({email,purpose:"reset",ip:req.ip});
       if(sent.limited)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
     }
@@ -596,10 +608,16 @@ app.post("/api/password/reset",async(req,res)=>{
     if(!challenge){await client.query("ROLLBACK");return res.status(400).json({error:"Code invalide ou expiré. Demandez un nouveau code."});}
     if(challenge===false){await client.query("COMMIT");return res.status(400).json({error:"Code incorrect. Vérifiez le code reçu par e-mail."});}
     const account=await client.query("SELECT id FROM personal_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
-    if(!account.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
+    const customerAccount=account.rowCount?null:await client.query("SELECT id FROM customer_accounts WHERE LOWER(email)=$1 AND active=TRUE LIMIT 1",[email]);
+    if(!account.rowCount&&!customerAccount?.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
     const hash=await bcrypt.hash(password,12);
-    await client.query("UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,account.rows[0].id]);
-    await client.query("UPDATE users SET password_hash=$1 WHERE personal_account_id=$2",[hash,account.rows[0].id]);
+    if(account.rowCount){
+      await client.query("UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,account.rows[0].id]);
+      await client.query("UPDATE users SET password_hash=$1 WHERE personal_account_id=$2",[hash,account.rows[0].id]);
+    }else{
+      await client.query("UPDATE customer_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,customerAccount.rows[0].id]);
+      await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountType'='customer' AND sess->'user'->>'id'=$1",[String(customerAccount.rows[0].id)]);
+    }
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
     await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountId'=$1 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$1)",[String(account.rows[0].id)]);
     await client.query("COMMIT");
@@ -637,7 +655,20 @@ app.post("/api/login",async(req,res)=>{
     const accountResult=await pool.query("SELECT id,password_hash,active FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
     const account=accountResult.rows[0];
     const matches=await bcrypt.compare(password,account?.password_hash||DUMMY_PASSWORD_HASH);
-    if(!user||!account?.active||!user.active||!matches)
+    if(!account){
+      const customerResult=await pool.query("SELECT id,full_name,email,phone,password_hash,active FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1",[email]);
+      const customer=customerResult.rows[0];
+      const customerMatches=await bcrypt.compare(password,customer?.password_hash||DUMMY_PASSWORD_HASH);
+      if(!customer||!customer.active||!customerMatches)return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
+      await clearAuthRateLimit('login-email',email);
+      req.session.regenerate(error=>{
+        if(error)return res.status(500).json({error:"Impossible d'ouvrir la session."});
+        req.session.user=safeCustomer(customer);
+        req.session.save(saveError=>{if(saveError)return res.status(500).json({error:"Impossible d'enregistrer la session."});res.json({user:req.session.user});});
+      });
+      return;
+    }
+    if(!user||!account.active||!user.active||!matches)
       return res.status(401).json({error:"Adresse e-mail ou mot de passe incorrect."});
     await clearAuthRateLimit('login-email',email);
     req.session.regenerate(error=>{
@@ -662,6 +693,12 @@ app.post("/api/logout", (req, res) => {
 });
 
 app.get("/api/me", async (req,res) => {
+  if(req.session.user?.accountType==='customer'){
+    try{const customer=await pool.query('SELECT id,full_name,email,phone,active FROM customer_accounts WHERE id=$1',[req.session.user.id]);
+      if(!customer.rowCount||!customer.rows[0].active){req.session.destroy(()=>{});return res.json({user:null});}
+      req.session.user=safeCustomer(customer.rows[0]);return res.json({user:req.session.user});
+    }catch(error){console.error('Vérification de session client:',error);return res.status(503).json({error:'Impossible de vérifier votre session.'});}
+  }
   if(!req.session.user?.id||!req.session.user?.companyId)return res.json({user:null});
   try{
     const result=await pool.query(publicUserQuery+`
@@ -682,6 +719,7 @@ app.get("/api/me", async (req,res) => {
 });
 
 // Gestion des espaces rattachés au compte personnel. Chaque espace garde son propre utilisateur et ses données.
+
 app.get("/api/account/workspaces", async (req,res) => {
   try {
     const accountId=Number(req.session.user?.accountId);
@@ -844,6 +882,89 @@ async function hasPermission(req, permission) {
   if(grants && Object.prototype.hasOwnProperty.call(grants,permission)) return grants[permission]===true;
   return (ROLE_DEFAULTS[user.role]||[]).includes('*') || (ROLE_DEFAULTS[user.role]||[]).includes(permission);
 }
+const safeCustomer = customer => ({id:Number(customer.id),customerId:Number(customer.id),accountType:'customer',name:customer.full_name,email:customer.email,phone:customer.phone||'',role:'Client'});
+const requireCustomerAuth = async (req,res,next) => {
+  if(req.session.user?.accountType!=='customer'||!req.session.user?.id)return res.status(401).json({error:'Connectez-vous à votre compte client.'});
+  try{
+    const result=await pool.query('SELECT id,full_name,email,phone,active FROM customer_accounts WHERE id=$1',[req.session.user.id]);
+    if(!result.rowCount||!result.rows[0].active){req.session.destroy(()=>{});return res.status(401).json({error:'Votre compte client est désactivé.'});}
+    req.customerAccount=result.rows[0];req.session.user=safeCustomer(result.rows[0]);return next();
+  }catch(error){console.error('Vérification du compte client:',error);return res.status(503).json({error:'Vérification du compte client indisponible.'});}
+};
+
+// Comptes clientèle MARKET : identité autonome, sans société, secteur, stock ni droits vendeur.
+app.post("/api/customer/register",async(req,res)=>{
+  const name=String(req.body?.name||'').trim(),email=normalizeEmail(req.body?.email),phone=String(req.body?.phone||'').trim();
+  const password=String(req.body?.password||''),ip=String(req.ip||req.socket?.remoteAddress||'unknown');
+  if(name.length<2||name.length>120||!validEmail(email)||phone.length>40||password.length<8||password.length>128)
+    return res.status(400).json({error:'Renseignez votre nom, un e-mail valide et un mot de passe de 8 à 128 caractères.'});
+  try{
+    const [ipLimit,emailLimit]=await Promise.all([
+      consumeAuthRateLimit('customer-register-ip',ip,10,3600),
+      consumeAuthRateLimit('customer-register-email',email,3,3600)
+    ]);
+    if(!ipLimit.allowed||!emailLimit.allowed){res.set('Retry-After',String(Math.max(ipLimit.retryAfter,emailLimit.retryAfter)));return res.status(429).json({error:'Trop de demandes de création de compte. Réessayez plus tard.'});}
+    const client=await pool.connect();let committed=false;let customer;
+    try{
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['ismaglobal-customer:'+email]);
+      const business=await client.query('SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1',[email]);
+      const existing=await client.query('SELECT 1 FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1',[email]);
+      if(business.rowCount||existing.rowCount){await client.query('ROLLBACK');return res.status(409).json({error:'Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous avec le compte existant.'});}
+      const hash=await bcrypt.hash(password,12);
+      const created=await client.query('INSERT INTO customer_accounts(full_name,email,phone,password_hash) VALUES($1,$2,$3,$4) RETURNING id,full_name,email,phone,active',[name,email,phone,hash]);
+      customer=created.rows[0];await client.query('COMMIT');committed=true;
+    }catch(error){if(!committed)await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
+    req.session.regenerate(error=>{
+      if(error)return res.status(500).json({error:'Votre compte client est créé. Connectez-vous avec votre e-mail.'});
+      req.session.user=safeCustomer(customer);
+      req.session.save(saveError=>{
+        if(saveError)return res.status(500).json({error:'Votre compte client est créé. Connectez-vous avec votre e-mail.'});
+        res.status(201).json({user:req.session.user,message:'Votre compte client MARKET est créé. Aucun espace entreprise n’a été créé.'});
+      });
+    });
+  }catch(error){console.error('Création compte client:',error);res.status(500).json({error:'Impossible de créer le compte client. Réessayez.'});}
+});
+
+app.get("/api/customer/me",requireCustomerAuth,async(req,res)=>{
+  res.set('Cache-Control','no-store');res.json({customer:safeCustomer(req.customerAccount)});
+});
+app.put("/api/customer/profile",requireCustomerAuth,async(req,res)=>{
+  const name=String(req.body?.name||'').trim(),phone=String(req.body?.phone||'').trim();
+  if(name.length<2||name.length>120||phone.length>40)return res.status(400).json({error:'Vérifiez votre nom et votre téléphone.'});
+  try{
+    const result=await pool.query('UPDATE customer_accounts SET full_name=$1,phone=$2,updated_at=NOW() WHERE id=$3 AND active=TRUE RETURNING id,full_name,email,phone',[name,phone,req.customerAccount.id]);
+    req.session.user=safeCustomer(result.rows[0]);res.json({customer:req.session.user});
+  }catch(error){console.error('Profil client:',error);res.status(500).json({error:'Impossible de mettre à jour votre profil.'});}
+});
+app.get("/api/customer/orders",requireCustomerAuth,async(req,res)=>{
+  try{
+    const result=await pool.query(`
+      SELECT o.id,o.status,o.subtotal_gnf,o.delivery_method,o.delivery_address,o.merchant_note,o.created_at,
+        COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,s.city,
+        COALESCE(json_agg(json_build_object('title',i.product_title,'quantity',i.quantity,'unitPrice',i.unit_price_gnf,'lineTotal',i.line_total_gnf) ORDER BY i.id) FILTER(WHERE i.id IS NOT NULL),'[]'::json) AS items
+      FROM market_orders o JOIN companies c ON c.id=o.company_id
+      LEFT JOIN company_storefronts s ON s.company_id=o.company_id
+      LEFT JOIN market_order_items i ON i.company_id=o.company_id AND i.order_id=o.id
+      WHERE o.customer_account_id=$1
+      GROUP BY o.id,c.name,s.display_name,s.city ORDER BY o.created_at DESC LIMIT 100
+    `,[req.customerAccount.id]);
+    res.set('Cache-Control','no-store');res.json({orders:result.rows});
+  }catch(error){console.error('Historique commandes client:',error);res.status(500).json({error:'Impossible de charger vos commandes.'});}
+});
+app.get("/api/customer/service-requests",requireCustomerAuth,async(req,res)=>{
+  try{
+    const result=await pool.query(`
+      SELECT r.id,r.status,r.customer_message,r.merchant_note,r.created_at,s.title AS service_title,
+        COALESCE(NULLIF(f.display_name,''),c.name) AS shop_name
+      FROM market_service_requests r JOIN market_services s ON s.id=r.service_id AND s.company_id=r.company_id
+      JOIN companies c ON c.id=r.company_id LEFT JOIN company_storefronts f ON f.company_id=r.company_id
+      WHERE r.customer_account_id=$1 ORDER BY r.created_at DESC LIMIT 100
+    `,[req.customerAccount.id]);
+    res.set('Cache-Control','no-store');res.json({requests:result.rows});
+  }catch(error){console.error('Historique demandes client:',error);res.status(500).json({error:'Impossible de charger vos demandes de services.'});}
+});
+
 const requirePermission = permission => async (req,res,next) => {
   if(!req.session.user) return res.status(401).json({error:'Veuillez vous connecter.'});
   try { if(await hasPermission(req,permission)) return next(); return res.status(403).json({error:'Votre rôle ne possède pas cette permission.'}); }
@@ -1106,7 +1227,7 @@ app.get("/api/market/services",async(req,res)=>{
     res.json({services:result.rows});
   }catch(error){console.error("Marketplace services:",error);res.status(500).json({error:"Impossible de charger les services."});}
 });
-app.post("/api/market/service-requests",async(req,res)=>{
+const createMarketServiceRequest=async(req,res)=>{
   const serviceId=Number(req.body?.serviceId),name=String(req.body?.customerName||"").trim().slice(0,120),
     phone=String(req.body?.customerPhone||"").trim().slice(0,40),message=String(req.body?.message||"").trim().slice(0,1200);
   if(!Number.isSafeInteger(serviceId)||serviceId<1||name.length<2||phone.length<6)
@@ -1116,12 +1237,20 @@ app.post("/api/market/service-requests",async(req,res)=>{
     if(!rate.allowed)return res.status(429).json({error:"Trop de demandes. Réessayez dans quelques minutes."});
     const service=await pool.query("SELECT id,company_id FROM market_services WHERE id=$1 AND public_enabled=TRUE AND status='published'",[serviceId]);
     if(!service.rowCount)return res.status(404).json({error:"Ce service n'est plus disponible."});
-    const result=await pool.query(`INSERT INTO market_service_requests(company_id,service_id,customer_name,customer_phone,customer_message)
-      VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at`,
-      [service.rows[0].company_id,serviceId,name,phone,message]);
+    const customerAccountId=req.session.user?.accountType==='customer'?Number(req.session.user.id):null;
+    if(req.session.user?.accountType==='customer'){
+      const validCustomer=await pool.query("SELECT id FROM customer_accounts WHERE id=$1 AND active=TRUE",[customerAccountId]);
+      if(!validCustomer.rowCount)return res.status(401).json({error:"Votre compte client n'est plus actif. Reconnectez-vous."});
+    }
+    const result=await pool.query(`INSERT INTO market_service_requests(company_id,customer_account_id,service_id,customer_name,customer_phone,customer_message)
+      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status,created_at`,
+      [service.rows[0].company_id,customerAccountId,serviceId,name,phone,message]);
     res.status(201).json({request:result.rows[0],confirmationRequired:true});
   }catch(error){console.error("Marketplace service request:",error);res.status(500).json({error:"Impossible d'envoyer votre demande."});}
-});
+};
+app.post("/api/market/service-requests",createMarketServiceRequest);
+app.post("/api/customer/market/service-requests",requireCustomerAuth,createMarketServiceRequest);
+
 app.get("/api/market/manage/services",requirePermission("market.manage"),async(req,res)=>{
   try{
     const result=await pool.query("SELECT id,title,description,category,pricing_mode,price_gnf,public_enabled,status FROM market_services WHERE company_id=$1 ORDER BY updated_at DESC",[companyId(req)]);
@@ -1176,7 +1305,7 @@ app.put("/api/market/manage/service-requests/:requestId",requirePermission("mark
 });
 
 // Commandes MARKET : une commande distincte par entreprise, sans paiement ni mouvement de stock à cette étape.
-app.post("/api/market/orders", async (req,res) => {
+const createMarketOrders = async (req,res) => {
   const body=req.body||{};
   const checkoutKey=String(body.checkoutKey||"").trim();
   const trackingToken=String(body.trackingToken||"").trim();
@@ -1263,12 +1392,17 @@ app.post("/api/market/orders", async (req,res) => {
     for(const [cid,lines] of grouped){
       const subtotal=lines.reduce((sum,line)=>sum+line.lineTotal,0);
       if(!Number.isSafeInteger(subtotal)||subtotal<0)throw new Error("Le total de la commande est invalide.");
+      const customerAccountId=req.session.user?.accountType==='customer'?Number(req.session.user.id):null;
+      if(req.session.user?.accountType==='customer'){
+        const validCustomer=await client.query("SELECT id FROM customer_accounts WHERE id=$1 AND active=TRUE",[customerAccountId]);
+        if(!validCustomer.rowCount)throw new Error("Votre compte client n'est plus actif. Reconnectez-vous.");
+      }
       const order=await client.query(`
-        INSERT INTO market_orders(company_id,checkout_key,tracking_token_hash,request_fingerprint,
+        INSERT INTO market_orders(company_id,customer_account_id,checkout_key,tracking_token_hash,request_fingerprint,
           customer_name,customer_phone,delivery_method,delivery_address,customer_note,subtotal_gnf,status)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending')
         RETURNING id,company_id,status,subtotal_gnf,created_at
-      `,[cid,checkoutKey,trackingHash,requestFingerprint,customerName,customerPhone,deliveryMethod,deliveryMethod==="delivery"?deliveryAddress:null,customerNote,subtotal]);
+      `,[cid,customerAccountId,checkoutKey,trackingHash,requestFingerprint,customerName,customerPhone,deliveryMethod,deliveryMethod==="delivery"?deliveryAddress:null,customerNote,subtotal]);
       for(const line of lines){
         await client.query(`
           INSERT INTO market_order_items(company_id,order_id,product_id,listing_id,product_title,quantity,unit_price_gnf,line_total_gnf)
@@ -1300,7 +1434,9 @@ app.post("/api/market/orders", async (req,res) => {
     console.error("Marketplace order:",error);
     res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
   }finally{client.release();}
-});
+};
+app.post("/api/market/orders",createMarketOrders);
+app.post("/api/customer/market/orders",requireCustomerAuth,createMarketOrders);
 
 app.get("/api/market/orders/track/:token",async(req,res)=>{
   const token=String(req.params.token||"");

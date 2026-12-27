@@ -26,3 +26,22 @@
 #serviceRequestForm{max-width:620px;margin:24px auto;padding:22px;border:1px solid #e2e8f0;border-radius:18px;background:#fff}
 #serviceRequestForm[hidden]{display:none}
 @media(max-width:600px){.service-card{padding:15px;gap:12px}.service-symbol{width:40px;height:40px;flex-basis:40px}}
+
+/* Espace clientèle MARKET */
+.customer-account-section{scroll-margin-top:90px}
+.customer-auth-grid,.customer-history-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.customer-auth-card,.customer-profile-panel{background:#fff;border:1px solid #dce5ef;border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(20,43,69,.05)}
+.customer-auth-card h3,.customer-profile-panel h3{margin:0 0 14px;color:#183653}
+.customer-auth-card label,.customer-profile-form label{display:grid;gap:7px;margin:12px 0;color:#41546a;font-size:14px}
+.customer-auth-card input,.customer-profile-form input{width:100%;min-height:44px;border:1px solid #cbd7e3;border-radius:10px;padding:10px 12px;font:inherit;background:#fff;color:#183047}
+.customer-auth-card button,.customer-profile-form button{border:0;border-radius:10px;background:#174b82;color:#fff;padding:12px 18px;font-weight:700;cursor:pointer}
+.customer-auth-card button:disabled,.customer-profile-form button:disabled{opacity:.6;cursor:wait}
+.customer-profile-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.customer-profile-head h3{margin:5px 0}.customer-logout{border:1px solid #d7e0e9;background:#fff;color:#29445f;border-radius:9px;padding:9px 13px}
+.customer-profile-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end;margin:18px 0 26px}
+.customer-profile-form label{margin:0}.customer-history-grid>div{min-width:0}
+.customer-history-item{border:1px solid #e0e7ef;border-radius:12px;padding:13px;margin:10px 0;display:grid;gap:6px}
+.customer-history-item>span{color:#1c6295;font-size:13px;font-weight:700}.customer-history-item small{color:#6a7b8d}
+.customer-history-item ul{margin:4px 0;padding-left:18px;color:#50647a;font-size:13px}
+#customerAccountStatus{margin-top:12px}
+@media(max-width:700px){.customer-auth-grid,.customer-history-grid{grid-template-columns:1fr}.customer-profile-form{grid-template-columns:1fr}.customer-profile-head{align-items:flex-start;flex-direction:column}.customer-auth-card,.customer-profile-panel{padding:16px}}

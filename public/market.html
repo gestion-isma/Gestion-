@@ -12,7 +12,7 @@
   <header class="market-header">
     <a class="brand" href="/market" aria-label="Accueil ISMAGLOBAL MARKET"><img src="/images/ismaglobal-logo.svg" alt="ISMAGLOBAL"><span class="market-brand-name">MARKET</span></a>
     <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#productsSection">Produits</a><a href="#servicesSection">Services</a><a href="#trackingSection">Suivre ma demande</a></nav>
-    <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace vendeur ↗</a></div>
+    <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><a class="business-link" href="#customerAccountSection">Compte client</a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace vendeur ↗</a></div>
   </header>
   <main id="home">
     <section class="hero">
@@ -81,7 +81,33 @@
       <form id="trackingForm" class="tracking-form"><input id="trackingToken" placeholder="Votre code de suivi" required><button type="submit">Consulter</button></form>
       <div id="trackingResults" aria-live="polite"></div>
     </section>
-    <section class="seller-invitation"><div><p class="eyebrow">VOUS ÊTES COMMERÇANT ?</p><h2>Votre boutique mérite sa place sur le marché.</h2><p>Créez votre vitrine, choisissez les produits à publier et recevez les demandes de vos clients depuis votre espace ISMAGLOBAL.</p></div><a href="/market/manage">Ouvrir mon espace vendeur <span>→</span></a></section>
+<section id="customerAccountSection" class="section customer-account-section">
+      <div class="section-heading"><div><p class="eyebrow">VOTRE ESPACE PERSONNEL</p><h2>Mon compte client</h2><p class="muted">Un compte pour retrouver vos commandes et demandes auprès des boutiques. Il ne crée pas d'entreprise et ne donne aucun droit vendeur.</p></div></div>
+      <div id="customerAuthPanel" class="customer-auth-grid">
+        <form id="customerLoginForm" class="customer-auth-card">
+          <h3>J'ai déjà un compte client</h3>
+          <label>Adresse e-mail<input name="email" type="email" required autocomplete="email"></label>
+          <label>Mot de passe<input name="password" type="password" required autocomplete="current-password"></label>
+          <button type="submit">Connexion client</button>
+        </form>
+        <form id="customerRegisterForm" class="customer-auth-card">
+          <h3>Créer un compte client</h3>
+          <p class="muted">Aucune entreprise, aucun secteur commercial à renseigner.</p>
+          <label>Nom complet<input name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+          <label>Adresse e-mail<input name="email" type="email" required autocomplete="email"></label>
+          <label>Téléphone <span class="muted">(facultatif)</span><input name="phone" type="tel" maxlength="40" autocomplete="tel" placeholder="+224…"></label>
+          <label>Mot de passe <span class="muted">(8 caractères minimum)</span><input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>
+          <button type="submit">Créer mon compte client</button>
+        </form>
+      </div>
+      <div id="customerProfilePanel" class="customer-profile-panel" hidden>
+        <div class="customer-profile-head"><div><span class="eyebrow">COMPTE CLIENT ACTIF</span><h3 id="customerWelcome">Bienvenue</h3><p id="customerEmail" class="muted"></p></div><button id="customerLogout" type="button" class="customer-logout">Déconnexion</button></div>
+        <form id="customerProfileForm" class="customer-profile-form"><label>Nom complet<input id="customerProfileName" name="name" required maxlength="120"></label><label>Téléphone<input id="customerProfilePhone" name="phone" maxlength="40"></label><button type="submit">Enregistrer mon profil</button></form>
+        <div class="customer-history-grid"><div><h3>Mes commandes</h3><div id="customerOrders"><p class="muted">Chargement…</p></div></div><div><h3>Mes demandes de services</h3><div id="customerServiceRequests"><p class="muted">Chargement…</p></div></div></div>
+      </div>
+      <p id="customerAccountStatus" class="status" role="status" aria-live="polite"></p>
+    </section>
+        <section class="seller-invitation"><div><p class="eyebrow">VOUS ÊTES COMMERÇANT ?</p><h2>Votre boutique mérite sa place sur le marché.</h2><p>Créez votre vitrine, choisissez les produits à publier et recevez les demandes de vos clients depuis votre espace ISMAGLOBAL.</p></div><a href="/market/manage">Ouvrir mon espace vendeur <span>→</span></a></section>
     <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
   </main>
   <footer><a class="footer-brand" href="/market">ISMAGLOBAL <b>MARKET</b></a><span>Votre gestion, notre vision globale.</span><div><a href="#home">Accueil</a><a href="/market/manage">Espace vendeur</a><a href="/">ISMAGLOBAL Gestion</a></div><small>© 2026 ISMAGLOBAL MARKET · Guinée</small></footer>
