@@ -67,7 +67,9 @@ app.use('/api',(req,res,next)=>{
   if(['GET','HEAD','OPTIONS'].includes(req.method))return next();
   const origin=req.get('origin');
   const referer=req.get('referer');
-  if(!origin&&!referer)return next();
+  // Toutes les mutations de l'application sont initiées depuis le navigateur ISMAGLOBAL.
+  // Refuser une requête sans origine empêche les clients tiers de contourner le contrôle CSRF.
+  if(!origin&&!referer)return res.status(403).json({error:"Origine de requête manquante. Actualisez ISMAGLOBAL et réessayez."});
   try{
     const source=new URL(origin||referer);
     const requestHost=String(req.get('host')||'').toLowerCase();
