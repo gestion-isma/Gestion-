@@ -2,8 +2,14 @@
 
 const fs = require("node:fs");
 const server = fs.readFileSync("server.js", "utf8");
+const app = fs.readFileSync("public/app.js", "utf8");
+const html = fs.readFileSync("public/index.html", "utf8");
 
 const checks = [
+  ["déconnexion serveur détruit la session et efface le cookie", server.includes('app.post("/api/logout"') && server.includes('req.session.destroy') && server.includes('res.clearCookie("ismaglobal.sid")')],
+  ["bouton de déconnexion toujours visible dans la barre supérieure", html.includes('id="topbarLogoutBtn"')],
+  ["déconnexion accessible depuis le menu des paramètres et la barre supérieure", app.includes('closest("#logoutBtn,#topbarLogoutBtn")')],
+  ["échec de déconnexion réactive le bouton", app.includes('button.disabled=false;button.dataset.loggingOut="false"')],
   ["mutations API refusées sans Origin ni Referer", /if\(!origin&&!referer\)return res\.status\(403\)/.test(server)],
   ["requêtes inter-origines refusées", /source\.host\.toLowerCase\(\)!==requestHost/.test(server)],
   ["middleware global des API", /app\.use\('\/api',\s*\(req,\s*res,\s*next\)\s*=>/.test(server) || /app\.use\("\/api",\s*\(req,\s*res,\s*next\)\s*=>/.test(server)],
