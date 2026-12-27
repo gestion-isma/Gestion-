@@ -76,7 +76,7 @@ const serviceRoutes = [
 for (const fragment of serviceRoutes) assert(server.includes(fragment), `Service marketplace route missing: ${fragment}`);
 assert(server.includes("'/api/market/services'") && server.includes("'/api/market/service-requests'"), "Public service endpoints must be explicitly exempted from login.");
 assert(serviceMigration.includes("CREATE TABLE IF NOT EXISTS market_services") && serviceMigration.includes("CREATE TABLE IF NOT EXISTS market_service_requests"), "Service and request tables missing.");
-assert(serviceMigration.includes("company_id INTEGER NOT NULL REFERENCES companies(id)") && serviceMigration.includes("WHERE company_id"), "Services must be tenant scoped.");
+assert(serviceMigration.includes("company_id INTEGER NOT NULL REFERENCES companies(id)") && serviceMigration.includes("ON market_services(company_id") && serviceMigration.includes("ON market_service_requests(company_id"), "Services must be tenant scoped.");
 assert(managePage.includes('id="serviceForm"') && managePage.includes('id="serviceRequestsPanel"'), "Seller service management UI missing.");
 assert(manageClient.includes("/api/market/manage/services") && manageClient.includes("/api/market/manage/service-requests"), "Seller service API integration missing.");
 assert(page.includes('id="servicesSection"') && page.includes('id="serviceRequestForm"'), "Public services and quote request UI missing.");
