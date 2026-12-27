@@ -5,7 +5,7 @@ let products = [];
 let productLoadVersion = 0;
 function invalidateProductLoads(){productLoadVersion++;}
 function currentProductCompanyKey(){return String(currentUser?.companyId??currentUser?.company_id??"");}
-function setProductsLoadStatus(message){const status=$("#productsLoadStatus");if(status)status.textContent=message||"";}
+function setProductsLoadStatus(message){const status=$("#productsLoadStatus");if(status)status.textContent=message||"";if(!products.length&&/^(Chargement|Connexion)/.test(message||""))$("#emptyProducts")?.classList.add("hidden");}
 let selectedProductImages = [];
 let existingProductImages = [];
 let currentUser = null;
