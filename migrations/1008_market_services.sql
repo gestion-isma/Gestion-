@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS market_services (
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','paused')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(company_id,id),
   CHECK ((pricing_mode='quote') OR price_gnf IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS market_services_public_idx
@@ -21,7 +22,7 @@ CREATE INDEX IF NOT EXISTS market_services_company_idx
 CREATE TABLE IF NOT EXISTS market_service_requests (
   id BIGSERIAL PRIMARY KEY,
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  service_id BIGINT NOT NULL REFERENCES market_services(id) ON DELETE CASCADE,
+  service_id BIGINT NOT NULL,
   customer_name TEXT NOT NULL,
   customer_phone TEXT NOT NULL,
   customer_message TEXT NOT NULL DEFAULT '',
@@ -29,7 +30,8 @@ CREATE TABLE IF NOT EXISTS market_service_requests (
     CHECK (status IN ('pending','contacted','quoted','declined','completed')),
   merchant_note TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(company_id,service_id) REFERENCES market_services(company_id,id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS market_service_requests_company_idx
   ON market_service_requests(company_id,created_at DESC);
