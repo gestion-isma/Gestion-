@@ -635,6 +635,9 @@ async function main() {
   );
   const publicListings=await request("/api/market/listings");
   check("le catalogue public expose les produits publiés",publicListings.status,200);
+  check("la liste des boutiques est accessible sans compte", (await request("/api/market/shops")).status, 200);
+  check("la vitrine individuelle est accessible sans compte", (await request("/api/market/shops/"+base+"-market-a")).status, 200);
+  check("la boîte de commandes privée reste protégée sans connexion", (await request("/api/market/manage/orders")).status, 401);
   assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingA.rows[0].id)));
   assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingB.rows[0].id)));
   const stockBeforeMarket=await pool.query("SELECT id,stock FROM products WHERE (company_id,id)=($1,$2) OR (company_id,id)=($3,$4) ORDER BY company_id,id",
