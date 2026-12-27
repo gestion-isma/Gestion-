@@ -5,11 +5,17 @@ const server = fs.readFileSync("server.js", "utf8");
 const page = fs.readFileSync("public/market.html", "utf8");
 const client = fs.readFileSync("public/market.js", "utf8");
 const styles = fs.readFileSync("public/market.css", "utf8");
+const managePage = fs.readFileSync("public/market-manage.html", "utf8");
+const manageClient = fs.readFileSync("public/market-manage.js", "utf8");
 const required = [
   'app.get("/api/market/shops"',
   'app.get("/api/market/shops/:slug"',
   'app.get("/api/market/listings"',
   'app.get("/api/market/listings/:listingId/image"',
+  'app.get("/api/market/manage", requirePermission("market.manage")',
+  'app.put("/api/market/manage/storefront", requirePermission("market.manage")',
+  'app.put("/api/market/manage/listings/:productId", requirePermission("market.manage")',
+  'app.get("/market/manage"',
   "s.public_enabled=TRUE",
   "l.public_enabled=TRUE AND l.status='published'",
   "p.deleted_at IS NULL AND p.stock>0",
@@ -25,4 +31,6 @@ assert(page.includes('id="shops"') && page.includes('id="listings"'), "Marketpla
 assert(client.includes("/api/market/shops") && client.includes("/api/market/listings"), "Marketplace client API integration missing");
 assert(client.includes('credentials:"omit"'), "Public marketplace requests must not send private session cookies");
 assert(styles.includes("@media(max-width:520px)"), "Mobile responsive layout missing");
+assert(managePage.includes("storeForm") && managePage.includes("manageProducts"), "Company storefront manager UI missing");
+assert(manageClient.includes("/api/market/manage/storefront") && manageClient.includes("/api/market/manage/listings/"), "Company storefront manager API integration missing");
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
