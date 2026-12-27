@@ -893,7 +893,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
     if(!result.rowCount)return res.status(404).json({error:"Boutique introuvable."});
     const shop=result.rows[0];
     const products=await pool.query(`
-      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
+      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,l.featured,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
              p.stock,p.product_code,p.sku,
@@ -926,7 +926,7 @@ app.get("/api/market/listings", async (req,res) => {
   const offset=Math.min(10000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
   try {
     const result=await pool.query(`
-      SELECT l.id,COALESCE(l.public_title,p.name) AS title,l.public_description,
+      SELECT l.id,l.featured,COALESCE(l.public_title,p.name) AS title,l.public_description,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
              p.stock,p.product_code,p.sku,
@@ -992,7 +992,7 @@ app.get("/api/market/manage", requirePermission("market.manage"), async (req,res
         SELECT p.id,p.name,p.product_code,p.category,p.stock,p.suggested_price,
                COALESCE((SELECT json_agg(json_build_object('id',pi.id,'primary',pi.is_primary) ORDER BY pi.is_primary DESC,pi.id)
                  FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id),'[]'::json) AS images,
-               l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,
+               l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,l.featured,
                l.public_title,l.public_description,l.public_category,l.public_price_gnf
         FROM products p
         LEFT JOIN market_listings l ON l.company_id=p.company_id AND l.product_id=p.id
@@ -1053,15 +1053,16 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
     const product=await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL",[productId,cid]);
     if(!product.rowCount)return res.status(404).json({error:"Produit introuvable dans votre entreprise."});
     const result=await pool.query(`
-      INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,published_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $3 THEN NOW() ELSE NULL END)
+      INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,featured,published_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $3 THEN NOW() ELSE NULL END)
       ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
         public_title=EXCLUDED.public_title,public_description=COALESCE(EXCLUDED.public_description,market_listings.public_description),
         public_category=COALESCE(EXCLUDED.public_category,market_listings.public_category),public_price_gnf=EXCLUDED.public_price_gnf,
+        featured=EXCLUDED.featured,
         published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
         updated_at=NOW()
-      RETURNING id,product_id,public_enabled,status
-    `,[cid,productId,publish,publish?"published":"draft",title,description,category,price]);
+      RETURNING id,product_id,public_enabled,status,featured
+    `,[cid,productId,publish,publish?"published":"draft",title,description,category,price,body.featured===true]);
     res.json({listing:result.rows[0]});
   } catch(error) {
     console.error("Marketplace listing save:",error);
