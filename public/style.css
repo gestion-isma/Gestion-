@@ -1683,3 +1683,52 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 #appView .logout-sidebar-btn:hover{background:#ffffff22;border-color:#ffffff55}
 #appView .sidebar-bottom{display:flex;flex-direction:column;gap:8px}
 #appView .top-right .logout-topbar-btn{display:none!important}
+
+
+/* ISMAGLOBAL — barre supérieure mobile sans chevauchement. */
+@media(max-width:700px){
+  #appView .topbar{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    min-height:0;
+    height:auto;
+    padding:10px 13px 9px;
+    column-gap:10px;
+    row-gap:7px;
+  }
+  #appView .topbar>div:nth-child(2){
+    flex:1 1 0;
+    min-width:0;
+  }
+  #appView .topbar .top-right{
+    order:3;
+    flex:0 0 calc(100% - 54px);
+    width:calc(100% - 54px);
+    min-width:0;
+    margin-left:54px;
+    display:flex;
+    justify-content:flex-start;
+    align-items:center;
+    gap:6px;
+    overflow:visible;
+    font-size:10px;
+  }
+  #appView .topbar .top-right .workspace-switcher-btn,
+  #appView .topbar .top-right .settings-menu-btn{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    flex:1 1 0;
+    min-width:0;
+    max-width:none;
+    min-height:36px;
+    padding:7px 8px;
+    font-size:10px;
+    line-height:1.15;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  #appView .topbar .top-right .status-dot{display:inline-block;flex:0 0 7px}
+}
