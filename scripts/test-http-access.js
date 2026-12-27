@@ -491,7 +491,7 @@ async function main() {
     cookie: ownerCookie, method: "POST", body: { reason: "Test restitution appareil IMEI", refundConfirmed: true }
   });
   check("annulation de vente remet l’IMEI à disposition", cancelImeiSale.status, 200);
-  const restoredImei = await pool.query("SELECT status,sold_at FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMEI-TEST-0001'", [companyA.id, serialProductId]);
+  const restoredImei = await pool.query("SELECT status,sold_at FROM product_serials WHERE company_id=$1 AND product_id=$2 AND normalized_serial='IMEITEST0001'", [companyA.id, serialProductId]);
   assert.equal(restoredImei.rows[0].status, "available");
   assert.equal(restoredImei.rows[0].sold_at, null);
   const imeiSaleLink = await pool.query("SELECT returned_at FROM sale_serials WHERE company_id=$1 AND sale_type='quick_sale' AND sale_id=$2", [companyA.id, imeiSale.data.sale.id]);
