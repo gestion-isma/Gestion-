@@ -34,14 +34,31 @@ Aucun total, prix ou statut transmis par le navigateur ne doit être considéré
 États terminaux alternatifs : `refused`, `cancelled`, `expired`.
 La politique de réservation, de décrément du stock, de remboursement et d'expiration doit être implémentée avec les mêmes services transactionnels que les ventes existantes, et testée avant activation. Ne pas décrémenter le stock deux fois lorsqu'une commande est convertie en vente.
 
+## API et interface publique ajoutées dans cette branche
+- GET /api/market/shops : annuaire des vitrines activées.
+- GET /api/market/shops/:slug : fiche publique et produits disponibles d'une boutique.
+- GET /api/market/listings : catalogue général avec recherche, secteur, ville et pagination.
+- GET /api/market/listings/:listingId/image : photo principale, seulement si la publication est encore active.
+- /market : première interface web responsive, accessible depuis la page publique ISMAGLOBAL.
+- Les appels du navigateur public n'envoient pas les cookies de session de gestion.
+- Contrôle statique ajouté à npm run check. Les tests d'exécution, SQL et parcours mobile restent à lancer avant fusion.
+
+## Préparation à l'international
+- La première version reste affichée en GNF pour le marché guinéen.
+- Prévoir pour chaque entreprise un pays, une devise ISO 4217, une langue/locale, un fuseau horaire et des coordonnées normalisées.
+- Stocker les montants dans la devise de la boutique, en unités mineures entières ; ne jamais additionner des devises différentes dans un panier multi-boutiques.
+- Afficher la devise de chaque vendeur et proposer plus tard une conversion indicative sans modifier le montant contractuel.
+- Prévoir l'internationalisation des textes, dates/nombres, indicatifs téléphoniques, règles fiscales, livraison et paiements par pays.
+- Déployer progressivement : Guinée d'abord, puis pays voisins avec devise, paiement et logistique validés localement.
+
 ## Étapes de réalisation
-1. Fondations de données et règles de publication (cette branche).
-2. Paramètres de vitrine et gestion des publications dans l'espace entreprise.
-3. Routes publiques sécurisées, recherche, filtres, vitrines et photos publiques.
+1. Fondations de données et règles de publication (ajoutées).
+2. API de catalogue public, annuaire, vitrines, photos et première interface responsive (ajoutés, à tester).
+3. Paramètres de vitrine et gestion des publications dans l'espace entreprise.
 4. Panier multi-boutiques et commandes séparées par entreprise.
 5. Traitement des commandes, réservation et synchronisation avec ventes/stocks.
 6. Espace client, notifications, livraison/retrait et paiements.
-7. Tests d'isolation multi-entreprises, concurrence stock, idempotence et parcours mobile.
+7. Tests d'isolation multi-entreprises, concurrence stock, idempotence, sécurité et parcours mobile.
 
 ## Conditions de mise en production
 Ne pas activer les vitrines ni exposer des données avant les routes publiques, les contrôles d'accès, les tests d'isolation et les tests de stock. Cette branche n'est pas destinée à être déployée telle quelle en production.
