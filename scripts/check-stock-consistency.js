@@ -22,6 +22,7 @@ const checks = [
   ["les lots sont isolés par entreprise, produit et variante", (helper.match(/variant_id IS NOT DISTINCT FROM \$3/g) || []).length >= 2 && helper.includes("[companyIdValue, productId, variantId]")],
   ["les factures consomment les lots du bon compartiment de stock", invoice.includes("const stockBuckets = new Map()") && invoice.includes("variantStockTotals") && invoice.includes("poolStock") && invoice.includes("bucket.variantId")],
   ["les ventes rapides consomment les lots du bon compartiment de stock", quickSale.includes("const stockBuckets=new Map()") && quickSale.includes("variantStockTotals") && quickSale.includes("poolStock") && quickSale.includes("bucket.variantId")],
+  ["les ventes rapides valident les unités après conversion en stock de base", quickSale.includes("standardTotal=(quantitiesByProductStandard.get(id)||0)+stockQty")],
   ["les coûts d'achat suivent le produit et sa variante", invoice.includes("actualUnitCostByBucket") && quickSale.includes("actualUnitCostByBucket")],
   ["une annulation restaure les lots utilisés", cancellation.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity") && cancellation.includes("slc.sale_type=$2 AND slc.sale_id=$3")],
   ["une annulation ajoute un mouvement entrant traçable", cancellation.includes("VALUES($1,$2,'return',$3,$4,$5)") && cancellation.includes("'Annulation '+saleLabel")],
