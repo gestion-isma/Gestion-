@@ -1605,17 +1605,22 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
   }
 });
 
-async function consumeStockLots(client, companyIdValue, productId, quantity, productName, productStock, fallbackUnitCost = 0) {
+async function consumeStockLots(client, companyIdValue, productId, quantity, productName, poolStock, fallbackUnitCost = 0, variantId = null) {
+  // Chaque variante et le stock général possèdent leurs propres lots.
+  // IS NOT DISTINCT FROM permet aussi de cibler explicitement les lots sans variante (NULL).
   const lots = await client.query(
     `SELECT id, quantity_remaining, unit_cost FROM stock_lots
-     WHERE company_id=$1 AND product_id=$2 AND quantity_remaining>0
-       AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
+     WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3
+       AND quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
      ORDER BY expires_at ASC NULLS LAST, received_at ASC, id ASC
      FOR UPDATE`,
-    [companyIdValue, productId]
+    [companyIdValue, productId, variantId]
   );
-  const lotBalance = await client.query('SELECT COALESCE(SUM(quantity_remaining),0) AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2',[companyIdValue,productId]);
-  const generalStock = Math.max(0, Number(productStock || 0) - Number(lotBalance.rows[0]?.quantity || 0));
+  const lotBalance = await client.query(
+    'SELECT COALESCE(SUM(quantity_remaining),0) AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3',
+    [companyIdValue, productId, variantId]
+  );
+  const untrackedPoolStock = Math.max(0, Number(poolStock || 0) - Number(lotBalance.rows[0]?.quantity || 0));
   let remaining = Number(quantity), totalCost = 0;
   const allocations = [];
   for (const lot of lots.rows) {
@@ -1626,7 +1631,7 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
-  if (remaining > generalStock + 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et le stock général disponible.');
+  if (remaining > untrackedPoolStock + 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et le stock général ou ceux de la variante.');
   if (remaining > 0.000001) totalCost += remaining * Number(fallbackUnitCost || 0);
   return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
 }
@@ -1737,12 +1742,33 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
         [cid, invoiceId, received, paymentMethod, 'Paiement initial à la création de la facture', req.session.user.id,cashSessionId]);
     }
 
-    const actualUnitCostByProduct = new Map();
+    const actualUnitCostByBucket = new Map();
+    const stockBuckets = new Map();
+    for (const line of prepared) {
+      const variantId = line.variant ? Number(line.variant.id) : null;
+      const key = Number(line.product.id)+":"+(variantId===null?"general":variantId);
+      const bucket = stockBuckets.get(key) || { product:line.product, variant:line.variant, variantId, quantity:0 };
+      bucket.quantity += Number(line.stockQty);
+      stockBuckets.set(key,bucket);
+    }
+    const standardProductIds=[...new Set([...stockBuckets.values()].filter(bucket=>bucket.variantId===null).map(bucket=>Number(bucket.product.id)))];
+    const variantStockTotals=new Map();
+    if(standardProductIds.length){
+      const variantTotals=await client.query("SELECT product_id,COALESCE(SUM(stock),0)::numeric AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=ANY($2::int[]) AND active=true GROUP BY product_id",[cid,standardProductIds]);
+      for(const row of variantTotals.rows)variantStockTotals.set(Number(row.product_id),Number(row.variant_stock||0));
+    }
+    for (const [key,bucket] of stockBuckets) {
+      const productId=Number(bucket.product.id);
+      const poolStock=bucket.variant
+        ? Number(bucket.variant.stock)
+        : Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(productId)||0));
+      const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
+      const consumption=await consumeStockLots(client,cid,productId,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
+      actualUnitCostByBucket.set(key,consumption.averageUnitCost);
+      for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
+    }
     for (const [productId, totalQty] of quantitiesByProduct.entries()) {
-      const product = prepared.find(x => x.product.id === productId).product;
-      const consumption = await consumeStockLots(client, cid, productId, totalQty, product.name, product.stock, product.purchase_price);
-      actualUnitCostByProduct.set(Number(productId), consumption.averageUnitCost);
-      for (const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
+      const product = prepared.find(x => Number(x.product.id) === Number(productId)).product;
       await client.query("UPDATE products SET stock = stock - $1 WHERE id = $2 AND company_id = $3", [totalQty, productId, cid]);
       for(const line of prepared.filter(x=>Number(x.product.id)===Number(productId)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.stockQty,line.variant.id,cid]);
       await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`, [cid, productId, totalQty, 'Sortie liée à une facture', req.session.user.id]);
@@ -1752,7 +1778,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       await client.query(
         `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total, stock_quantity, unit_code, unit_factor)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, line.variant?.purchase_price??(actualUnitCostByProduct.get(Number(line.product.id)) ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, (actualUnitCostByBucket.get(Number(line.product.id)+":"+(line.variant?Number(line.variant.id):"general")) ?? line.variant?.purchase_price ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
       );
     }
 
@@ -2224,7 +2250,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
      if(variantId){const vr=await client.query("SELECT * FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE",[variantId,cid,id]);variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable.');const variantTotal=(quantitiesByVariant.get(variantId)||0)+stockQty;quantitiesByVariant.set(variantId,variantTotal);if(variantTotal>Number(variant.stock))throw new Error('Stock insuffisant pour '+p.name+' — '+variant.label+'. Disponible : '+variant.stock+'.');}
-     else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+qty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
+     else{const active=await client.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(stock),0)::int AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true",[cid,id]);if(active.rows[0].count>0){const standardTotal=(quantitiesByProductStandard.get(id)||0)+stockQty,generalStock=Math.max(0,Number(p.stock)-Number(active.rows[0].variant_stock));quantitiesByProductStandard.set(id,standardTotal);if(standardTotal>generalStock)throw new Error('Stock général insuffisant pour '+p.name+'. Choisissez une variante ou réceptionnez le stock correspondant.');}}
      const rawSerials=Array.isArray(it.serialNumbers)?it.serialNumbers:String(it.serialNumbers||'').split(/[\\n,;]+/);
      const serialNumbers=[...new Set(rawSerials.map(x=>String(x||'').trim()).filter(Boolean))];
      if((serialNumbers.length||p.attributes?.track_serials)&&unit.factor!==1)throw new Error('Les appareils suivis par IMEI doivent être vendus à l’unité de référence.');
@@ -2250,12 +2276,31 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    }
    const sale=await client.query(`INSERT INTO quick_sales(company_id,idempotency_key,request_fingerprint,cash_session_id,total,paid,payment_method,created_by)
      VALUES($1,$2,$3,$4,$5,$5,$6,$7) RETURNING *`,[cid,requestKey,requestFingerprint,cashSessionId,total,paymentMethod,req.session.user.id]);
-   const actualUnitCostByProduct=new Map();
+   const actualUnitCostByBucket=new Map();
+   const stockBuckets=new Map();
+   for(const line of lines){
+     const variantId=line.variant?Number(line.variant.id):null;
+     const key=Number(line.p.id)+":"+(variantId===null?"general":variantId);
+     const bucket=stockBuckets.get(key)||{product:line.p,variant:line.variant,variantId,quantity:0};
+     bucket.quantity+=Number(line.stockQty);
+     stockBuckets.set(key,bucket);
+   }
+   const standardProductIds=[...new Set([...stockBuckets.values()].filter(bucket=>bucket.variantId===null).map(bucket=>Number(bucket.product.id)))];
+   const variantStockTotals=new Map();
+   if(standardProductIds.length){
+     const variantTotals=await client.query("SELECT product_id,COALESCE(SUM(stock),0)::numeric AS variant_stock FROM product_variants WHERE company_id=$1 AND product_id=ANY($2::int[]) AND active=true GROUP BY product_id",[cid,standardProductIds]);
+     for(const row of variantTotals.rows)variantStockTotals.set(Number(row.product_id),Number(row.variant_stock||0));
+   }
+   for(const [key,bucket] of stockBuckets){
+     const id=Number(bucket.product.id);
+     const poolStock=bucket.variant?Number(bucket.variant.stock):Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(id)||0));
+     const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
+     const consumption=await consumeStockLots(client,cid,id,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
+     actualUnitCostByBucket.set(key,consumption.averageUnitCost);
+     for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
+   }
    for(const [id,qty] of quantitiesByProduct){
      const product=lines.find(x=>Number(x.p.id)===Number(id)).p;
-     const consumption=await consumeStockLots(client,cid,id,qty,product.name,product.stock,product.purchase_price);
-     actualUnitCostByProduct.set(Number(id),consumption.averageUnitCost);
-     for(const allocation of consumption.allocations) await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
      await client.query('UPDATE products SET stock=stock-$1 WHERE id=$2 AND company_id=$3',[qty,id,cid]);
      for(const line of lines.filter(x=>Number(x.p.id)===Number(id)&&x.variant))await client.query("UPDATE product_variants SET stock=stock-$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[line.stockQty,line.variant.id,cid]);
      await client.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by) VALUES($1,$2,'sale',$3,$4,$5)`,
@@ -2264,7 +2309,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    for(const x of lines){
      for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
      await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total,stock_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,x.variant?.purchase_price??(actualUnitCostByProduct.get(Number(x.p.id))??Number(x.p.purchase_price||0)),x.qty*x.price,x.stockQty,x.unit.label,x.unit.factor]);
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,(actualUnitCostByBucket.get(Number(x.p.id)+":"+(x.variant?Number(x.variant.id):"general"))??x.variant?.purchase_price??Number(x.p.purchase_price||0)),x.qty*x.price,x.stockQty,x.unit.label,x.unit.factor]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
@@ -2315,6 +2360,12 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    await c.query(`UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity
      FROM sale_lot_consumptions slc WHERE slc.company_id=$1 AND slc.sale_type=$2 AND slc.sale_id=$3
      AND slc.stock_lot_id=sl.id AND sl.company_id=$1`,[cid,dbType,id]);
+   // Une annulation est un mouvement entrant à part entière, conservé dans le journal.
+   const saleLabel=type==='invoice'?'facture '+(sale.invoice_no||'#'+id):'vente rapide #'+id;
+   for(const [pid,g] of grouped){
+    await c.query(`INSERT INTO stock_movements(company_id,product_id,movement_type,quantity,note,created_by)
+      VALUES($1,$2,'return',$3,$4,$5)`,[cid,pid,g.quantity,'Annulation '+saleLabel+' · '+reason,req.session.user.id]);
+   }
    await c.query("UPDATE product_serials ps SET status='available',sold_at=NULL,updated_at=NOW() FROM sale_serials ss WHERE ss.company_id=$1 AND ss.sale_type=$2 AND ss.sale_id=$3 AND ss.serial_id=ps.id AND ss.returned_at IS NULL",[cid,dbType,id]);
    await c.query("UPDATE sale_serials SET returned_at=NOW() WHERE company_id=$1 AND sale_type=$2 AND sale_id=$3 AND returned_at IS NULL",[cid,dbType,id]);
    await c.query(`UPDATE ${table} SET cancelled_at=NOW(),cancelled_by=$1,cancellation_reason=$2 WHERE id=$3 AND company_id=$4`,[req.session.user.id,reason,id,cid]);

@@ -343,7 +343,11 @@ async function main() {
   const lotCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const movementCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotCountAfterInvoiceCancel.rows[0].n),Number(lotCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucune ligne ou référence de lot.");
-  assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucun mouvement supplémentaire dans Gestion du stock.");
+  assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n)+1,"Une annulation doit créer exactement un mouvement de retour dans Gestion du stock.");
+  const returnMovement=await pool.query("SELECT movement_type,quantity,note FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND movement_type='return' AND note LIKE $3 ORDER BY id DESC LIMIT 1",[companyA.id,productA.rows[0].id,"%facture "+invoiceSale.data.invoiceNo+"%"]);
+  assert.equal(returnMovement.rowCount,1,"Le journal doit contenir un retour relié à la facture annulée.");
+  assert.equal(Number(returnMovement.rows[0].quantity),1,"Le mouvement de retour doit réintégrer la quantité exacte en unité de stock.");
+  assert.match(returnMovement.rows[0].note,/Test d’annulation facture/,"Le mouvement doit conserver le motif d'annulation.");
   const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture "+invoiceSaleId]);
   assert.equal(Number(cashRefund.rows[0]?.amount||0),10,"Le remboursement en espèces doit être inscrit comme sortie de caisse.");
   const duplicateInvoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Deuxième tentative"}});
@@ -508,26 +512,57 @@ async function main() {
     "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,purchase_price,sale_price) VALUES($1,$2,$3,'Bleu / M',$4::jsonb,0,300,450) RETURNING id",
     [companyA.id, variantProduct.rows[0].id, base + "-CHEMISE-BLEU-M", JSON.stringify({ couleur: "Bleu", taille: "M" })]
   );
+  const generalReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-variant-general-receipt", productId: variantProduct.rows[0].id,
+    quantity: 3, unitCode: "piece", unitCost: 300, reference: "TEST-STOCK-GENERAL"
+  }});
+  check("réception de trois unités dans le stock général du produit à variantes", generalReceipt.status, 201);
   const variantReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-variant-receipt", productId: variantProduct.rows[0].id, variantId: variant.rows[0].id,
     quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
   }});
   check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);
   const variantBeforeSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [5, 5]);
+  assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [8, 5]);
+  const separateLotBalances = await pool.query("SELECT reference,variant_id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(separateLotBalances.rows.map(x=>[x.reference,x.variant_id===null?"general":"variant",Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL","general",3],["TEST-VARIANTE","variant",5]]);
   const variantSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-variant-sale", paymentMethod: "Orange Money",
     items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
   }});
   check("vente de deux unités de la variante choisie", variantSale.status, 201);
   const variantAfterSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantAfterSale.rows[0].product_stock), Number(variantAfterSale.rows[0].variant_stock)], [3, 3]);
+  assert.deepEqual([Number(variantAfterSale.rows[0].product_stock), Number(variantAfterSale.rows[0].variant_stock)], [6, 3]);
   const cancelVariantSale = await request("/api/sales/quick-sale/" + variantSale.data.sale.id + "/cancel", {
     cookie: ownerCookie, method: "POST", body: { reason: "Test restitution variante", refundConfirmed: true }
   });
   check("annulation restaure le stock général et celui de la variante", cancelVariantSale.status, 200);
   const variantAfterCancel = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [5, 5]);
+  assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [8, 5]);
+  const variantLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(variantLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]],"L'annulation de la variante doit restaurer le lot de cette variante sans toucher au stock général.");
+  const generalSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-general-stock-sale", paymentMethod: "Orange Money",
+    items: [{ productId: variantProduct.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
+  }});
+  check("vente standard consomme le stock général et non le lot de variante", generalSale.status, 201);
+  const generalLotsAfterSale = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(generalLotsAfterSale.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",1],["TEST-VARIANTE",5]]);
+  const generalSaleCancel = await request("/api/sales/quick-sale/" + generalSale.data.sale.id + "/cancel", { cookie: ownerCookie, method: "POST", body: { reason: "Test restitution stock général", refundConfirmed: true }});
+  check("annulation standard restaure uniquement le lot général",generalSaleCancel.status,200);
+  const generalLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(generalLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
+  const variantInvoice = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{
+    requestKey:base+"-variant-invoice",customerName:"Client variante",paid:0,paymentMethod:"Espèces",
+    items:[{productId:variantProduct.rows[0].id,variantId:variant.rows[0].id,quantity:1,unitPrice:450}]
+  }});
+  check("facture sur variante utilise le lot de la variante",variantInvoice.status,200);
+  const invoiceVariantLots = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(invoiceVariantLots.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",4]]);
+  const variantInvoiceCancel = await request("/api/sales/invoice/"+variantInvoice.data.id+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation facture variante"}});
+  check("annulation de facture variante restaure son lot",variantInvoiceCancel.status,200);
+  const variantInvoiceLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(variantInvoiceLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
 
   // Test des règles de traçabilité des lots alimentaires/cosmétiques.
   const expiryProduct = await pool.query(
