@@ -48,6 +48,12 @@ assert(server.includes("confirmationRequired:true") && server.includes('consumeA
 assert(orderMigration.includes("status IN ('pending','contacted','declined','cancelled','completed')"), "Order status constraint missing");
 assert(server.includes("existing.rows.some(row=>row.request_fingerprint!==requestFingerprint)") && server.includes("duplicate:true"),
   "Concurrent duplicate checkout must return the already-created order idempotently.");
+assert(server.includes("function isPublicMarketplacePath") && server.includes("isPublicMarketplacePath(requestPath)"),
+  "Public marketplace routes must be explicitly exempted from global authentication.");
+assert(!server.includes("requestPath.startsWith('/api/market/manage')"),
+  "Merchant management routes must not be exempted from authentication.");
+assert(httpTests.includes("la boîte de commandes privée reste protégée sans connexion"),
+  "The merchant inbox must be tested as a protected endpoint.");
 assert(httpTests.includes("Deux checkouts simultanés identiques") &&
   httpTests.includes("la boutique A consulte sa boîte de commandes") &&
   httpTests.includes("la boutique B consulte sa boîte de commandes") &&
