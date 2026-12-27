@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#142b45">
+  <meta name="description" content="Découvrez les boutiques et produits disponibles sur ISMAGLOBAL MARKET.">
+  <link rel="stylesheet" href="/market.css">
+  <title>ISMAGLOBAL MARKET — Trouvez vos produits</title>
+</head>
+<body>
+  <header class="market-header">
+    <a class="brand" href="/market"><span class="brand-mark">IS</span><span>ISMAGLOBAL <b>MARKET</b></span></a>
+    <a class="business-link" href="/">Espace entreprise ↗</a>
+  </header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">LE MARCHÉ DES ENTREPRISES</p>
+      <h1 id="heroTitle">Trouvez ce qu'il vous faut.<br><em>Auprès des bons commerces.</em></h1>
+      <p class="hero-copy">Explorez les boutiques, comparez les produits disponibles et contactez directement les commerçants.</p>
+      <form id="searchForm" class="search-panel">
+        <label class="search-input"><span>⌕</span><input id="query" maxlength="100" placeholder="Que recherchez-vous ? Ex. ciment, riz, téléphone"></label>
+        <select id="sector" aria-label="Secteur">
+          <option value="">Tous les secteurs</option>
+          <option value="food_retail">Alimentation</option><option value="fashion">Mode et habillement</option>
+          <option value="electronics">Électronique</option><option value="cosmetics">Beauté et cosmétiques</option>
+          <option value="construction">Construction et matériaux</option><option value="furniture">Maison et équipement</option>
+          <option value="automotive">Automobile</option><option value="general">Commerce général</option>
+        </select>
+        <input id="city" maxlength="80" placeholder="Ville (ex. Conakry)" aria-label="Ville">
+        <button type="submit">Rechercher</button>
+      </form>
+      <p class="hero-note">Les disponibilités sont fournies par les entreprises participantes.</p>
+    </section>
+    <section id="shopSection" class="section">
+      <div class="section-heading"><div><p class="eyebrow">NOS COMMERÇANTS</p><h2>Explorez les boutiques</h2></div><span id="shopCount" class="muted"></span></div>
+      <div id="shops" class="shop-grid"><p class="muted">Chargement des boutiques…</p></div>
+    </section>
+    <section class="section listings-section">
+      <div class="section-heading"><div><p class="eyebrow">LE CATALOGUE</p><h2 id="listingHeading">Produits disponibles</h2></div><span id="listingCount" class="muted"></span></div>
+      <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
+    </section>
+    <p id="marketStatus" class="status" role="status" aria-live="polite"></p>
+  </main>
+  <footer><span>© ISMAGLOBAL MARKET</span><span>Votre gestion, notre vision globale.</span><a href="/">Accès entreprise</a></footer>
+  <script src="/market.js" defer></script>
+</body>
+</html>
