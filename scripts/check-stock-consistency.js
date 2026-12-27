@@ -1,0 +1,40 @@
+const fs = require("node:fs");
+
+const server = fs.readFileSync("server.js", "utf8");
+const app = fs.readFileSync("public/app.js", "utf8");
+
+function section(source, startMarker, endMarker, label) {
+  const start = source.indexOf(startMarker);
+  if (start < 0) throw new Error("Section introuvable : " + label);
+  const end = source.indexOf(endMarker, start + startMarker.length);
+  if (end < 0) throw new Error("Fin de section introuvable : " + label);
+  return source.slice(start, end);
+}
+
+const helper = section(server, "async function consumeStockLots", 'app.post("/api/invoices"', "consommation des lots");
+const invoice = section(server, 'app.post("/api/invoices"', "// Corbeille multi-modules", "création des factures");
+const quickSale = section(server, "app.post('/api/quick-sales'", "// Annulation des ventes", "ventes rapides");
+const cancellation = section(server, "app.post('/api/sales/:type/:id/cancel'", "// Annuaire clients et fournisseurs", "annulation des ventes");
+const adjustment = section(server, "app.post('/api/stock/adjustments'", "app.get('/api/stock/movements'", "ajustements de stock");
+const productUpdate = section(server, 'app.put("/api/products/:id"', 'app.delete("/api/products/:id"', "modification du catalogue");
+
+const checks = [
+  ["les lots sont isolés par entreprise, produit et variante", (helper.match(/variant_id IS NOT DISTINCT FROM \\$3/g) || []).length >= 2 && helper.includes("[companyIdValue, productId, variantId]")],
+  ["les factures consomment les lots du bon compartiment de stock", invoice.includes("const stockBuckets = new Map()") && invoice.includes("variantStockTotals") && invoice.includes("poolStock") && invoice.includes("bucket.variantId")],
+  ["les ventes rapides consomment les lots du bon compartiment de stock", quickSale.includes("const stockBuckets=new Map()") && quickSale.includes("variantStockTotals") && quickSale.includes("poolStock") && quickSale.includes("bucket.variantId")],
+  ["les coûts d'achat suivent le produit et sa variante", invoice.includes("actualUnitCostByBucket") && quickSale.includes("actualUnitCostByBucket")],
+  ["une annulation restaure les lots utilisés", cancellation.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity") && cancellation.includes("slc.sale_type=$2 AND slc.sale_id=$3")],
+  ["une annulation ajoute un mouvement entrant traçable", cancellation.includes("VALUES($1,$2,'return',$3,$4,$5)") && cancellation.includes("'Annulation '+saleLabel")],
+  ["la restauration et son journal sont dans la transaction d'annulation", cancellation.includes("BEGIN") && cancellation.includes("COMMIT") && cancellation.indexOf("movement_type,quantity,note,created_by") < cancellation.indexOf("COMMIT")],
+  ["les ajustements conservent un mouvement de stock", adjustment.includes("movement_type,quantity,note,created_by") && adjustment.includes("'adjustment'")],
+  ["le catalogue ne modifie pas directement les quantités", !/\\bSET\\s+stock\\s*=/.test(productUpdate)],
+  ["l'interface reconnaît les retours et annulations", app.includes("return:'Retour'")]
+];
+
+const failed = checks.filter(([, ok]) => !ok);
+for (const [label, ok] of checks) console.log((ok ? "OK  " : "NON ") + label);
+if (failed.length) {
+  console.error("Contrôles stock échoués : " + failed.map(([label]) => label).join("; "));
+  process.exit(1);
+}
+console.log("Contrôle statique de cohérence du stock : OK");
