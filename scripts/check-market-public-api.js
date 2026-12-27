@@ -42,7 +42,7 @@ assert(page.includes('id="checkoutForm"') && page.includes('id="trackingForm"'),
 assert(client.includes("/api/market/orders") && client.includes("/api/market/orders/track/"), "Customer checkout and tracking integration missing");
 assert(client.includes("ismaglobalMarketCart") && client.includes("ismaglobalMarketCheckoutAttempt"), "Cart persistence and checkout retry safety missing");
 assert(managePage.includes('id="marketOrders"') && manageClient.includes("/api/market/manage/orders"), "Merchant order inbox missing");
-assert(orderMigration.includes("UNIQUE(company_id,checkout_key)") && orderMigration.includes("FOREIGN KEY(company_id,product_id)"), "Tenant-scoped order and idempotency constraints missing");
+assert(orderMigration.includes("UNIQUE(company_id,checkout_key)") && orderMigration.includes("FOREIGN KEY(company_id,product_id)") && orderMigration.includes("FOREIGN KEY(company_id,listing_id)"), "Tenant-scoped order, listing and idempotency constraints missing");
 assert(server.includes("confirmationRequired:true") && server.includes('consumeAuthRateLimit("market-checkout-ip"'), "Checkout confirmation and rate limiting missing");
 assert(orderMigration.includes("status IN ('pending','contacted','declined','cancelled','completed')"), "Order status constraint missing");
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
