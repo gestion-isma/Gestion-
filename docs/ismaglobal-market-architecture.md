@@ -40,6 +40,8 @@ La politique de réservation, de décrément du stock, de remboursement et d'exp
 - GET /api/market/listings : catalogue général avec recherche, secteur, ville et pagination.
 - GET /api/market/listings/:listingId/image : photo principale, seulement si la publication est encore active.
 - /market : première interface web responsive, accessible depuis la page publique ISMAGLOBAL.
+- /market/manage : interface privée pour configurer la vitrine et choisir les produits à publier.
+- API de gestion protégées par la permission market.manage et limitées à l'entreprise de la session.
 - Les appels du navigateur public n'envoient pas les cookies de session de gestion.
 - Contrôle statique ajouté à npm run check. Les tests d'exécution, SQL et parcours mobile restent à lancer avant fusion.
 
@@ -54,7 +56,7 @@ La politique de réservation, de décrément du stock, de remboursement et d'exp
 ## Étapes de réalisation
 1. Fondations de données et règles de publication (ajoutées).
 2. API de catalogue public, annuaire, vitrines, photos et première interface responsive (ajoutés, à tester).
-3. Paramètres de vitrine et gestion des publications dans l'espace entreprise.
+3. Paramètres de vitrine et gestion des publications dans l'espace entreprise (première interface et API ajoutées, à tester).
 4. Panier multi-boutiques et commandes séparées par entreprise.
 5. Traitement des commandes, réservation et synchronisation avec ventes/stocks.
 6. Espace client, notifications, livraison/retrait et paiements.
