@@ -778,6 +778,10 @@ main()
       if (fixture.companyIds.length) {
         // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
         // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        await pool.query("DELETE FROM market_order_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM market_orders WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM market_listings WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM company_storefronts WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
