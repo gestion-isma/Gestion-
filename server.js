@@ -62,7 +62,7 @@ app.use('/api', (req,res,next) => {
 });
 
 // Protection anti-CSRF : les mutations provenant d'une autre origine sont refusées.
-// Les clients non-navigateurs sans Origin/Referer restent compatibles ; SameSite=Lax complète ce contrôle.
+// Les mutations doivent provenir de la même origine (schéma + hôte) ; SameSite=Lax complète ce contrôle.
 app.use('/api',(req,res,next)=>{
   if(['GET','HEAD','OPTIONS'].includes(req.method))return next();
   const origin=req.get('origin');
@@ -73,7 +73,7 @@ app.use('/api',(req,res,next)=>{
   try{
     const source=new URL(origin||referer);
     const requestHost=String(req.get('host')||'').toLowerCase();
-    if(!['http:','https:'].includes(source.protocol)||source.host.toLowerCase()!==requestHost)
+    if(!['http:','https:'].includes(source.protocol)||source.protocol!==req.protocol+':'||source.host.toLowerCase()!==requestHost)
       return res.status(403).json({error:"Origine de requête non autorisée."});
     next();
   }catch(_){return res.status(403).json({error:"Origine de requête non autorisée."});}
