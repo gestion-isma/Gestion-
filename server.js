@@ -893,7 +893,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
     if(!result.rowCount)return res.status(404).json({error:"Boutique introuvable."});
     const shop=result.rows[0];
     const products=await pool.query(`
-      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
+      SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,l.featured,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
              p.stock,p.product_code,p.sku,
@@ -926,7 +926,7 @@ app.get("/api/market/listings", async (req,res) => {
   const offset=Math.min(10000,Math.max(0,Number.parseInt(req.query.offset,10)||0));
   try {
     const result=await pool.query(`
-      SELECT l.id,COALESCE(l.public_title,p.name) AS title,l.public_description,
+      SELECT l.id,l.featured,COALESCE(l.public_title,p.name) AS title,l.public_description,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
              p.stock,p.product_code,p.sku,
