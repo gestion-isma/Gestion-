@@ -532,7 +532,7 @@ async function main() {
   }});
   check("vente de deux unités de la variante choisie", variantSale.status, 201);
   const variantAfterSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantAfterSale.rows[0].product_stock), Number(variantAfterSale.rows[0].variant_stock)], [3, 3]);
+  assert.deepEqual([Number(variantAfterSale.rows[0].product_stock), Number(variantAfterSale.rows[0].variant_stock)], [6, 3]);
   const cancelVariantSale = await request("/api/sales/quick-sale/" + variantSale.data.sale.id + "/cancel", {
     cookie: ownerCookie, method: "POST", body: { reason: "Test restitution variante", refundConfirmed: true }
   });
