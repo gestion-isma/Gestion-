@@ -343,7 +343,11 @@ async function main() {
   const lotCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   const movementCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotCountAfterInvoiceCancel.rows[0].n),Number(lotCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucune ligne ou référence de lot.");
-  assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucun mouvement supplémentaire dans Gestion du stock.");
+  assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n)+1,"Une annulation doit créer exactement un mouvement de retour dans Gestion du stock.");
+  const returnMovement=await pool.query("SELECT movement_type,quantity,note FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND movement_type='return' AND note LIKE $3 ORDER BY id DESC LIMIT 1",[companyA.id,productA.rows[0].id,"%facture "+invoiceSaleId+"%"]);
+  assert.equal(returnMovement.rowCount,1,"Le journal doit contenir un retour relié à la facture annulée.");
+  assert.equal(Number(returnMovement.rows[0].quantity),1,"Le mouvement de retour doit réintégrer la quantité exacte en unité de stock.");
+  assert.match(returnMovement.rows[0].note,/Test d’annulation facture/,"Le mouvement doit conserver le motif d'annulation.");
   const cashRefund=await pool.query("SELECT amount FROM cash_movements WHERE company_id=$1 AND cash_session_id=(SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL) AND label LIKE $2 ORDER BY id DESC LIMIT 1",[companyA.id,"%facture "+invoiceSaleId]);
   assert.equal(Number(cashRefund.rows[0]?.amount||0),10,"Le remboursement en espèces doit être inscrit comme sortie de caisse.");
   const duplicateInvoiceCancel=await request("/api/sales/invoice/"+invoiceSaleId+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Deuxième tentative"}});
