@@ -7,8 +7,56 @@ let cart=[];
 let productCache=new Map();
 try{cart=JSON.parse(localStorage.getItem("ismaglobalMarketCart")||"[]");if(!Array.isArray(cart))cart=[];}catch(_){cart=[];}
 function saveCart(){try{localStorage.setItem("ismaglobalMarketCart",JSON.stringify(cart));}catch(_){}}
-async function getJson(url){const response=await fetch(url,{headers:{Accept:"application/json"},credentials:"omit"});if(!response.ok)throw new Error("Chargement impossible ("+response.status+")");return response.json();}
+async function getJson(url){const response=await fetch(url,{headers:{Accept:"application/json"},credentials:"include"});if(!response.ok)throw new Error("Chargement impossible ("+response.status+")");return response.json();}
 async function sendJson(url,body){const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},credentials:"omit",body:JSON.stringify(body)});let data={};try{data=await response.json();}catch(_){}if(!response.ok)throw new Error(data.error||"Envoi impossible ("+response.status+")");return data;}
+
+function customerStatus(message,isError=false){const el=$("customerAccountStatus");if(el){el.textContent=message||"";el.classList.toggle("error",Boolean(isError));}}
+function renderCustomerProfile(customer){
+  $("customerAuthPanel").hidden=true;$("customerProfilePanel").hidden=false;
+  $("customerWelcome").textContent="Bonjour "+customer.name;$("customerEmail").textContent=customer.email;
+  $("customerProfileName").value=customer.name||"";$("customerProfilePhone").value=customer.phone||"";
+  if(customer.name)$("customerName").value=customer.name;if(customer.phone)$("customerPhone").value=customer.phone;
+}
+function renderCustomerOrders(orders){
+  $("customerOrders").innerHTML=orders.length?orders.map(o=>'<article class="customer-history-item"><b>'+escapeHtml(o.shop_name||"Boutique")+' · #'+o.id+'</b><span>'+escapeHtml(statusNames[o.status]||o.status)+'</span><small>'+new Date(o.created_at).toLocaleDateString("fr-FR")+' · '+money(o.subtotal_gnf)+'</small><ul>'+o.items.map(i=>'<li>'+escapeHtml(i.title)+' × '+i.quantity+'</li>').join("")+'</ul></article>').join(""):'<p class="muted">Aucune commande associée à ce compte pour le moment.</p>';
+}
+function renderCustomerRequests(requests){
+  $("customerServiceRequests").innerHTML=requests.length?requests.map(r=>'<article class="customer-history-item"><b>'+escapeHtml(r.service_title)+' · '+escapeHtml(r.shop_name)+'</b><span>'+escapeHtml(statusNames[r.status]||r.status)+'</span><small>'+new Date(r.created_at).toLocaleDateString("fr-FR")+'</small><p>'+escapeHtml(r.customer_message||"")+'</p></article>').join(""):'<p class="muted">Aucune demande de service pour le moment.</p>';
+}
+async function loadCustomerPortal(){
+  try{
+    const profile=await getJson("/api/customer/me");renderCustomerProfile(profile.customer);
+    const [orders,requests]=await Promise.all([getJson("/api/customer/orders"),getJson("/api/customer/service-requests")]);
+    renderCustomerOrders(orders.orders||[]);renderCustomerRequests(requests.requests||[]);
+    return true;
+  }catch(_){$("customerAuthPanel").hidden=false;$("customerProfilePanel").hidden=true;return false;}
+}
+$("customerLoginForm").addEventListener("submit",async event=>{
+  event.preventDefault();const button=event.submitter;button.disabled=true;
+  try{const data=await sendJson("/api/login",Object.fromEntries(new FormData(event.currentTarget).entries()));
+    if(data.user?.accountType!=="customer"){await fetch("/api/logout",{method:"POST",credentials:"include"});throw new Error("Cette adresse appartient à un compte entreprise. Utilisez l'espace de gestion ou créez un compte client avec une autre adresse e-mail.");}
+    await loadCustomerPortal();customerStatus("Connexion à votre espace client réussie.");
+  }catch(error){customerStatus(error.message,true);}finally{button.disabled=false;}
+});
+$("customerRegisterForm").addEventListener("submit",async event=>{
+  event.preventDefault();const button=event.submitter;button.disabled=true;
+  try{const data=await sendJson("/api/customer/register",Object.fromEntries(new FormData(event.currentTarget).entries()));
+    renderCustomerProfile(data.user);event.currentTarget.reset();renderCustomerOrders([]);renderCustomerRequests([]);
+    customerStatus(data.message||"Compte client créé.");
+  }catch(error){customerStatus(error.message,true);}finally{button.disabled=false;}
+});
+$("customerProfileForm").addEventListener("submit",async event=>{
+  event.preventDefault();const button=event.submitter;button.disabled=true;
+  try{const result=await fetch("/api/customer/profile",{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget).entries()))});
+    const data=await result.json();if(!result.ok)throw new Error(data.error||"Mise à jour impossible.");
+    renderCustomerProfile(data.customer);customerStatus("Votre profil a été mis à jour.");
+  }catch(error){customerStatus(error.message,true);}finally{button.disabled=false;}
+});
+$("customerLogout").addEventListener("click",async()=>{
+  try{await fetch("/api/logout",{method:"POST",credentials:"include"});$("customerProfilePanel").hidden=true;$("customerAuthPanel").hidden=false;customerStatus("Vous êtes déconnecté.");}
+  catch(error){customerStatus("La déconnexion a échoué.",true);}
+});
+
 function shopCard(shop){return '<a class="shop-card" href="/market?shop='+encodeURIComponent(shop.slug)+'"><span class="shop-icon">▦</span><h3>'+escapeHtml(shop.name)+'</h3><p>'+escapeHtml(shop.description||sectorNames[shop.business_type]||"Commerce participant")+'</p><span class="shop-meta">'+escapeHtml(shop.city||"")+' · '+shop.published_products+' produit(s)</span></a>';}
 function productCard(item){const listingId=Number(item.id??item.listing_id);productCache.set(listingId,item);const image='/api/market/listings/'+listingId+'/image';return '<article class="product-card '+(item.featured?'is-featured':'')+'"><div class="product-image"><img loading="lazy" src="'+image+'" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'▧\'"></div><div class="product-info"><h3>'+escapeHtml(item.title||"Produit")+'</h3>'+(item.featured?'<span class="market-featured-label">À la une</span>':'')+'<p>'+escapeHtml(item.public_description||item.category||"Produit disponible")+' · '+escapeHtml(item.stock)+' disponible(s)</p><div class="price">'+money(item.price_gnf)+'</div><a class="product-shop" href="/market?shop='+encodeURIComponent(item.shop_slug||"")+'">'+escapeHtml(item.shop_name||"Voir la boutique")+' ↗</a><button class="add-cart" type="button" data-add-cart="'+listingId+'">Ajouter au panier</button></div></article>';}
 function bindAddButtons(){document.querySelectorAll("[data-add-cart]").forEach(button=>button.addEventListener("click",()=>addToCart(Number(button.dataset.addCart))));}
@@ -30,7 +78,7 @@ const button=$("checkoutButton");button.disabled=true;button.textContent="Envoi 
 function renderTracking(orders){$("trackingResults").innerHTML=orders.map(order=>'<article class="tracking-result"><h3>'+escapeHtml(order.shop_name||"Boutique")+' — commande #'+order.id+'</h3><span class="order-state">'+escapeHtml(statusNames[order.status]||order.status)+'</span><p>Total produits : <b>'+money(order.subtotal_gnf)+'</b></p><p>'+escapeHtml(order.city||"")+' · '+(order.delivery_method==="delivery"?"Livraison demandée":"Retrait en boutique")+'</p>'+(order.merchant_note?'<p>Message du commerçant : '+escapeHtml(order.merchant_note)+'</p>':"")+'<ul>'+order.items.map(item=>'<li>'+escapeHtml(item.title)+' × '+item.quantity+' — '+money(item.lineTotal)+'</li>').join("")+'</ul></article>').join("");}
 $("trackingForm").addEventListener("submit",async event=>{event.preventDefault();const token=$("trackingToken").value.trim();try{const data=await getJson("/api/market/orders/track/"+encodeURIComponent(token));renderTracking(data.orders);}catch(error){$("trackingResults").textContent=error.message;}});
 try{const last=localStorage.getItem("ismaglobalMarketLastTracking");if(last)$("trackingToken").value=last;}catch(_){}
-(async()=>{renderCart();try{const slug=new URLSearchParams(location.search).get("shop");if(slug){await loadShop(slug);await loadServices();return;}await Promise.all([loadShops(),loadListings(),loadServices()]);}catch(error){$("marketStatus").textContent=error.message;$("shops").innerHTML='<p class="muted">Le catalogue est momentanément indisponible.</p>';$("listings").innerHTML="";}})();
+(async()=>{renderCart();await loadCustomerPortal();try{const slug=new URLSearchParams(location.search).get("shop");if(slug){await loadShop(slug);await loadServices();return;}await Promise.all([loadShops(),loadListings(),loadServices()]);}catch(error){$("marketStatus").textContent=error.message;$("shops").innerHTML='<p class="muted">Le catalogue est momentanément indisponible.</p>';$("listings").innerHTML="";}})();
 
 // Affiche le raccourci privé uniquement au membre autorisé de la boutique consultée.
 (async()=>{try{const me=await fetch("/api/me",{credentials:"same-origin",headers:{Accept:"application/json"}});if(!me.ok)return;const session=await me.json();if(!session.user||!["Administrateur","Gérant"].includes(session.user.role))return;const access=await fetch("/api/market/manage",{credentials:"same-origin",headers:{Accept:"application/json"}});if(!access.ok)return;const data=await access.json();const currentSlug=new URLSearchParams(location.search).get("shop");if(currentSlug&&data.storefront?.slug!==currentSlug)return;const link=$("sellerManageLink");if(link){link.hidden=false;link.textContent="Gérer ma vitrine ↗";}}catch(_){}})();
