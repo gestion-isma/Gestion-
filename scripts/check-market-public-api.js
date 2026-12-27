@@ -8,6 +8,7 @@ const styles = fs.readFileSync("public/market.css", "utf8");
 const managePage = fs.readFileSync("public/market-manage.html", "utf8");
 const manageClient = fs.readFileSync("public/market-manage.js", "utf8");
 const orderMigration = fs.readFileSync("migrations/1008_marketplace_orders.sql", "utf8");
+const serviceMigration = fs.readFileSync("migrations/1008_market_services.sql", "utf8");
 const httpTests = fs.readFileSync("scripts/test-http-access.js", "utf8");
 const required = [
   'app.get("/api/market/shops"',
@@ -63,4 +64,22 @@ assert(httpTests.includes("Deux checkouts simultanés identiques") &&
 assert(server.includes("WHERE o.company_id=$1") && server.includes("WHERE id=$3 AND company_id=$4 AND status='pending'"),
   "Merchant order reads and updates must be restricted to the active company.");
 
+const serviceRoutes = [
+  'app.get("/api/market/services"',
+  'app.post("/api/market/service-requests"',
+  'app.get("/api/market/manage/services",requirePermission("market.manage")',
+  'app.post("/api/market/manage/services",requirePermission("market.manage")',
+  'app.put("/api/market/manage/services/:serviceId",requirePermission("market.manage")',
+  'app.get("/api/market/manage/service-requests",requirePermission("market.manage")',
+  'app.put("/api/market/manage/service-requests/:requestId",requirePermission("market.manage")'
+];
+for (const fragment of serviceRoutes) assert(server.includes(fragment), `Service marketplace route missing: ${fragment}`);
+assert(server.includes("'/api/market/services'") && server.includes("'/api/market/service-requests'"), "Public service endpoints must be explicitly exempted from login.");
+assert(serviceMigration.includes("CREATE TABLE IF NOT EXISTS market_services") && serviceMigration.includes("CREATE TABLE IF NOT EXISTS market_service_requests"), "Service and request tables missing.");
+assert(serviceMigration.includes("company_id INTEGER NOT NULL REFERENCES companies(id)") && serviceMigration.includes("WHERE company_id"), "Services must be tenant scoped.");
+assert(managePage.includes('id="serviceForm"') && managePage.includes('id="serviceRequestsPanel"'), "Seller service management UI missing.");
+assert(manageClient.includes("/api/market/manage/services") && manageClient.includes("/api/market/manage/service-requests"), "Seller service API integration missing.");
+assert(page.includes('id="servicesSection"') && page.includes('id="serviceRequestForm"'), "Public services and quote request UI missing.");
+assert(client.includes("/api/market/services") && client.includes("/api/market/service-requests"), "Public service catalogue and request integration missing.");
+assert(client.includes("Aucun paiement ni réservation automatique") && client.includes("Aucun stock n'a été modifié"), "Service requests must not imply payment, booking or stock movement.");
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
