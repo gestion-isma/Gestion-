@@ -15,10 +15,10 @@ const password = "Test-password-2026!";
 let httpServer;
 const fixture = { companyIds: [] };
 
-async function request(path, { cookie, method = "GET", body } = {}) {
+async function request(path, { cookie, method = "GET", body, omitOrigin = false } = {}) {
   const response = await fetch("http://127.0.0.1:" + httpServer.address().port + path, {
     method,
-    headers: { origin: "http://127.0.0.1:" + httpServer.address().port, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { ...(!omitOrigin ? { origin: "http://127.0.0.1:" + httpServer.address().port } : {}), ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: "manual"
   });
@@ -120,6 +120,7 @@ async function main() {
 
   httpServer = app.listen(0, "127.0.0.1");
   await new Promise(resolve => httpServer.once("listening", resolve));
+  check("une mutation sans Origin ni Referer est bloquée contre les attaques CSRF", (await request("/api/login", { method: "POST", omitOrigin: true, body: { email: "intrus@example.test", password: "incorrect" } })).status, 403);
   const health = await request("/health");
   check("le contrôle de santé répond après connexion à PostgreSQL", health.status, 200);
   assert.deepEqual(health.data, { status: "ok", database: "connected" }, "Le contrôle de santé doit confirmer la base sans exposer de détails sensibles.");
