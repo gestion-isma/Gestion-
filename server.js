@@ -821,6 +821,23 @@ const ROLE_DEFAULTS = {
 };
 async function hasPermission(req, permission) {
   const user=req.session.user; if(!user) return false;
+  // La gestion MARKET exige une véritable appartenance à un espace entreprise actif.
+  // Un compte clientèle seul (sans entreprise/membership) ne peut jamais créer une vitrine.
+  if(permission==='market.manage' && !user.isPlatformAdmin) {
+    if(!user.id || !user.companyId || !user.accountId) return false;
+    const businessAccess=await pool.query(`
+      SELECT 1
+      FROM users u
+      JOIN personal_accounts a ON a.id=u.personal_account_id AND a.active=TRUE
+      JOIN personal_account_memberships m
+        ON m.personal_account_id=a.id AND m.user_id=u.id AND m.company_id=u.company_id AND m.active=TRUE
+      JOIN companies c ON c.id=u.company_id AND c.status='active'
+      WHERE u.id=$1 AND u.company_id=$2 AND u.personal_account_id=$3
+        AND u.active=TRUE AND c.business_type=ANY($4::text[])
+      LIMIT 1
+    `,[user.id,user.companyId,user.accountId,ACTIVE_BUSINESS_SECTOR_KEYS]);
+    if(!businessAccess.rowCount) return false;
+  }
   if(user.isPlatformAdmin || user.role==='Administrateur' || user.role==='Gérant') return true;
   const r=await pool.query('SELECT permissions FROM role_permissions WHERE company_id=$1 AND role=$2',[user.companyId,user.role]);
   const grants=r.rowCount ? r.rows[0].permissions : null;
