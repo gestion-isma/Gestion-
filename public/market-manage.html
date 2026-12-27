@@ -1,16 +1,26 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142b45"><link rel="stylesheet" href="/market.css"><link rel="stylesheet" href="/market-manage.css"><title>Gérer ma vitrine — ISMAGLOBAL</title></head>
-<body><header class="market-header"><a class="brand" href="/"><span class="brand-mark">IS</span><span>ISMAGLOBAL <b>MARKET</b></span></a><a class="business-link" href="/market">Voir la marketplace ↗</a></header>
-<main class="manage-main"><p class="eyebrow">ESPACE ENTREPRISE</p><h1>Gérez votre vitrine</h1><p class="manage-intro">Choisissez les produits que vous souhaitez présenter aux clients. Vos informations internes et vos prix d'achat restent privés.</p>
-<div id="manageStatus" class="manage-status" role="status" aria-live="polite">Vérification de votre accès…</div>
-<section class="manage-panel"><h2>Informations de la boutique</h2><form id="storeForm" class="manage-form">
-<label>Adresse de votre boutique<input id="slug" required maxlength="80" pattern="[a-z0-9-]{3,80}" placeholder="ex. boutique-diallo"><small>Votre adresse sera : /market?shop=identifiant</small></label>
-<label>Nom public<input id="displayName" maxlength="160" placeholder="Nom affiché aux clients"></label>
-<label>Description<textarea id="description" maxlength="1200" rows="3" placeholder="Présentez votre boutique et vos activités."></textarea></label>
-<div class="manage-grid"><label>Téléphone public<input id="contactPhone" maxlength="40" placeholder="+224…"></label><label>Ville<input id="city" maxlength="100" placeholder="Conakry"></label></div>
-<label>Adresse publique<input id="publicAddress" maxlength="240" placeholder="Quartier, rue ou repère"></label>
-<div class="manage-checks"><label><input type="checkbox" id="publicEnabled"> Activer ma vitrine dans ISMAGLOBAL MARKET</label><label><input type="checkbox" id="deliveryAvailable"> Livraison proposée</label><label><input type="checkbox" id="pickupAvailable" checked> Retrait en boutique possible</label></div>
-<button type="submit">Enregistrer ma vitrine</button></form></section>
-<section class="manage-panel"><div class="manage-title"><div><h2>Commandes reçues</h2><p>Les demandes arrivent ici, séparées des autres entreprises.</p></div><span id="marketOrderCount"></span></div><div id="marketOrders" class="market-orders">Chargement des commandes…</div></section>
-<section class="manage-panel"><div class="manage-title"><div><h2>Publier mes produits</h2><p>La publication est volontaire et peut être retirée à tout moment.</p></div><span id="productCount"></span></div><div id="manageProducts" class="manage-products">Chargement…</div></section>
-</main><footer><span>© ISMAGLOBAL MARKET</span><span>Les commandes en ligne seront ajoutées dans une prochaine étape.</span></footer><script src="/market-manage.js" defer></script></body></html>
+<body>
+<header class="market-header"><a class="brand" href="/"><span class="brand-mark">IS</span><span>ISMAGLOBAL <b>MARKET</b></span></a><nav class="manage-nav"><a href="/">Mon espace de gestion</a><a class="business-link" href="/market">Voir la marketplace ↗</a></nav></header>
+<main class="manage-main">
+  <p class="eyebrow">ESPACE ENTREPRISE</p><h1>Publiez vos produits sur ISMAGLOBAL MARKET</h1>
+  <p class="manage-intro">Choisissez les articles de votre catalogue à présenter aux clients. Vos produits, vos stocks et vos ventes restent gérés dans votre espace ISMAGLOBAL. Les prix d'achat, marges et fournisseurs ne sont jamais affichés.</p>
+  <div id="manageStatus" class="manage-status" role="status" aria-live="polite">Vérification de votre accès…</div>
+  <section class="manage-panel"><div class="manage-title"><div><h2>1. Ma boutique publique</h2><p>Configurez votre vitrine individuelle. Elle doit être activée pour publier des produits.</p></div><span id="storeState" class="manage-pill">Non configurée</span></div>
+    <form id="storeForm" class="manage-form">
+      <div class="manage-grid"><label>Identifiant public de la boutique<input id="slug" required maxlength="80" pattern="[a-z0-9-]{3,80}" placeholder="ex. boutique-diallo"><small>Adresse publique : /market?shop=identifiant</small></label><label>Nom affiché aux clients<input id="displayName" maxlength="160" placeholder="Nom de votre boutique"></label></div>
+      <label>Présentation de la boutique<textarea id="description" maxlength="1200" rows="3" placeholder="Présentez votre commerce, vos produits et vos services."></textarea></label>
+      <div class="manage-grid"><label>Téléphone public<input id="contactPhone" maxlength="40" placeholder="+224…"></label><label>Ville<input id="city" maxlength="100" placeholder="Conakry"></label></div>
+      <label>Adresse publique / quartier<input id="publicAddress" maxlength="240" placeholder="Quartier, rue ou repère"></label>
+      <div class="manage-checks"><label><input type="checkbox" id="publicEnabled"> Activer et rendre visible ma vitrine</label><label><input type="checkbox" id="deliveryAvailable"> Livraison proposée</label><label><input type="checkbox" id="pickupAvailable" checked> Retrait en boutique possible</label></div>
+      <div class="store-actions"><button type="submit" id="saveStoreBtn">Enregistrer ma vitrine</button><a id="storePreview" class="preview-link" href="/market" target="_blank" rel="noopener" hidden>Ouvrir ma vitrine ↗</a></div>
+    </form>
+  </section>
+  <section class="manage-panel"><div class="manage-title"><div><h2>2. Choisir les produits à publier</h2><p>Chaque article est publié individuellement. Ajoutez ses photos, sa description et son prix public.</p></div><span id="productCount" class="manage-pill">0 produit</span></div>
+    <div class="product-tools"><input id="productSearch" type="search" placeholder="Rechercher un produit ou un code…"><select id="publicationFilter" aria-label="Filtrer les publications"><option value="all">Tous les produits</option><option value="published">Publiés</option><option value="draft">Non publiés</option></select></div>
+    <div id="manageProducts" class="manage-products"><p class="muted">Chargement du catalogue…</p></div>
+  </section>
+  <section class="manage-panel"><div class="manage-title"><div><h2>3. Demandes des clients</h2><p>Les demandes reçues sur MARKET apparaissent ici. Chaque entreprise ne voit que ses propres demandes.</p></div><span id="marketOrderCount" class="manage-pill">0 demande</span></div><div id="marketOrders" class="market-orders">Chargement des commandes…</div></section>
+</main>
+<footer><span>© ISMAGLOBAL MARKET</span><span>Votre gestion, notre vision globale.</span></footer>
+<script src="/market-manage.js" defer></script></body></html>
