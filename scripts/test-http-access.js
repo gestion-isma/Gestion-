@@ -512,13 +512,20 @@ async function main() {
     "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,purchase_price,sale_price) VALUES($1,$2,$3,'Bleu / M',$4::jsonb,0,300,450) RETURNING id",
     [companyA.id, variantProduct.rows[0].id, base + "-CHEMISE-BLEU-M", JSON.stringify({ couleur: "Bleu", taille: "M" })]
   );
+  const generalReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-variant-general-receipt", productId: variantProduct.rows[0].id,
+    quantity: 3, unitCode: "piece", unitCost: 300, reference: "TEST-STOCK-GENERAL"
+  }});
+  check("réception de trois unités dans le stock général du produit à variantes", generalReceipt.status, 201);
   const variantReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-variant-receipt", productId: variantProduct.rows[0].id, variantId: variant.rows[0].id,
     quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
   }});
   check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);
   const variantBeforeSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [5, 5]);
+  assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [8, 5]);
+  const separateLotBalances = await pool.query("SELECT reference,variant_id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(separateLotBalances.rows.map(x=>[x.reference,x.variant_id===null?"general":"variant",Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL","general",3],["TEST-VARIANTE","variant",5]]);
   const variantSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-variant-sale", paymentMethod: "Orange Money",
     items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
@@ -531,7 +538,31 @@ async function main() {
   });
   check("annulation restaure le stock général et celui de la variante", cancelVariantSale.status, 200);
   const variantAfterCancel = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
-  assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [5, 5]);
+  assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [8, 5]);
+  const variantLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(variantLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]],"L'annulation de la variante doit restaurer le lot de cette variante sans toucher au stock général.");
+  const generalSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
+    requestKey: base + "-general-stock-sale", paymentMethod: "Orange Money",
+    items: [{ productId: variantProduct.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
+  }});
+  check("vente standard consomme le stock général et non le lot de variante", generalSale.status, 201);
+  const generalLotsAfterSale = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(generalLotsAfterSale.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",1],["TEST-VARIANTE",5]]);
+  const generalSaleCancel = await request("/api/sales/quick-sale/" + generalSale.data.sale.id + "/cancel", { cookie: ownerCookie, method: "POST", body: { reason: "Test restitution stock général", refundConfirmed: true }});
+  check("annulation standard restaure uniquement le lot général",generalSaleCancel.status,200);
+  const generalLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(generalLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
+  const variantInvoice = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{
+    requestKey:base+"-variant-invoice",customerName:"Client variante",paid:0,paymentMethod:"Espèces",
+    items:[{productId:variantProduct.rows[0].id,variantId:variant.rows[0].id,quantity:1,unitPrice:450}]
+  }});
+  check("facture sur variante utilise le lot de la variante",variantInvoice.status,200);
+  const invoiceVariantLots = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(invoiceVariantLots.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",4]]);
+  const variantInvoiceCancel = await request("/api/sales/invoice/"+variantInvoice.data.id+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation facture variante"}});
+  check("annulation de facture variante restaure son lot",variantInvoiceCancel.status,200);
+  const variantInvoiceLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
+  assert.deepEqual(variantInvoiceLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
 
   // Test des règles de traçabilité des lots alimentaires/cosmétiques.
   const expiryProduct = await pool.query(
