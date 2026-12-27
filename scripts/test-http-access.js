@@ -682,10 +682,10 @@ async function main() {
   check("une boutique ne peut pas modifier la commande d'une autre entreprise",foreignMarketUpdate.status,409);
   const contactedMarketOrder=await request("/api/market/manage/orders/"+marketOrderA.id,{cookie:ownerCookie,method:"PUT",body:{status:"contacted",note:"Client appelé"}});
   check("la boutique peut marquer sa demande comme contactée",contactedMarketOrder.status,200);
+  const refusedWithoutNote=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerBCookie,method:"PUT",body:{status:"declined",note:""}});
+  check("un refus sans motif est rejeté",refusedWithoutNote.status,400);
   const refusedMarketOrder=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerBCookie,method:"PUT",body:{status:"declined",note:"Produit momentanément indisponible"}});
   check("la boutique peut refuser sa demande avec un motif",refusedMarketOrder.status,200);
-  const refusedWithoutNote=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerBCookie,method:"PUT",body:{status:"declined",note:""}});
-  check("un refus sans motif est rejeté",refusedWithoutNote.status,409);
   const marketStockAfter=await pool.query("SELECT id,stock FROM products WHERE (company_id,id)=($1,$2) OR (company_id,id)=($3,$4) ORDER BY company_id,id",
     [companyA.id,productA.rows[0].id,companyB.id,productB.rows[0].id]);
   assert.deepEqual(marketStockAfter.rows.map(x=>Number(x.stock)),stockBeforeMarket.rows.map(x=>Number(x.stock)),
