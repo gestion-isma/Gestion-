@@ -1072,7 +1072,7 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
 
 // Services MARKET : prestations indépendantes du catalogue physique et sans incidence sur le stock.
 app.get("/api/market/services",async(req,res)=>{
-  const q=String(req.query.q||"").trim().slice(0,100),city=String(req.query.city||"").trim().slice(0,80);
+  const q=String(req.query.q||"").trim().slice(0,100),city=String(req.query.city||"").trim().slice(0,80),shop=String(req.query.shop||"").trim().toLowerCase().slice(0,80);
   try{
     const result=await pool.query(`
       SELECT s.id,s.title,s.description,s.category,s.pricing_mode,s.price_gnf,
@@ -1082,8 +1082,9 @@ app.get("/api/market/services",async(req,res)=>{
       WHERE s.public_enabled=TRUE AND s.status='published'
         AND ($1='' OR (s.title ILIKE '%'||$1||'%' OR s.description ILIKE '%'||$1||'%' OR s.category ILIKE '%'||$1||'%'))
         AND ($2='' OR COALESCE(f.city,'') ILIKE '%'||$2||'%')
+        AND ($3='' OR f.slug=$3)
       ORDER BY s.updated_at DESC LIMIT 100
-    `,[q,city]);
+    `,[q,city,shop]);
     res.set("Cache-Control","public, max-age=20, stale-while-revalidate=40");
     res.json({services:result.rows});
   }catch(error){console.error("Marketplace services:",error);res.status(500).json({error:"Impossible de charger les services."});}
