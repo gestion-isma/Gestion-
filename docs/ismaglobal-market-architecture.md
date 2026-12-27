@@ -53,13 +53,25 @@ La politique de réservation, de décrément du stock, de remboursement et d'exp
 - Prévoir l'internationalisation des textes, dates/nombres, indicatifs téléphoniques, règles fiscales, livraison et paiements par pays.
 - Déployer progressivement : Guinée d'abord, puis pays voisins avec devise, paiement et logistique validés localement.
 
+## Commandes : première étape de parcours client ajoutée
+- Migration additive 1008 : commandes et lignes isolées par entreprise, clé de reprise et empreinte de requête.
+- Le panier navigateur persiste localement et peut contenir plusieurs boutiques.
+- Au paiement/validation du panier, le serveur regroupe les lignes et crée une commande distincte par entreprise dans une transaction unique.
+- Les prix et stocks sont relus côté serveur ; le client ne transmet aucun prix faisant autorité.
+- Le client reçoit un jeton aléatoire de suivi, stocké sous forme de hash en base.
+- L'espace client peut suivre l'état de toutes les commandes avec ce jeton.
+- L'entreprise voit uniquement ses propres demandes et peut marquer le client contacté ou refuser avec un motif.
+- Le checkout est limité par adresse IP et les créations sont idempotentes.
+- Aucune carte, aucun paiement et aucun stock ne sont débités à ce stade. Une demande reste en attente de confirmation de disponibilité par le commerçant.
+- Les articles avec variantes actives ou suivi IMEI sont refusés au checkout tant que le sélecteur d'options et de numéros n'est pas développé.
+
 ## Étapes de réalisation
 1. Fondations de données et règles de publication (ajoutées).
 2. API de catalogue public, annuaire, vitrines, photos et première interface responsive (ajoutés, à tester).
 3. Paramètres de vitrine et gestion des publications dans l'espace entreprise (première interface et API ajoutées, à tester).
-4. Panier multi-boutiques et commandes séparées par entreprise.
-5. Traitement des commandes, réservation et synchronisation avec ventes/stocks.
-6. Espace client, notifications, livraison/retrait et paiements.
+4. Panier persistant, demandes multi-boutiques séparées, suivi client et boîte de réception commerçant (première version ajoutée, à tester).
+5. Confirmation ferme, réservation de stock atomique, annulation et conversion en vente sans double décrément.
+6. Variantes, lots/expiration, IMEI, comptes clients, notifications, livraison/retrait et paiements.
 7. Tests d'isolation multi-entreprises, concurrence stock, idempotence, sécurité et parcours mobile.
 
 ## Conditions de mise en production
