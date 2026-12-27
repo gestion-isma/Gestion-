@@ -1031,8 +1031,8 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
   const cid=companyId(req),productId=Number(req.params.productId),body=req.body||{};
   if(!Number.isSafeInteger(productId)||productId<1)return res.status(400).json({error:"Produit invalide."});
   const title=String(body.title||"").trim().slice(0,200);
-  const description=String(body.description||"").trim().slice(0,1200);
-  const category=String(body.category||"").trim().slice(0,100);
+  const description=body.description===undefined?null:String(body.description||"").trim().slice(0,1200);
+  const category=body.category===undefined?null:String(body.category||"").trim().slice(0,100);
   const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf);
   const publish=body.publish===true;
   if(price!==null&&(!Number.isSafeInteger(price)||price<0))return res.status(400).json({error:"Le prix public doit être un montant entier en GNF."});
@@ -1045,8 +1045,8 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
       INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,published_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $3 THEN NOW() ELSE NULL END)
       ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
-        public_title=EXCLUDED.public_title,public_description=EXCLUDED.public_description,
-        public_category=EXCLUDED.public_category,public_price_gnf=EXCLUDED.public_price_gnf,
+        public_title=EXCLUDED.public_title,public_description=COALESCE(EXCLUDED.public_description,market_listings.public_description),
+        public_category=COALESCE(EXCLUDED.public_category,market_listings.public_category),public_price_gnf=EXCLUDED.public_price_gnf,
         published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
         updated_at=NOW()
       RETURNING id,product_id,public_enabled,status
