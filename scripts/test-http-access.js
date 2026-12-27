@@ -659,6 +659,21 @@ async function main() {
   check("la répétition du même checkout renvoie les commandes existantes",duplicateMarketCheckout.status,200);
   assert.equal(duplicateMarketCheckout.data.duplicate,true);
   assert.deepEqual(duplicateMarketCheckout.data.orders.map(x=>Number(x.id)).sort(),marketCheckout.data.orders.map(x=>Number(x.id)).sort());
+  const concurrentCheckoutBody={
+    checkoutKey:base+"-market-concurrent-key",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client simultané",customerPhone:"+224600000002",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),quantity:1}]
+  };
+  const concurrentCheckouts=await Promise.all([
+    request("/api/market/orders",{method:"POST",body:concurrentCheckoutBody}),
+    request("/api/market/orders",{method:"POST",body:concurrentCheckoutBody})
+  ]);
+  assert.deepEqual(concurrentCheckouts.map(x=>x.status).sort(),[200,201],
+    "Deux checkouts simultanés identiques doivent produire une création et une réponse idempotente.");
+  assert.ok(concurrentCheckouts.some(x=>x.data?.duplicate===true),"La requête simultanée perdante doit retrouver la commande existante.");
+  const concurrentOrderCount=await pool.query("SELECT COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1",[concurrentCheckoutBody.checkoutKey]);
+  assert.equal(concurrentOrderCount.rows[0].n,1,"Deux requêtes simultanées ne doivent créer qu'une seule commande pour cette boutique.");
+  check("deux envois simultanés identiques ne créent qu'une commande",concurrentOrderCount.rows[0].n,1);
   const conflictingMarketCheckout=await request("/api/market/orders",{method:"POST",body:{...marketCheckoutBody,customerNote:"Contenu différent"}});
   check("une clé de checkout réutilisée avec un panier différent est refusée",conflictingMarketCheckout.status,409);
   const marketOrderCounts=await pool.query("SELECT company_id,COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1 GROUP BY company_id",[marketCheckoutKey]);
