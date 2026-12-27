@@ -81,5 +81,5 @@ assert(managePage.includes('id="serviceForm"') && managePage.includes('id="servi
 assert(manageClient.includes("/api/market/manage/services") && manageClient.includes("/api/market/manage/service-requests"), "Seller service API integration missing.");
 assert(page.includes('id="servicesSection"') && page.includes('id="serviceRequestForm"'), "Public services and quote request UI missing.");
 assert(client.includes("/api/market/services") && client.includes("/api/market/service-requests"), "Public service catalogue and request integration missing.");
-assert(client.includes("Aucun paiement ni réservation automatique") && client.includes("Aucun stock n'a été modifié"), "Service requests must not imply payment, booking or stock movement.");
+assert(page.includes("Aucun paiement ni réservation automatique") && manageClient.includes("Aucun stock n'a été modifié"), "Service requests must not imply payment, booking or stock movement.");
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
