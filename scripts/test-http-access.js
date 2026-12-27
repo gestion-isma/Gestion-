@@ -344,7 +344,7 @@ async function main() {
   const movementCountAfterInvoiceCancel=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2",[companyA.id,productA.rows[0].id]);
   assert.equal(Number(lotCountAfterInvoiceCancel.rows[0].n),Number(lotCountBeforeInvoiceCancel.rows[0].n),"Une annulation ne doit créer aucune ligne ou référence de lot.");
   assert.equal(Number(movementCountAfterInvoiceCancel.rows[0].n),Number(movementCountBeforeInvoiceCancel.rows[0].n)+1,"Une annulation doit créer exactement un mouvement de retour dans Gestion du stock.");
-  const returnMovement=await pool.query("SELECT movement_type,quantity,note FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND movement_type='return' AND note LIKE $3 ORDER BY id DESC LIMIT 1",[companyA.id,productA.rows[0].id,"%facture "+invoiceSaleId+"%"]);
+  const returnMovement=await pool.query("SELECT movement_type,quantity,note FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND movement_type='return' AND note LIKE $3 ORDER BY id DESC LIMIT 1",[companyA.id,productA.rows[0].id,"%facture "+invoiceSale.data.invoiceNo+"%"]);
   assert.equal(returnMovement.rowCount,1,"Le journal doit contenir un retour relié à la facture annulée.");
   assert.equal(Number(returnMovement.rows[0].quantity),1,"Le mouvement de retour doit réintégrer la quantité exacte en unité de stock.");
   assert.match(returnMovement.rows[0].note,/Test d’annulation facture/,"Le mouvement doit conserver le motif d'annulation.");
