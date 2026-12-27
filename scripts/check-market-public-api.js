@@ -2,6 +2,9 @@ const fs = require("fs");
 const assert = require("assert");
 
 const server = fs.readFileSync("server.js", "utf8");
+const page = fs.readFileSync("public/market.html", "utf8");
+const client = fs.readFileSync("public/market.js", "utf8");
+const styles = fs.readFileSync("public/market.css", "utf8");
 const required = [
   'app.get("/api/market/shops"',
   'app.get("/api/market/shops/:slug"',
@@ -17,4 +20,9 @@ const required = [
 for (const fragment of required) {
   assert(server.includes(fragment), `Marketplace public API protection missing: ${fragment}`);
 }
-console.log("OK Marketplace public API: publication explicite, entreprise active, produit disponible, liaison tenant et photo contrôlée.");
+assert(page.includes('<form id="searchForm"'), "Marketplace search form missing");
+assert(page.includes('id="shops"') && page.includes('id="listings"'), "Marketplace catalogue sections missing");
+assert(client.includes("/api/market/shops") && client.includes("/api/market/listings"), "Marketplace client API integration missing");
+assert(client.includes('credentials:"omit"'), "Public marketplace requests must not send private session cookies");
+assert(styles.includes("@media(max-width:520px)"), "Mobile responsive layout missing");
+console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");
