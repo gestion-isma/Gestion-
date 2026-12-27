@@ -2,6 +2,10 @@ const $ = s => document.querySelector(s);
 const money = n => new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0}).format(Math.round(Number(n)||0))+" GNF";
 const wholeNumber = n => Math.round(Number(n)||0).toLocaleString("fr-FR");
 let products = [];
+let productLoadVersion = 0;
+function invalidateProductLoads(){productLoadVersion++;}
+function currentProductCompanyKey(){return String(currentUser?.companyId??currentUser?.company_id??"");}
+function setProductsLoadStatus(message){const status=$("#productsLoadStatus");if(status)status.textContent=message||"";}
 let selectedProductImages = [];
 let existingProductImages = [];
 let currentUser = null;
@@ -113,12 +117,12 @@ $("#workspaceList")?.addEventListener("click",async e=>{
  const button=e.target.closest("[data-workspace-id]");if(!button||button.disabled)return;
  if(button.dataset.current==="true"){const modal=$("#workspaceModal");modal.dataset.required="false";closeWorkspaceModal();return;}
  button.disabled=true;button.textContent="Ouverture…";
- try{const d=await api("/api/account/workspaces/switch",{method:"POST",body:JSON.stringify({companyId:Number(button.dataset.workspaceId),fromCompanyId:currentUser?.companyId})});currentUser=d.user;const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Espace changé.")}catch(error){toast(error.message,true);button.disabled=false;button.textContent="Ouvrir";}
+ try{const d=await api("/api/account/workspaces/switch",{method:"POST",body:JSON.stringify({companyId:Number(button.dataset.workspaceId),fromCompanyId:currentUser?.companyId})});currentUser=d.user;invalidateProductLoads();products=[];renderProducts();setProductsLoadStatus("Chargement du catalogue du nouvel espace…");const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Espace changé.")}catch(error){toast(error.message,true);button.disabled=false;button.textContent="Ouvrir";}
 });
 $("#workspaceCreateForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');if(button?.disabled)return;
  button.disabled=true;button.textContent="Création…";
- try{const payload=formData(form);payload.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(payload)});if(d.user){currentUser=d.user;form.reset();const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
+ try{const payload=formData(form);payload.businessActivities=Array.from(form.querySelector('[name="businessActivities"]')?.selectedOptions||[]).map(option=>option.value);const d=await api("/api/account/workspaces",{method:"POST",body:JSON.stringify(payload)});if(d.user){currentUser=d.user;invalidateProductLoads();products=[];renderProducts();setProductsLoadStatus("Chargement du catalogue du nouvel espace…");form.reset();const modal=$("#workspaceModal");if(modal)modal.dataset.required="false";closeWorkspaceModal();showApp();toast(d.message||"Nouvel espace créé.")}else{toast(d.message||"Espace créé. Reconnectez-vous.");}}
  catch(error){toast(error.message,true)}finally{button.disabled=false;button.textContent="＋ Créer cet espace";}
 });
 $("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const d=await api("/api/login",{method:"POST",body:JSON.stringify(formData(e.target))});currentUser=d.user;showApp();if(!currentUser?.isPlatformAdmin)openWorkspaceModal(true)}catch(err){toast(err.message,true)}});
@@ -132,13 +136,30 @@ document.addEventListener("click",async e=>{const button=e.target.closest("#logo
 async function loadSubscription(){try{const [s,payments]=await Promise.all([api('/api/subscription'),api('/api/subscription/payments')]);$('#subPlan').textContent=(s.plan||'Essai').toUpperCase();$('#subCycle').textContent=({monthly:'1 mois',semiannual:'6 mois',yearly:'12 mois'}[s.billing_cycle]||'—');$('#subStatus').textContent=s.subscription_status==='trialing'?'Essai gratuit':s.subscription_status==='active'?'Actif':s.subscription_status==='suspended'?'Suspendu':s.subscription_status;$('#subEnd').textContent=s.subscription_status==='trialing'?(s.trial_ends_at?'Fin de l’essai : '+new Date(s.trial_ends_at).toLocaleDateString('fr-FR'):'—'):(s.current_period_end?'Échéance : '+new Date(s.current_period_end).toLocaleDateString('fr-FR'):'—');$('#subDays').textContent=s.trial_days_remaining;$('#subPrice').textContent=money(s.subscription_price_gnf||0);$('#orangeMoneyNumber').textContent=s.orange_money_number||'610497763';$('#myPaymentsBody').innerHTML=payments.map(p=>`<tr><td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${esc(p.plan_code.toUpperCase()+' · '+({monthly:'1 mois',semiannual:'6 mois',yearly:'12 mois'}[p.billing_cycle]||p.billing_cycle))}</td><td>${money(p.amount_gnf)}</td><td>${esc(p.payment_method)}</td><td>${esc(p.provider_reference||'—')}</td><td>${p.status==='pending'?'En vérification':p.status==='paid'?'Paiement validé':p.status==='failed'?'Refusé':esc(p.status)}${p.rejection_reason?'<small>'+esc(p.rejection_reason)+'</small>':''}</td></tr>`).join('')||'<tr><td colspan="6">Aucun paiement enregistré.</td></tr>'}catch(e){toast(e.message,true)}}
 
 async function loadDashboard(){try{const d=await api("/api/dashboard");$("#salesToday").textContent=money(d.sales.revenue);$("#productCount").textContent=d.products.count;$("#stockUnits").textContent=d.products.units;$("#lowStock").textContent=d.lowStock}catch(e){toast(e.message,true)}}
-async function loadProducts(){try{products=await api("/api/products");renderProducts();return products}catch(e){toast(e.message,true)}}
+async function loadProducts(){
+ const requestVersion=++productLoadVersion;
+ const companyKey=currentProductCompanyKey();
+ setProductsLoadStatus("Chargement du catalogue…");
+ try{
+  const rows=await api("/api/products");
+  if(requestVersion!==productLoadVersion||companyKey!==currentProductCompanyKey())return products;
+  if(!Array.isArray(rows))throw new Error("La réponse du serveur pour le catalogue est invalide.");
+  products=rows;
+  renderProducts();
+  setProductsLoadStatus(rows.length?rows.length+" produit(s) chargé(s) dans "+(currentUser?.companyName||"cet espace")+".":"Aucun produit enregistré dans cet espace commercial.");
+  return products;
+ }catch(error){
+  if(requestVersion!==productLoadVersion||companyKey!==currentProductCompanyKey())return products;
+  setProductsLoadStatus("Connexion au catalogue impossible. Les données déjà affichées sont conservées ; réessayez dans quelques instants.");
+  toast(error.message||"Impossible de charger les produits.",true);
+  return products;
+ }
+}
 function renderProducts(){const q=$("#productSearch").value.toLowerCase();const list=products.filter(p=>(p.name+" "+(p.product_code||"")+" "+(p.sku||"")+" "+(p.category||"")+" "+(p.barcode||"")+" "+JSON.stringify(p.attributes||{})+" "+JSON.stringify(p.variants||[])).toLowerCase().includes(q));$("#productsBody").innerHTML=list.map(p=>{const attrs=Object.entries(p.attributes||{}).filter(([k,v])=>k!=='unitConfig'&&v!==""&&v!==null&&v!==false).slice(0,4).map(([k,v])=>esc(k.replaceAll("_"," "))+": "+esc(v===true?"Oui":v)).join(" · ");const baseLabel=p.attributes?.unitConfig?.baseUnit?.label||'unité';const variantSummary=(p.variants||[]).map(v=>esc(v.label)+" : "+wholeNumber(v.stock)+" "+esc(baseLabel)+" en stock · "+money(v.sale_price)).join(" | ");return `<tr><td><div class="product-cell">${p.primary_image_id?`<img class="product-thumb" src="/api/products/${p.id}/images/${p.primary_image_id}" alt="" loading="lazy">`:'<span class="product-thumb-placeholder">IMG</span>'}<div><strong>${esc(p.name)}</strong><small class="muted product-subline">${esc(p.category||"Sans catégorie")}${attrs?" · "+attrs:""}${variantSummary?" · Variantes : "+variantSummary:""}</small></div></div></td><td><strong>${esc(p.product_code||"—")}</strong></td><td>${esc(p.sku||p.barcode||"—")}</td><td><strong>${wholeNumber(p.stock)} ${esc(baseLabel)}</strong><small class="muted product-subline">Seuil : ${wholeNumber(p.min_stock)} ${esc(baseLabel)}${(p.variants||[]).some(v=>Number(v.stock)<=Number(v.min_stock))?" · Alerte variante":""}</small></td><td>${money(p.suggested_price||0)} / ${esc(baseLabel)}</td><td><button class="secondary small" data-edit="${p.id}">Modifier</button> <button class="secondary small" data-delete="${p.id}">Mettre à la corbeille</button></td></tr>`}).join("");$("#emptyProducts").classList.toggle("hidden",list.length>0)}
 
 async function loadStockLots(){
  try{
-  const [productRows,lots,movements,serials]=await Promise.all([api('/api/products'),api('/api/stock/lots'),api('/api/stock/movements'),api('/api/stock/serials')]);
-  products=Array.isArray(productRows)?productRows:[];
+  const [lots,movements,serials]=await Promise.all([api('/api/stock/lots'),api('/api/stock/movements'),api('/api/stock/serials')]);
   const q=(document.getElementById('stockLotSearch')?.value||'').trim().toLowerCase();
   const stockProducts=products.filter(p=>(p.name||'').toLowerCase().includes(q)||(p.product_code||'').toLowerCase().includes(q)||(p.sku||'').toLowerCase().includes(q));
   document.getElementById('generalStockBody').innerHTML=stockProducts.map(p=>'<tr><td>'+esc(p.product_code||'—')+' · '+esc(p.name)+'</td><td><strong>'+wholeNumber(p.stock)+'</strong></td></tr>').join('');
