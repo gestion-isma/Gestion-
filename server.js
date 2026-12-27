@@ -485,8 +485,12 @@ app.post("/api/register", async (req,res) => {
   try {
     const passwordHash=await bcrypt.hash(password,12);
     await client.query("BEGIN");
-    const existing=await client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]);
-    if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous pour créer un nouvel espace."});}
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["ismaglobal-customer:"+cleanEmail]);
+    const [existing,existingCustomer]=await Promise.all([
+      client.query("SELECT 1 FROM personal_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail]),
+      client.query("SELECT 1 FROM customer_accounts WHERE LOWER(email)=$1 LIMIT 1",[cleanEmail])
+    ]);
+    if(existing.rowCount||existingCustomer.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Cette adresse e-mail possède déjà un compte ISMAGLOBAL. Connectez-vous avec le compte existant."});}
     const accountResult=await client.query("INSERT INTO personal_accounts(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[cleanEmail,name.trim(),passwordHash]);
     const companyResult=await client.query(
       "INSERT INTO companies(name,owner_name,email,phone,address,plan,subscription_status,billing_cycle,trial_ends_at,subscription_started_at,business_type,business_subtype,business_config) VALUES($1,$2,$3,$4,$5,'pro','trialing','monthly',NOW()+INTERVAL '21 days',NOW(),$6,$7,$8::jsonb) RETURNING id",
