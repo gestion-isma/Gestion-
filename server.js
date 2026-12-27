@@ -990,6 +990,8 @@ app.get("/api/market/manage", requirePermission("market.manage"), async (req,res
       pool.query("SELECT slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available FROM company_storefronts WHERE company_id=$1",[cid]),
       pool.query(`
         SELECT p.id,p.name,p.product_code,p.category,p.stock,p.suggested_price,
+               COALESCE((SELECT json_agg(json_build_object('id',pi.id,'primary',pi.is_primary) ORDER BY pi.is_primary DESC,pi.id)
+                 FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id),'[]'::json) AS images,
                l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,
                l.public_title,l.public_description,l.public_category,l.public_price_gnf
         FROM products p
