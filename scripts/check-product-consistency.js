@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const html = fs.readFileSync("public/index.html", "utf8");
+const app = fs.readFileSync("public/app.js", "utf8");
 
 const required = [
   "50 000 GNF",
