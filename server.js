@@ -971,6 +971,91 @@ app.get("/api/market/listings/:listingId/image", async (req,res) => {
   }
 });
 
+// Gestion privée de la vitrine et des publications : réservée aux administrateurs et gérants.
+app.get("/api/market/manage", requirePermission("market.manage"), async (req,res) => {
+  try {
+    const cid=companyId(req);
+    const [store,products]=await Promise.all([
+      pool.query("SELECT slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available FROM company_storefronts WHERE company_id=$1",[cid]),
+      pool.query(`
+        SELECT p.id,p.name,p.product_code,p.category,p.stock,p.suggested_price,
+               l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,
+               l.public_title,l.public_description,l.public_category,l.public_price_gnf
+        FROM products p
+        LEFT JOIN market_listings l ON l.company_id=p.company_id AND l.product_id=p.id
+        WHERE p.company_id=$1 AND p.deleted_at IS NULL
+        ORDER BY p.name
+        LIMIT 1000
+      `,[cid])
+    ]);
+    res.set("Cache-Control","no-store");
+    res.json({storefront:store.rows[0]||null,products:products.rows});
+  } catch(error) {
+    console.error("Marketplace manage:",error);
+    res.status(500).json({error:"Impossible de charger les paramètres MARKET."});
+  }
+});
+
+app.put("/api/market/manage/storefront", requirePermission("market.manage"), async (req,res) => {
+  const body=req.body||{},cid=companyId(req);
+  const slug=String(body.slug||"").trim().toLowerCase();
+  const displayName=String(body.displayName||"").trim().slice(0,160);
+  const description=String(body.description||"").trim().slice(0,1200);
+  const phone=String(body.contactPhone||"").trim().slice(0,40);
+  const address=String(body.publicAddress||"").trim().slice(0,240);
+  const city=String(body.city||"").trim().slice(0,100);
+  const enabled=body.publicEnabled===true;
+  if(!/^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])$/.test(slug))return res.status(400).json({error:"Identifiant public invalide : utilisez 3 à 80 caractères, lettres sans accents, chiffres et tirets."});
+  try {
+    const result=await pool.query(`
+      INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT(company_id) DO UPDATE SET slug=EXCLUDED.slug,public_enabled=EXCLUDED.public_enabled,
+        display_name=EXCLUDED.display_name,description=EXCLUDED.description,contact_phone=EXCLUDED.contact_phone,
+        public_address=EXCLUDED.public_address,city=EXCLUDED.city,delivery_available=EXCLUDED.delivery_available,
+        pickup_available=EXCLUDED.pickup_available,updated_at=NOW()
+      RETURNING slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available
+    `,[cid,slug,enabled,displayName,description,phone,address,city,body.deliveryAvailable===true,body.pickupAvailable!==false]);
+    res.set("Cache-Control","no-store");
+    res.json({storefront:result.rows[0]});
+  } catch(error) {
+    if(error.code==="23505")return res.status(409).json({error:"Cet identifiant de boutique est déjà utilisé."});
+    console.error("Marketplace storefront save:",error);
+    res.status(500).json({error:"Impossible d'enregistrer la vitrine."});
+  }
+});
+
+app.put("/api/market/manage/listings/:productId", requirePermission("market.manage"), async (req,res) => {
+  const cid=companyId(req),productId=Number(req.params.productId),body=req.body||{};
+  if(!Number.isSafeInteger(productId)||productId<1)return res.status(400).json({error:"Produit invalide."});
+  const title=String(body.title||"").trim().slice(0,200);
+  const description=String(body.description||"").trim().slice(0,1200);
+  const category=String(body.category||"").trim().slice(0,100);
+  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf);
+  const publish=body.publish===true;
+  if(price!==null&&(!Number.isSafeInteger(price)||price<0))return res.status(400).json({error:"Le prix public doit être un montant entier en GNF."});
+  try {
+    const store=await pool.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
+    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))return res.status(409).json({error:"Activez d'abord votre vitrine publique."});
+    const product=await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL",[productId,cid]);
+    if(!product.rowCount)return res.status(404).json({error:"Produit introuvable dans votre entreprise."});
+    const result=await pool.query(`
+      INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,published_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $3 THEN NOW() ELSE NULL END)
+      ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
+        public_title=EXCLUDED.public_title,public_description=EXCLUDED.public_description,
+        public_category=EXCLUDED.public_category,public_price_gnf=EXCLUDED.public_price_gnf,
+        published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
+        updated_at=NOW()
+      RETURNING id,product_id,public_enabled,status
+    `,[cid,productId,publish,publish?"published":"draft",title,description,category,price]);
+    res.json({listing:result.rows[0]});
+  } catch(error) {
+    console.error("Marketplace listing save:",error);
+    res.status(500).json({error:"Impossible d'enregistrer cette publication."});
+  }
+});
+
 app.get("/api/products", requirePermission("products.view"), async (req, res) => {
   try {
     const result = await pool.query(`SELECT p.*,
