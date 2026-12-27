@@ -850,11 +850,12 @@ app.get("/api/market/shops", async (req, res) => {
       SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
              s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
              c.business_type,
-             COUNT(l.id)::int AS published_products
+             COUNT(p.id)::int AS published_products
       FROM company_storefronts s
       JOIN companies c ON c.id=s.company_id AND c.status='active'
       LEFT JOIN market_listings l ON l.company_id=s.company_id
         AND l.public_enabled=TRUE AND l.status='published'
+      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND p.stock>0
       WHERE s.public_enabled=TRUE
       GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
                s.public_address,s.delivery_available,s.pickup_available,c.business_type
