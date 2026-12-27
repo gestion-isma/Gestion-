@@ -18,7 +18,7 @@ const fixture = { companyIds: [] };
 async function request(path, { cookie, method = "GET", body } = {}) {
   const response = await fetch("http://127.0.0.1:" + httpServer.address().port + path, {
     method,
-    headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { origin: "http://127.0.0.1:" + httpServer.address().port, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: "manual"
   });
