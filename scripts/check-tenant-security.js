@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const server = fs.readFileSync("server.js", "utf8");
 
 const checks = [
+  ["mutations API refusées sans Origin ni Referer", /if\(!origin&&!referer\)return res\.status\(403\)/.test(server)],
+  ["requêtes inter-origines refusées", /source\.host\.toLowerCase\(\)!==requestHost/.test(server)],
   ["middleware global des API", /app\.use\('\/api',\s*\(req,\s*res,\s*next\)\s*=>/.test(server) || /app\.use\("\/api",\s*\(req,\s*res,\s*next\)\s*=>/.test(server)],
   ["liste d'exceptions d'authentification explicite", /API_ACCESS_EXEMPT_PATHS\s*=\s*new Set\(/.test(server)],
   ["révalidation de l'utilisateur et de son entreprise en base", /WHERE u\.id\s*=\s*\$1 AND u\.company_id\s*=\s*\$2/.test(server)],
