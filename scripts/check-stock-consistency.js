@@ -19,7 +19,7 @@ const adjustment = section(server, "app.post('/api/stock/adjustments'", "app.get
 const productUpdate = section(server, 'app.put("/api/products/:id"', 'app.delete("/api/products/:id"', "modification du catalogue");
 
 const checks = [
-  ["les lots sont isolés par entreprise, produit et variante", (helper.match(/variant_id IS NOT DISTINCT FROM \\$3/g) || []).length >= 2 && helper.includes("[companyIdValue, productId, variantId]")],
+  ["les lots sont isolés par entreprise, produit et variante", (helper.match(/variant_id IS NOT DISTINCT FROM \$3/g) || []).length >= 2 && helper.includes("[companyIdValue, productId, variantId]")],
   ["les factures consomment les lots du bon compartiment de stock", invoice.includes("const stockBuckets = new Map()") && invoice.includes("variantStockTotals") && invoice.includes("poolStock") && invoice.includes("bucket.variantId")],
   ["les ventes rapides consomment les lots du bon compartiment de stock", quickSale.includes("const stockBuckets=new Map()") && quickSale.includes("variantStockTotals") && quickSale.includes("poolStock") && quickSale.includes("bucket.variantId")],
   ["les coûts d'achat suivent le produit et sa variante", invoice.includes("actualUnitCostByBucket") && quickSale.includes("actualUnitCostByBucket")],
@@ -27,7 +27,7 @@ const checks = [
   ["une annulation ajoute un mouvement entrant traçable", cancellation.includes("VALUES($1,$2,'return',$3,$4,$5)") && cancellation.includes("'Annulation '+saleLabel")],
   ["la restauration et son journal sont dans la transaction d'annulation", cancellation.includes("BEGIN") && cancellation.includes("COMMIT") && cancellation.indexOf("movement_type,quantity,note,created_by") < cancellation.indexOf("COMMIT")],
   ["les ajustements conservent un mouvement de stock", adjustment.includes("movement_type,quantity,note,created_by") && adjustment.includes("'adjustment'")],
-  ["le catalogue ne modifie pas directement les quantités", !/\\bSET\\s+stock\\s*=/.test(productUpdate)],
+  ["le catalogue ne modifie pas directement les quantités", !/\bSET\s+stock\s*=/.test(productUpdate)],
   ["l'interface reconnaît les retours et annulations", app.includes("return:'Retour'")]
 ];
 
