@@ -1165,7 +1165,7 @@ app.post("/api/market/orders", async (req,res) => {
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
     if(error.code==="23505")return res.status(409).json({error:"Cette commande est déjà en cours de traitement. Consultez son suivi."});
-    if(error.message&&/panier|Stock insuffisant|prix public|variantes|IMEI|numéro de série|quantité|commande/i.test(error.message))return res.status(400).json({error:error.message});
+    if(error.message&&/panier|Stock insuffisant|prix public|variantes|IMEI|numéro de série|quantité|commande|boutique|livraison|retrait/i.test(error.message))return res.status(400).json({error:error.message});
     console.error("Marketplace order:",error);
     res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
   }finally{client.release();}
