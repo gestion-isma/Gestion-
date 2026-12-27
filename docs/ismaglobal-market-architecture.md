@@ -1,0 +1,47 @@
+# ISMAGLOBAL MARKET — fondations et architecture
+
+## Décision produit
+ISMAGLOBAL MARKET comprend deux niveaux complémentaires :
+1. Une marketplace générale qui regroupe les articles publiés volontairement par les entreprises.
+2. Une vitrine publique individuelle par entreprise, accessible par une adresse lisible (slug).
+
+Le logiciel de gestion reste la source de vérité pour les produits, les variantes, les prix et les stocks. Les entreprises gardent leurs données privées et leurs commandes isolées.
+
+## Fondations livrées dans cette branche
+- Tables additives `company_storefronts` et `market_listings`.
+- Vitrines désactivées par défaut.
+- Publications en brouillon par défaut : aucune fiche produit existante n'est rendue publique automatiquement.
+- Unicité entreprise/produit et clé étrangère composite pour empêcher qu'une publication associe le produit d'une autre entreprise.
+- Prix public facultatif en GNF entier ; à défaut, l'API publique pourra reprendre le prix de vente courant du catalogue.
+- Index ciblés pour les listes publiques.
+- Aucun stock, produit, compte ou historique existant n'est modifié ou supprimé.
+
+## Règles de publication
+- L'administrateur de l'entreprise active sa vitrine et choisit son identifiant public.
+- Seuls les produits explicitement publiés apparaissent dans MARKET.
+- Un produit archivé/supprimé ou sans disponibilité ne doit pas être commandable.
+- Les photos privées du catalogue ne doivent jamais devenir accessibles publiquement par simple connaissance de leur URL : une route publique dédiée devra vérifier l'existence d'une publication active.
+- Les prix affichés sont en GNF entiers, sans décimales.
+- Les variantes doivent exposer leurs options et disponibilités sans révéler les informations internes d'achat, marges ou fournisseurs.
+
+## Commandes multi-entreprises
+Un panier global peut contenir des articles de plusieurs boutiques, mais le serveur doit le scinder en une commande par entreprise. Chaque commande et ses lignes appartiennent à un seul tenant.
+La création de commande doit être transactionnelle : revalider l'entreprise, la publication, le prix et la disponibilité au serveur ; verrouiller les lignes de stock pertinentes ; empêcher la vente au-delà du disponible ; créer les commandes et réservations de façon idempotente.
+Aucun total, prix ou statut transmis par le navigateur ne doit être considéré comme fiable.
+
+## Cycle de commande proposé
+`pending` → `accepted` → `preparing` → `ready` → `completed`
+États terminaux alternatifs : `refused`, `cancelled`, `expired`.
+La politique de réservation, de décrément du stock, de remboursement et d'expiration doit être implémentée avec les mêmes services transactionnels que les ventes existantes, et testée avant activation. Ne pas décrémenter le stock deux fois lorsqu'une commande est convertie en vente.
+
+## Étapes de réalisation
+1. Fondations de données et règles de publication (cette branche).
+2. Paramètres de vitrine et gestion des publications dans l'espace entreprise.
+3. Routes publiques sécurisées, recherche, filtres, vitrines et photos publiques.
+4. Panier multi-boutiques et commandes séparées par entreprise.
+5. Traitement des commandes, réservation et synchronisation avec ventes/stocks.
+6. Espace client, notifications, livraison/retrait et paiements.
+7. Tests d'isolation multi-entreprises, concurrence stock, idempotence et parcours mobile.
+
+## Conditions de mise en production
+Ne pas activer les vitrines ni exposer des données avant les routes publiques, les contrôles d'accès, les tests d'isolation et les tests de stock. Cette branche n'est pas destinée à être déployée telle quelle en production.
