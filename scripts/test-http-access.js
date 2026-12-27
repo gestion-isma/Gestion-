@@ -619,6 +619,85 @@ async function main() {
   check("un caissier ne peut pas lancer une restauration", (await request("/api/data/restore", { cookie: cashierCookie, method: "POST", body: {} })).status, 403);
   check("une restauration propriétaire rejette une archive d'une autre entreprise", (await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: { format: "ISMAGLOBAL-JSON-1", company_id: companyA.id, tables: { products: [{ company_id: companyB.id }] } } })).status, 400);
 
+
+  // Marketplace : vitrines publiques, commandes multi-boutiques, idempotence et isolation.
+  await pool.query(
+    "INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,city,pickup_available,delivery_available) VALUES($1,$2,TRUE,$3,'Conakry',TRUE,FALSE),($4,$5,TRUE,$6,'Kindia',TRUE,FALSE)",
+    [companyA.id,base+"-market-a",base+" Boutique A",companyB.id,base+"-market-b",base+" Boutique B"]
+  );
+  const marketListingA=await pool.query(
+    "INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_price_gnf) VALUES($1,$2,TRUE,'published',$3,12500) RETURNING id",
+    [companyA.id,productA.rows[0].id,base+" produit A"]
+  );
+  const marketListingB=await pool.query(
+    "INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_price_gnf) VALUES($1,$2,TRUE,'published',$3,25000) RETURNING id",
+    [companyB.id,productB.rows[0].id,base+" produit B"]
+  );
+  const publicListings=await request("/api/market/listings");
+  check("le catalogue public expose les produits publiés",publicListings.status,200);
+  assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingA.rows[0].id)));
+  assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingB.rows[0].id)));
+  const stockBeforeMarket=await pool.query("SELECT id,stock FROM products WHERE (company_id,id)=($1,$2) OR (company_id,id)=($3,$4) ORDER BY company_id,id",
+    [companyA.id,productA.rows[0].id,companyB.id,productB.rows[0].id]);
+  const marketCheckoutKey=base+"-market-checkout-key";
+  const marketTrackingToken=randomBytes(32).toString("hex");
+  const marketCheckoutBody={
+    checkoutKey:marketCheckoutKey,trackingToken:marketTrackingToken,
+    customerName:"Client Marketplace",customerPhone:"+224600000001",
+    deliveryMethod:"pickup",deliveryAddress:"",customerNote:"Commande de test multi-boutiques",
+    items:[{listingId:Number(marketListingA.rows[0].id),quantity:2},{listingId:Number(marketListingB.rows[0].id),quantity:1}]
+  };
+  const marketCheckout=await request("/api/market/orders",{method:"POST",body:marketCheckoutBody});
+  check("un panier multi-boutiques crée une demande par entreprise",marketCheckout.status,201);
+  assert.equal(marketCheckout.data.confirmationRequired,true);
+  assert.equal(marketCheckout.data.orders.length,2);
+  assert.equal(marketCheckout.data.orders.reduce((sum,x)=>sum+Number(x.subtotal_gnf),0),50000);
+  const marketOrderA=marketCheckout.data.orders.find(x=>Number(x.company_id)===Number(companyA.id));
+  const marketOrderB=marketCheckout.data.orders.find(x=>Number(x.company_id)===Number(companyB.id));
+  assert.ok(marketOrderA&&marketOrderB,"Chaque boutique doit recevoir uniquement sa commande.");
+  const duplicateMarketCheckout=await request("/api/market/orders",{method:"POST",body:marketCheckoutBody});
+  check("la répétition du même checkout renvoie les commandes existantes",duplicateMarketCheckout.status,200);
+  assert.equal(duplicateMarketCheckout.data.duplicate,true);
+  assert.deepEqual(duplicateMarketCheckout.data.orders.map(x=>Number(x.id)).sort(),marketCheckout.data.orders.map(x=>Number(x.id)).sort());
+  const conflictingMarketCheckout=await request("/api/market/orders",{method:"POST",body:{...marketCheckoutBody,customerNote:"Contenu différent"}});
+  check("une clé de checkout réutilisée avec un panier différent est refusée",conflictingMarketCheckout.status,409);
+  const marketOrderCounts=await pool.query("SELECT company_id,COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1 GROUP BY company_id",[marketCheckoutKey]);
+  assert.equal(marketOrderCounts.rowCount,2);
+  assert.ok(marketOrderCounts.rows.every(x=>x.n===1),"Une seule commande doit exister par entreprise et checkout.");
+  const trackedMarketOrders=await request("/api/market/orders/track/"+marketTrackingToken);
+  check("le client retrouve les deux demandes avec son code de suivi",trackedMarketOrders.status,200);
+  assert.equal(trackedMarketOrders.data.orders.length,2);
+  assert.ok(trackedMarketOrders.data.orders.every(x=>Array.isArray(x.items)&&x.items.length===1));
+  const storedTrackingHash=await pool.query("SELECT tracking_token_hash FROM market_orders WHERE checkout_key=$1 LIMIT 1",[marketCheckoutKey]);
+  assert.notEqual(storedTrackingHash.rows[0].tracking_token_hash,marketTrackingToken,"Le jeton brut ne doit jamais être conservé en base.");
+  const ownerMarketOrdersA=await request("/api/market/manage/orders",{cookie:ownerCookie});
+  const ownerMarketOrdersB=await request("/api/market/manage/orders",{cookie:ownerBCookie});
+  check("la boutique A consulte sa boîte de commandes",ownerMarketOrdersA.status,200);
+  check("la boutique B consulte sa boîte de commandes",ownerMarketOrdersB.status,200);
+  assert.ok(ownerMarketOrdersA.data.orders.some(x=>Number(x.id)===Number(marketOrderA.id)));
+  assert.ok(!ownerMarketOrdersA.data.orders.some(x=>Number(x.id)===Number(marketOrderB.id)),"La boutique A ne doit pas voir la commande de B.");
+  assert.ok(ownerMarketOrdersB.data.orders.some(x=>Number(x.id)===Number(marketOrderB.id)));
+  assert.ok(!ownerMarketOrdersB.data.orders.some(x=>Number(x.id)===Number(marketOrderA.id)),"La boutique B ne doit pas voir la commande de A.");
+  const foreignMarketUpdate=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerCookie,method:"PUT",body:{status:"contacted"}});
+  check("une boutique ne peut pas modifier la commande d'une autre entreprise",foreignMarketUpdate.status,409);
+  const contactedMarketOrder=await request("/api/market/manage/orders/"+marketOrderA.id,{cookie:ownerCookie,method:"PUT",body:{status:"contacted",note:"Client appelé"}});
+  check("la boutique peut marquer sa demande comme contactée",contactedMarketOrder.status,200);
+  const refusedMarketOrder=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerBCookie,method:"PUT",body:{status:"declined",note:"Produit momentanément indisponible"}});
+  check("la boutique peut refuser sa demande avec un motif",refusedMarketOrder.status,200);
+  const refusedWithoutNote=await request("/api/market/manage/orders/"+marketOrderB.id,{cookie:ownerBCookie,method:"PUT",body:{status:"declined",note:""}});
+  check("un refus sans motif est rejeté",refusedWithoutNote.status,409);
+  const marketStockAfter=await pool.query("SELECT id,stock FROM products WHERE (company_id,id)=($1,$2) OR (company_id,id)=($3,$4) ORDER BY company_id,id",
+    [companyA.id,productA.rows[0].id,companyB.id,productB.rows[0].id]);
+  assert.deepEqual(marketStockAfter.rows.map(x=>Number(x.stock)),stockBeforeMarket.rows.map(x=>Number(x.stock)),
+    "Une demande MARKET ne doit pas déduire le stock avant confirmation et conversion en vente.");
+  const crossTenantOrderLine=await pool.query(
+    "INSERT INTO market_order_items(company_id,order_id,product_id,listing_id,product_title,quantity,unit_price_gnf,line_total_gnf) VALUES($1,$2,$3,$4,'Test inter-entreprises',1,1,1)",
+    [companyB.id,marketOrderB.id,productB.rows[0].id,marketListingA.rows[0].id]
+  ).then(()=>({accepted:true})).catch(error=>({accepted:false,code:error.code}));
+  assert.deepEqual(crossTenantOrderLine,{accepted:false,code:"23503"},
+    "La clé étrangère composite doit bloquer un listing appartenant à une autre entreprise.");
+  console.log("Marketplace validé : checkout multi-boutiques, idempotence, suivi, refus/contact, isolation et stock inchangé.");
+  
   const legacyRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
     format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
     tables: { invoice_items: [{ invoice_id: ownInvoice.rows[0].id, product_id: productA.rows[0].id, product_name: "Produit archive ancienne", quantity: 1, unit_price: 10, purchase_price: 5, line_total: 10 }] }
