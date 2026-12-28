@@ -1390,7 +1390,7 @@ const createMarketOrders = async (req,res) => {
     for(const line of prepared){const cid=Number(line.row.company_id);if(!grouped.has(cid))grouped.set(cid,[]);grouped.get(cid).push(line);}
     const orders=[];
     for(const [cid,lines] of grouped){
-      const subtotal=lines.reduce((sum,line)=>sum+line.lineTotal,0);
+      const subtotal=lines.reduce((sum,line)=>safeGnfSum(sum,line.lineTotal,'Total de la commande MARKET'),0);
       if(!Number.isSafeInteger(subtotal)||subtotal<0)throw new Error("Le total de la commande est invalide.");
       const customerAccountId=req.session.user?.accountType==='customer'?Number(req.session.user.id):null;
       if(req.session.user?.accountType==='customer'){
