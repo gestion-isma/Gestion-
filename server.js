@@ -1371,13 +1371,13 @@ const createMarketOrders = async (req,res) => {
     const totalsByProduct=new Map();
     for(const item of normalizedItems){
       const row=byListing.get(item.listingId);
-      const totalQuantity=(totalsByProduct.get(row.company_id+":"+row.product_id)||0)+item.quantity;
+      const totalQuantity=safeGnfSum(totalsByProduct.get(row.company_id+":"+row.product_id)||0,item.quantity,'Quantité totale du panier');
       totalsByProduct.set(row.company_id+":"+row.product_id,totalQuantity);
       if(deliveryMethod==="delivery"&&!row.delivery_available)throw new Error("Une boutique de votre panier ne propose pas la livraison. Choisissez le retrait ou retirez ses produits.");
       if(deliveryMethod==="pickup"&&!row.pickup_available)throw new Error("Une boutique de votre panier ne propose pas le retrait. Contactez-la avant de commander.");
       const price=Number(row.price_gnf);
       if(!Number.isSafeInteger(price)||price<0)throw new Error("Le prix public d'un produit est invalide. Contactez la boutique.");
-      prepared.push({...item,row,price,lineTotal:price*item.quantity});
+      prepared.push({...item,row,price,lineTotal:safeGnfProduct(price,item.quantity,'Montant de la demande MARKET')});
     }
     for(const [key,quantity] of totalsByProduct){
       const row=prepared.find(x=>x.row.company_id+":"+x.row.product_id===key).row;
