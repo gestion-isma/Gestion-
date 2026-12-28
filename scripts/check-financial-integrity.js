@@ -12,8 +12,8 @@ const checks = [
   ["le total par boutique MARKET est additionné sans dépassement", server.includes("safeGnfSum(sum,line.lineTotal")],
   ["les augmentations et diminutions de stock valident les entiers et les variantes", server.includes("Math.abs(delta)>2147483647") && server.includes("hasVariant&&(!Number.isSafeInteger(vid)")],
   ["les stocks ne dépassent pas la capacité entière PostgreSQL", server.includes("next>2147483647") && server.includes("nextVariantStock>2147483647")],
-  ["les migrations serveur sont triées numériquement", server.includes(".sort((a,b)=>Number(a.match") && server.includes("||a.localeCompare(b)")],
-  ["le script autonome utilise le même tri numérique", migrate.includes(".sort((a,b)=>Number(a.match") && migrate.includes("||a.localeCompare(b)")],
+  ["les migrations serveur sont triées numériquement", server.includes('name==="999_zz_product_codes_start_at_002.sql"?1000.5') && server.includes("return order(a)-order(b)")],
+  ["le script autonome utilise le même tri numérique", migrate.includes('name==="999_zz_product_codes_start_at_002.sql"?1000.5') && migrate.includes("return order(a)-order(b)")],
   ["les migrations conservent le verrou advisory", server.includes("pg_advisory_lock($1)") && migrate.includes("pg_advisory_lock($1)")],
   ["les migrations conservent une transaction par fichier", server.includes('await client.query("BEGIN")') && server.includes('await client.query("ROLLBACK")') && migrate.includes('await c.query("BEGIN")') && migrate.includes('await c.query("ROLLBACK")')],
   ["les checksums empêchent de modifier une migration déjà appliquée", server.includes("a changé après application") && migrate.includes("Checksum différent")]
