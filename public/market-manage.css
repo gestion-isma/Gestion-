@@ -2,3 +2,35 @@
 /* Options de présentation polyvalente des annonces */
 .picker-featured{display:flex!important;align-items:center;gap:8px;color:#9a5a1d!important;font-size:11px!important;font-weight:750!important}.picker-featured input{accent-color:#e58a32}.picker-details .picker-price input{min-width:0}.picker-details{min-width:0}
 @media(max-width:560px){.manage-panel{padding:14px}.manage-title{align-items:flex-start;flex-direction:column}.seller-summary{grid-template-columns:1fr 1fr}.seller-summary>div:first-child{grid-column:1/-1}.manage-grid{grid-template-columns:1fr}.selection-toolbar{align-items:flex-start;flex-direction:column}.selection-toolbar button{width:100%}}
+
+
+/* Accueil vendeur : pilotage clair et priorités visibles */
+.manage-main{max-width:1240px;padding:34px 22px 70px}
+.seller-welcome{position:relative;overflow:hidden;min-height:190px;padding:30px 32px;border-radius:20px;background:radial-gradient(circle at 92% 8%,#ffffff24,transparent 27%),linear-gradient(120deg,#102943,#1c5277);box-shadow:0 18px 38px #10294320}
+.seller-welcome:after{content:"";position:absolute;right:-65px;bottom:-145px;width:300px;height:300px;border:1px solid #ffffff22;border-radius:50%;box-shadow:0 0 0 35px #ffffff08,0 0 0 72px #ffffff05;pointer-events:none}
+.seller-welcome>div{position:relative;z-index:1}
+.seller-welcome h1{max-width:700px;font-size:clamp(27px,3.4vw,39px);letter-spacing:-1.2px;line-height:1.12}
+.seller-welcome p:not(.eyebrow){font-size:13px;max-width:620px;line-height:1.7}
+.seller-welcome>a{position:relative;z-index:1;box-shadow:0 7px 18px #081b2d35}
+.manage-status{border:1px solid #dbe7f2;background:#f1f6fb;color:#315c7d;border-radius:11px;padding:13px 16px;margin:17px 0}
+#sellerHome{padding:3px 0}
+.seller-summary{gap:14px;margin:21px 0 34px}
+.seller-summary>div{position:relative;overflow:hidden;min-height:130px;align-content:center;gap:8px;padding:20px 21px;border-radius:16px;box-shadow:0 8px 24px #10294308}
+.seller-summary>div:after{content:"";position:absolute;right:-22px;top:-28px;width:100px;height:100px;border-radius:50%;background:#eaf2fa;opacity:.7}
+.seller-summary>div>*{position:relative;z-index:1}
+.seller-summary span{font-size:9px;letter-spacing:.12em}
+.seller-summary strong{font-size:30px;letter-spacing:-.8px}
+.seller-summary small{font-size:11px}
+#sellerHome>h2{font-size:20px;letter-spacing:-.3px;margin:0 0 15px}
+.seller-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.seller-entry{position:relative;min-height:105px;padding:18px;border-radius:15px;box-shadow:0 5px 18px #10294307;transition:transform .18s,border-color .18s,box-shadow .18s}
+.seller-entry:hover{transform:translateY(-3px);box-shadow:0 12px 25px #1029430d}
+.seller-entry>b{width:46px;height:46px;flex:0 0 46px;border-radius:13px}
+.seller-entry strong{font-size:13px}
+.seller-entry small{font-size:11px}
+.seller-entry.featured{background:linear-gradient(135deg,#fffaf4,#fff);border-color:#efd0aa}
+.seller-help{margin-top:17px;padding:16px 18px;border:1px solid #e3eaf1;border-radius:13px;background:#f7f9fb;line-height:1.6}
+.seller-help b{flex-basis:100%;font-size:12px}
+.manage-panel{border-radius:17px;box-shadow:0 8px 24px #10294308}
+@media(max-width:760px){.manage-main{padding:18px 13px 48px}.seller-welcome{min-height:0;padding:23px 19px;border-radius:16px}.seller-welcome h1{font-size:29px}.seller-welcome>a{justify-self:start}.seller-summary{grid-template-columns:1fr 1fr;gap:9px;margin:14px 0 26px}.seller-summary>div{min-height:105px;padding:14px 12px}.seller-summary>div:first-child{grid-column:1/-1}.seller-summary strong{font-size:25px}.seller-summary small{font-size:10px}.seller-entry-grid{grid-template-columns:1fr;gap:9px}.seller-entry{min-height:82px;padding:13px}.seller-entry>b{width:40px;height:40px;flex-basis:40px}.seller-help{display:grid;gap:8px}.seller-help b{margin-bottom:2px}}
+@media(max-width:360px){.seller-summary>div{padding:12px 9px}.seller-summary strong{font-size:22px}.seller-summary span{font-size:8px}}
