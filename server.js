@@ -1315,7 +1315,7 @@ app.get("/api/market/manage/service-requests",requirePermission("market.manage")
 });
 app.put("/api/market/manage/service-requests/:requestId",requirePermission("market.manage"),async(req,res)=>{
   const id=Number(req.params.requestId),status=String(req.body?.status||""),note=String(req.body?.note||"").trim().slice(0,1000);
-  if(!Number.isSafeInteger(id)||id<1||!["contacted","quoted","declined","completed"].includes(status))
+  if(!Number.isSafeInteger(id)||id<1||!["accepted","contacted","quoted","declined","completed"].includes(status))
     return res.status(400).json({error:"Statut de demande invalide."});
   try{
     const r=await pool.query("UPDATE market_service_requests SET status=$1,merchant_note=$2,updated_at=NOW() WHERE id=$3 AND company_id=$4 RETURNING id,status",
