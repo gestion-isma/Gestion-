@@ -1483,7 +1483,7 @@ app.put("/api/market/manage/orders/:orderId",requirePermission("market.manage"),
   const orderId=Number(req.params.orderId),status=String(req.body?.status||"");
   const note=String(req.body?.note||"").trim().slice(0,500);
   if(!Number.isSafeInteger(orderId)||orderId<1)return res.status(400).json({error:"Commande invalide."});
-  if(!["contacted","declined"].includes(status))return res.status(400).json({error:"Statut de commande invalide."});
+  if(!["accepted","contacted","declined"].includes(status))return res.status(400).json({error:"Statut de commande invalide."});
   if(status==="declined"&&!note)return res.status(400).json({error:"Indiquez le motif du refus."});
   try{
     const result=await pool.query(`

@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const money=value=>new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0}).format(Number(value)||0)+" GNF";
 const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const sectorNames={food_retail:"Alimentation",fashion:"Mode et habillement",electronics:"Électronique",cosmetics:"Beauté et cosmétiques",construction:"Construction et matériaux",furniture:"Maison et équipement",automotive:"Automobile",general:"Commerce général"};
-const statusNames={pending:"En attente de confirmation",contacted:"Boutique en contact avec vous",quoted:"Devis envoyé",declined:"Demande refusée",cancelled:"Annulée",completed:"Terminée"};
+const statusNames={pending:"En attente de confirmation",accepted:"Demande acceptée par la boutique",contacted:"Boutique en contact avec vous",quoted:"Devis envoyé",declined:"Demande refusée",cancelled:"Annulée",completed:"Terminée"};
 let cart=[];
 let currentCustomerAccount=null;
 let productCache=new Map();
