@@ -108,7 +108,7 @@ async function runMigrations() {
       applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`);
     const directory = path.join(__dirname, "migrations");
-    const files = fs.readdirSync(directory).filter(name => /^\d+_[a-z0-9_-]+\.sql$/i.test(name)).sort((a,b)=>{const order=name=>name==="999_zz_product_codes_start_at_002.sql"?1000.5:Number(name.match(/^\d+/)[0]);return order(a)-order(b)||a.localeCompare(b);});
+    const files = fs.readdirSync(directory).filter(name => /^\d+_[a-z0-9_-]+\.sql$/i.test(name)).sort((a,b)=>{const order=name=>name==="999_zz_product_codes_start_at_002.sql"?1000.5:name==="999_zzzzzzzzzzzz_product_variant_stock_lots.sql"?1006.5:Number(name.match(/^\d+/)[0]);return order(a)-order(b)||a.localeCompare(b);});
     for (const filename of files) {
       const sql = fs.readFileSync(path.join(directory, filename), "utf8");
       const checksum = createHash("sha256").update(sql).digest("hex");
