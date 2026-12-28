@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /market/manage
+Sitemap: https://gestion-p5z4.onrender.com/sitemap.xml
