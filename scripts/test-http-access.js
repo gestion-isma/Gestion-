@@ -794,6 +794,15 @@ async function main() {
   const customerServiceHistory=await request("/api/customer/service-requests",{cookie:customerLoginCookie});
   check("la demande de service apparaît dans l'historique du client",customerServiceHistory.data.requests.length,1);
   assert.equal(Number(customerServiceHistory.data.requests[0].id),Number(customerServiceRequest.data.request.id));
+  const sellerServiceRequests=await request("/api/market/manage/service-requests",{cookie:ownerCookie});
+  check("le commerçant consulte les demandes de services de son entreprise",sellerServiceRequests.status,200);
+  const acceptedServiceRequest=await request("/api/market/manage/service-requests/"+customerServiceRequest.data.request.id,{cookie:ownerCookie,method:"PUT",body:{status:"accepted",note:"Demande acceptée pour traitement"}});
+  check("le commerçant peut accepter une demande de service MARKET",acceptedServiceRequest.status,200);
+  assert.equal(acceptedServiceRequest.data.request.status,"accepted");
+  const customerServiceHistoryAfterAcceptance=await request("/api/customer/service-requests",{cookie:customerLoginCookie});
+  assert.equal(customerServiceHistoryAfterAcceptance.data.requests[0].status,"accepted","Le client doit voir l'acceptation de sa demande.");
+  const acceptedServiceStock=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(acceptedServiceStock.rows[0].stock),Number(stockBeforeCustomerOrder.rows[0].stock),"L'acceptation d'une demande de service ne doit pas modifier le stock.");
   check("les routes de commande authentifiées refusent un panier invalide après contrôle du compte", (await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   check("les routes de demandes de service authentifiées contrôlent les champs", (await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   
