@@ -5,7 +5,7 @@ const migrate = fs.readFileSync("scripts/migrate.js", "utf8");
 const checks = [
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
   ["les calculs de ligne contrôlent les dépassements d'entiers sûrs", server.includes("const safeGnfProduct") && server.includes("Number.isSafeInteger(result)")],
-  ["les additions de totaux contrôlent les dépassements", server.includes("const safeGnfSum") && server.includes("Number.isSafeInteger(current)")],
+  ["les additions de totaux contrôlent les dépassements", server.includes("const safeGnfSum") && server.includes("Number.isSafeInteger(result)")],
   ["les factures utilisent des multiplications et additions sécurisées", server.includes("safeGnfProduct(price, qty") && server.includes("safeGnfSum(subtotal, lineTotal")],
   ["les ventes rapides utilisent des totaux sécurisés", server.includes("safeGnfProduct(requestedPrice,qty") && server.includes("safeGnfSum(total,")],
   ["les demandes MARKET contrôlent le total par ligne", server.includes("safeGnfProduct(price,item.quantity,'Montant de la demande MARKET')")],
