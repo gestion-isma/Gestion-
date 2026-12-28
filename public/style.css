@@ -1768,3 +1768,16 @@ body:has(#publicHome:not(.hidden)){background:#f7f9fd}
 @media(max-width:900px){#appView #dashboardPage .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){#appView #dashboardPage{gap:16px}#appView #dashboardPage .welcome{display:grid;gap:16px;min-height:0;padding:22px 19px;border-radius:17px}#appView #dashboardPage .welcome h1{font-size:29px}#appView #dashboardPage .date-pill{justify-self:start;font-size:10px}#appView #dashboardPage .stats-grid{gap:10px}#appView #dashboardPage .stat-card{padding:14px 12px;border-radius:13px}#appView #dashboardPage .stat-top{align-items:flex-start;font-size:10px}#appView #dashboardPage .stat-top i{width:30px;height:30px;flex:0 0 30px}#appView #dashboardPage .stat-card strong{font-size:21px;margin:12px 0 4px}#appView #dashboardPage .stat-card small{font-size:9px;line-height:1.4}#appView #dashboardPage .quick-grid{grid-template-columns:1fr;gap:10px}#appView #dashboardPage .quick-card{min-height:84px;padding:15px 14px 14px 61px}#appView #dashboardPage .quick-icon{left:14px;top:17px;width:35px;height:35px}#appView #dashboardPage .note-card{padding:14px}}
 @media(max-width:380px){#appView #dashboardPage .stats-grid{grid-template-columns:1fr 1fr}#appView #dashboardPage .stat-card strong{font-size:18px}}
+
+
+/* Compatibilité renforcée : navigateurs mobiles WebKit/Blink/Gecko et zones sûres. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit}
+button{-webkit-appearance:none;appearance:none}
+input,select,textarea{max-width:100%;-webkit-appearance:none;appearance:none}
+input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:auto}
+.table-wrap,.sidebar nav,.settings-sidebar{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+@media(max-width:700px){.app-shell{padding-bottom:env(safe-area-inset-bottom)}.public-header{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
