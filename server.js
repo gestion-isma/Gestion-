@@ -2734,10 +2734,10 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
 app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,res)=>{
   const {productId,variantId,quantity,reason,expiryDate,reference}=req.body||{};
   const requestKey=String(req.body?.requestKey||'').trim();
-  const delta=Number(quantity),pid=Number(productId),vid=Number(variantId)||null,why=String(reason||'').trim().slice(0,500);
+  const delta=Number(quantity),pid=Number(productId),hasVariant=variantId!==undefined&&variantId!==null&&variantId!=='',vid=hasVariant?Number(variantId):null,why=String(reason||'').trim().slice(0,500);
   let expiry=null;
   if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé d’ajustement invalide.'});
-  if(!Number.isInteger(pid)||pid<=0||!Number.isInteger(delta)||delta===0||!why)return res.status(400).json({error:'Produit, écart entier non nul et motif obligatoires.'});
+  if(!Number.isSafeInteger(pid)||pid<=0||!Number.isSafeInteger(delta)||delta===0||Math.abs(delta)>2147483647||(hasVariant&&(!Number.isSafeInteger(vid)||vid<=0))||!why)return res.status(400).json({error:'Produit, variante, écart entier valide et motif obligatoires.'});
   try{if(delta>0)expiry=normalizeExpiryDate(expiryDate);}catch(e){return res.status(e.status||400).json({error:e.message});}
   const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({pid,vid,delta,why,expiryDate:delta>0?expiryDate:null,reference:String(reference||'').trim()})).digest('hex');
   const c=await pool.connect();
@@ -2748,13 +2748,14 @@ app.post('/api/stock/adjustments',requirePermission('stock.manage'),async(req,re
    const pr=await c.query('SELECT id,stock,purchase_price FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[pid,cid]);
    if(!pr.rowCount)throw new Error('Produit introuvable.');
    const currentStock=Number(pr.rows[0].stock),next=currentStock+delta;
-   if(next<0)throw new Error('Le stock du produit ne peut pas devenir négatif.');
+   if(!Number.isSafeInteger(currentStock)||currentStock<0||!Number.isSafeInteger(next)||next<0||next>2147483647)throw new Error('Le stock du produit doit rester compris entre 0 et 2 147 483 647 unités.');
    let variant=null,variantLabel='';
    if(vid){
     const vr=await c.query('SELECT id,stock,purchase_price,label FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true FOR UPDATE',[vid,cid,pid]);
     variant=vr.rows[0];if(!variant)throw new Error('Variante introuvable dans ce produit.');
     variantLabel=variant.label;
-    if(Number(variant.stock)+delta<0)throw new Error('Le stock de cette variante ne peut pas devenir négatif.');
+    const nextVariantStock=Number(variant.stock)+delta;
+    if(!Number.isSafeInteger(nextVariantStock)||nextVariantStock<0||nextVariantStock>2147483647)throw new Error('Le stock de cette variante doit rester compris entre 0 et 2 147 483 647 unités.');
     if(delta>0){
      await c.query('INSERT INTO stock_lots(company_id,product_id,variant_id,quantity_received,quantity_remaining,unit_cost,expires_at,reference,created_by) VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8)',[cid,pid,vid,delta,Number(variant.purchase_price||pr.rows[0].purchase_price)||0,expiry,String(reference||'').trim()||'Ajustement positif',req.session.user.id]);
     }else{
