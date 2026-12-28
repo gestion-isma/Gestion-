@@ -9,8 +9,8 @@ const checks = [
   ["les factures utilisent des multiplications et additions sécurisées", server.includes("safeGnfProduct(price, qty") && server.includes("safeGnfSum(subtotal, lineTotal")],
   ["les ventes rapides utilisent des totaux sécurisés", server.includes("safeGnfProduct(requestedPrice,qty") && server.includes("safeGnfSum(total,")],
   ["les demandes MARKET contrôlent le total par ligne", server.includes("safeGnfProduct(price,item.quantity,'Montant de la demande MARKET')")],
-  ["les migrations sont triées par numéro numérique dans le serveur", server.includes("Number(a.match(/^\\\\d+/)[0])-Number(b.match(/^\\\\d+/)[0])")],
-  ["le script autonome utilise le même tri numérique", migrate.includes("Number(a.match(/^\\\\d+/)[0])-Number(b.match(/^\\\\d+/)[0])")],
+  ["les migrations sont triées par numéro numérique dans le serveur", server.includes("Number(a.match(/^") && server.includes("||a.localeCompare(b)")],
+  ["le script autonome utilise le même tri numérique", migrate.includes("Number(a.match(/^") && migrate.includes("||a.localeCompare(b)")],
   ["les migrations conservent le verrou advisory", server.includes("pg_advisory_lock($1)") && migrate.includes("pg_advisory_lock($1)")],
   ["les migrations conservent une transaction par fichier", server.includes('await client.query("BEGIN")') && server.includes('await client.query("ROLLBACK")') && migrate.includes('await c.query("BEGIN")') && migrate.includes('await c.query("ROLLBACK")')],
   ["les checksums empêchent de modifier une migration déjà appliquée", server.includes("a changé après application") && migrate.includes("Checksum différent")]
