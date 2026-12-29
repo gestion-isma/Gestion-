@@ -876,7 +876,7 @@ async function main() {
   
   // Variantes MARKET : photos, publication individuelle, commande exacte et retrait sans stock.
   const variantRows=await pool.query(
-    "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,'Rouge','{\\"color\\":\\"Rouge\\"}'::jsonb,3,0,5000,12000),($1,$2,$4,'Bleu','{\\"color\\":\\"Bleu\\"}'::jsonb,4,0,5000,13000) RETURNING id,sku,label,stock",
+    "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,'Rouge',jsonb_build_object('color','Rouge'),3,0,5000,12000),($1,$2,$4,'Bleu',jsonb_build_object('color','Bleu'),4,0,5000,13000) RETURNING id,sku,label,stock
     [companyA.id,productA.rows[0].id,base+"-red",base+"-blue"]
   );
   const redVariant=variantRows.rows.find(x=>x.label==="Rouge"),blueVariant=variantRows.rows.find(x=>x.label==="Bleu");
