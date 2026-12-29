@@ -1136,6 +1136,7 @@ app.get("/api/market/listings", async (req,res) => {
           OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
         AND ($2='' OR c.business_type=$2)
         AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
+        AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0))
       ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
       LIMIT $4 OFFSET $5
     `,[q,sector,city,limit,offset]);
@@ -1245,49 +1246,56 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
   const title=String(body.title||"").trim().slice(0,200);
   const description=body.description===undefined?null:String(body.description||"").trim().slice(0,1200);
   const category=body.category===undefined?null:String(body.category||"").trim().slice(0,100);
-  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf);
-  const publish=body.publish===true;
+  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf),publish=body.publish===true;
   if(price!==null&&(!Number.isSafeInteger(price)||price<0))return res.status(400).json({error:"Le prix public doit être un montant entier en GNF."});
-  try {
-    const store=await pool.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
-    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))return res.status(409).json({error:"Activez d'abord votre vitrine publique."});
-    const product=await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL",[productId,cid]);
-    if(!product.rowCount)return res.status(404).json({error:"Produit introuvable dans votre entreprise."});
-    const result=await pool.query(`
+  const variantItems=Array.isArray(body.variants)?body.variants:null;
+  if(variantItems&&variantItems.length>200)return res.status(400).json({error:"Trop de variantes à publier."});
+  const selected=variantItems?variantItems.filter(x=>x?.publish===true):[];
+  const ids=selected.map(x=>Number(x.id));
+  if(ids.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(ids).size!==ids.length)return res.status(400).json({error:"Une variante sélectionnée est invalide ou répétée."});
+  for(const item of selected){const vPrice=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);if(vPrice!==null&&(!Number.isSafeInteger(vPrice)||vPrice<0))return res.status(400).json({error:"Le prix public de chaque variante doit être un montant entier en GNF."});}
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const store=await client.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
+    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))throw new Error("Activez d'abord votre vitrine publique.");
+    const product=await client.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+    if(!product.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Produit introuvable dans votre entreprise."});}
+    if(publish&&variantItems){
+      const valid=await client.query(`SELECT v.id FROM product_variants v
+        WHERE v.company_id=$1 AND v.product_id=$2 AND v.active=TRUE AND v.id=ANY($3::bigint[])
+          AND EXISTS(SELECT 1 FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id)`,
+        [cid,productId,ids]);
+      if(valid.rowCount!==ids.length)throw new Error("Chaque variante publiée doit être active et posséder sa propre photo principale.");
+    }
+    const result=await client.query(`
       INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,featured,published_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $3 THEN NOW() ELSE NULL END)
       ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
         public_title=EXCLUDED.public_title,public_description=COALESCE(EXCLUDED.public_description,market_listings.public_description),
         public_category=COALESCE(EXCLUDED.public_category,market_listings.public_category),public_price_gnf=EXCLUDED.public_price_gnf,
-        featured=EXCLUDED.featured,
-        published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
-        updated_at=NOW()
+        featured=EXCLUDED.featured,published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,updated_at=NOW()
       RETURNING id,product_id,public_enabled,status,featured
     `,[cid,productId,publish,publish?"published":"draft",title,description,category,price,body.featured===true]);
-    const variantItems=Array.isArray(body.variants)?body.variants:[];
-    if(variantItems.length>200)return res.status(400).json({error:"Trop de variantes à publier."});
-    const requestedIds=variantItems.filter(x=>x?.publish===true).map(x=>Number(x.id));
-    if(requestedIds.some(id=>!Number.isSafeInteger(id)||id<1))return res.status(400).json({error:"Une variante sélectionnée est invalide."});
-    const uniqueIds=[...new Set(requestedIds)];
-    if(uniqueIds.length!==requestedIds.length)return res.status(400).json({error:"Une variante ne peut être publiée qu'une seule fois."});
-    if(publish&&variantItems.length){
-      const valid=await pool.query("SELECT v.id FROM product_variants v WHERE v.company_id=$1 AND v.product_id=$2 AND v.active=TRUE AND v.id=ANY($3::bigint[]) AND EXISTS(SELECT 1 FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id)",[cid,productId,uniqueIds]);
-      if(valid.rowCount!==uniqueIds.length)return res.status(400).json({error:"Chaque variante publiée doit être active et posséder sa propre photo principale."});
-      for(const item of variantItems.filter(x=>x.publish===true)){
-        const priceValue=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);
-        if(priceValue!==null&&(!Number.isSafeInteger(priceValue)||priceValue<0))return res.status(400).json({error:"Le prix public de chaque variante doit être un montant entier en GNF."});
-        await pool.query(`INSERT INTO market_listing_variants(company_id,product_id,listing_id,variant_id,public_enabled,public_price_gnf)
+    if(variantItems){
+      for(const item of selected){
+        const vPrice=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);
+        await client.query(`INSERT INTO market_listing_variants(company_id,product_id,listing_id,variant_id,public_enabled,public_price_gnf)
           VALUES($1,$2,$3,$4,TRUE,$5)
           ON CONFLICT(company_id,variant_id) DO UPDATE SET listing_id=EXCLUDED.listing_id,public_enabled=TRUE,public_price_gnf=EXCLUDED.public_price_gnf,updated_at=NOW()`,
-          [cid,productId,result.rows[0].id,Number(item.id),priceValue]);
+          [cid,productId,result.rows[0].id,Number(item.id),vPrice]);
       }
-      await pool.query("UPDATE market_listing_variants SET public_enabled=FALSE,updated_at=NOW() WHERE company_id=$1 AND listing_id=$2 AND NOT(variant_id=ANY($3::bigint[]))",[cid,result.rows[0].id,uniqueIds]);
+      await client.query("UPDATE market_listing_variants SET public_enabled=FALSE,updated_at=NOW() WHERE company_id=$1 AND listing_id=$2 AND NOT(variant_id=ANY($3::bigint[]))",
+        [cid,result.rows[0].id,ids]);
     }
-    res.json({listing:result.rows[0],publishedVariants:uniqueIds.length});
-  } catch(error) {
+    await client.query("COMMIT");
+    res.json({listing:result.rows[0],publishedVariants:ids.length});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.message&&/vitrine publique|photo principale|variante/i.test(error.message))return res.status(400).json({error:error.message});
     console.error("Marketplace listing save:",error);
     res.status(500).json({error:"Impossible d'enregistrer cette publication."});
-  }
+  }finally{client.release();}
 });
 
 // Services MARKET : prestations indépendantes du catalogue physique et sans incidence sur le stock.
