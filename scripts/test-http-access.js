@@ -350,6 +350,11 @@ async function main() {
   const customerPayments = await request("/api/customer-payments?from=" + new Date().toISOString().slice(0,10) + "&to=" + new Date().toISOString().slice(0,10), { cookie: ownerCookie });
   check("l'historique des encaissements clients filtre les dates", customerPayments.status, 200);
   assert.equal(customerPayments.data.filter(x => Number(x.invoice_id) === Number(ownInvoice.rows[0].id)).length, 1);
+  const archivedHistoryInvoice = await pool.query("INSERT INTO invoices(company_id,customer_id,invoice_no,subtotal,total,paid) VALUES($1,$2,$3,25,25,0) RETURNING id", [companyA.id, customerA.rows[0].id, base + "-ARCHIVED-HISTORY"]);
+  await pool.query("UPDATE invoices SET deleted_at=NOW() WHERE id=$1 AND company_id=$2", [archivedHistoryInvoice.rows[0].id, companyA.id]);
+  const customerHistoryAfterArchive = await request("/api/customers/" + customerA.rows[0].id + "/history", { cookie: ownerCookie });
+  check("l'historique client exclut les factures archivées", customerHistoryAfterArchive.status, 200);
+  assert.equal(customerHistoryAfterArchive.data.some(x => Number(x.id) === Number(archivedHistoryInvoice.rows[0].id)), false, "Une facture archivée ne doit plus apparaître dans l'historique client.");
 
   const stockBeforeInvoiceSale = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const invoiceSale = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-invoice",customerName:"Client test annulation",paid:10,paymentMethod:"Espèces",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
