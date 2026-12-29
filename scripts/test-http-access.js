@@ -874,6 +874,66 @@ async function main() {
   check("les routes de commande authentifiées refusent un panier invalide après contrôle du compte", (await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   check("les routes de demandes de service authentifiées contrôlent les champs", (await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   
+  // Variantes MARKET : photos, publication individuelle, commande exacte et retrait sans stock.
+  const variantRows=await pool.query(
+    "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,'Rouge','{\\"color\\":\\"Rouge\\"}'::jsonb,3,0,5000,12000),($1,$2,$4,'Bleu','{\\"color\\":\\"Bleu\\"}'::jsonb,4,0,5000,13000) RETURNING id,sku,label,stock",
+    [companyA.id,productA.rows[0].id,base+"-red",base+"-blue"]
+  );
+  const redVariant=variantRows.rows.find(x=>x.label==="Rouge"),blueVariant=variantRows.rows.find(x=>x.label==="Bleu");
+  const tinyPng="data:image/png;base64,iVBORw0KGgo=";
+  const redPhoto=await request("/api/products/"+productA.rows[0].id+"/variants/"+redVariant.id+"/image",{cookie:ownerCookie,method:"PUT",body:{image:tinyPng}});
+  check("le propriétaire enregistre la photo de la variante rouge",redPhoto.status,200);
+  const bluePhoto=await request("/api/products/"+productA.rows[0].id+"/variants/"+blueVariant.id+"/image",{cookie:ownerCookie,method:"PUT",body:{image:tinyPng}});
+  check("le propriétaire enregistre la photo de la variante bleue",bluePhoto.status,200);
+  check("une autre entreprise ne peut pas lire la photo d'une variante étrangère",(await request("/api/products/"+productA.rows[0].id+"/variants/"+redVariant.id+"/image",{cookie:ownerBCookie})).status,404);
+  const publishVariants=await request("/api/market/manage/listings/"+productA.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:base+" pantalon",description:"Produit de test",category:"Mode",priceGnf:12000,publish:true,
+    variants:[{id:Number(redVariant.id),publish:true,priceGnf:12000},{id:Number(blueVariant.id),publish:true,priceGnf:13000}]
+  }});
+  check("le commerçant publie séparément deux variantes avec photos",publishVariants.status,200);
+  assert.equal(publishVariants.data.publishedVariants,2);
+  const variantListings=await request("/api/market/listings");
+  const publicVariants=variantListings.data.listings.filter(x=>Number(x.id)===Number(marketListingA.rows[0].id));
+  assert.deepEqual(publicVariants.map(x=>Number(x.variant_id)).sort(),[Number(redVariant.id),Number(blueVariant.id)].sort(),
+    "Le catalogue doit afficher chaque variante publiée séparément.");
+  assert.ok(publicVariants.every(x=>x.variant_image_id),"Chaque variante publique doit avoir sa propre photo.");
+  check("MARKET affiche les deux variantes publiées avec leur photo",publicVariants.length,2);
+  const noVariantSelection=await request("/api/market/orders",{method:"POST",body:{
+    checkoutKey:base+"-variant-required",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client test",customerPhone:"+224600000010",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),quantity:1}]
+  }});
+  check("MARKET refuse une commande sans choix de variante",noVariantSelection.status,400);
+  const variantStockBefore=await pool.query("SELECT id,stock FROM product_variants WHERE company_id=$1 AND product_id=$2 ORDER BY id",[companyA.id,productA.rows[0].id]);
+  const productStockBeforeVariantOrder=await pool.query("SELECT stock FROM products WHERE company_id=$1 AND id=$2",[companyA.id,productA.rows[0].id]);
+  const variantCheckout=await request("/api/market/orders",{method:"POST",body:{
+    checkoutKey:base+"-variant-checkout",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client variantes",customerPhone:"+224600000011",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),variantId:Number(redVariant.id),quantity:2},
+      {listingId:Number(marketListingA.rows[0].id),variantId:Number(blueVariant.id),quantity:1}]
+  }});
+  check("la commande MARKET enregistre les deux variantes exactes",variantCheckout.status,201);
+  const storedVariantOrder=await pool.query("SELECT variant_id,product_title,quantity FROM market_order_items WHERE company_id=$1 AND order_id=$2 ORDER BY id",[companyA.id,variantCheckout.data.orders[0].id]);
+  assert.deepEqual(storedVariantOrder.rows.map(x=>Number(x.variant_id)),[Number(redVariant.id),Number(blueVariant.id)]);
+  assert.deepEqual(storedVariantOrder.rows.map(x=>x.product_title),[base+" pantalon — Rouge",base+" pantalon — Bleu"]);
+  const variantStockAfter=await pool.query("SELECT id,stock FROM product_variants WHERE company_id=$1 AND product_id=$2 ORDER BY id",[companyA.id,productA.rows[0].id]);
+  const productStockAfterVariantOrder=await pool.query("SELECT stock FROM products WHERE company_id=$1 AND id=$2",[companyA.id,productA.rows[0].id]);
+  assert.deepEqual(variantStockAfter.rows.map(x=>Number(x.stock)),variantStockBefore.rows.map(x=>Number(x.stock)),"Une demande MARKET ne doit pas diminuer le stock des variantes.");
+  assert.equal(Number(productStockAfterVariantOrder.rows[0].stock),Number(productStockBeforeVariantOrder.rows[0].stock),"Une demande MARKET ne doit pas diminuer le stock général.");
+  check("une demande de variantes ne déduit aucun stock",Number(variantStockAfter.rows[0].stock),Number(variantStockBefore.rows[0].stock));
+  const unpublishVariants=await request("/api/market/manage/listings/"+productA.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:base+" pantalon",description:"Produit de test",category:"Mode",priceGnf:12000,publish:true,variants:[]
+  }});
+  check("le commerçant peut retirer toutes les variantes de MARKET",unpublishVariants.status,200);
+  assert.equal(unpublishVariants.data.publishedVariants,0);
+  const afterUnpublish=await request("/api/market/listings");
+  assert.ok(!afterUnpublish.data.listings.some(x=>Number(x.id)===Number(marketListingA.rows[0].id)),
+    "Un produit avec variantes mais sans variante publiée ne doit plus apparaître dans MARKET.");
+  const variantRowsAfterUnpublish=await pool.query("SELECT public_enabled FROM market_listing_variants WHERE company_id=$1 AND listing_id=$2",[companyA.id,marketListingA.rows[0].id]);
+  assert.equal(variantRowsAfterUnpublish.rowCount,2);
+  assert.ok(variantRowsAfterUnpublish.rows.every(x=>x.public_enabled===false));
+  check("le retrait des variantes les masque sans supprimer le produit",variantRowsAfterUnpublish.rows.filter(x=>x.public_enabled).length,0);
+
   const legacyRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
     format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
     tables: { invoice_items: [{ invoice_id: ownInvoice.rows[0].id, product_id: productA.rows[0].id, product_name: "Produit archive ancienne", quantity: 1, unit_price: 10, purchase_price: 5, line_total: 10 }] }
