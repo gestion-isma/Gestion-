@@ -559,6 +559,8 @@ async function main() {
   console.log("Suivi IMEI validé : réception, vente, blocage du doublon et restitution après annulation.");
 
   // Test de réception et de vente d’une variante avec stock indépendant.
+  const valuationBeforeVariant=await request("/api/reports?range=year",{cookie:ownerCookie});
+  check("la valorisation initiale du stock est accessible",valuationBeforeVariant.status,200);
   const variantProduct = await pool.query(
     "INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,0,300,450) RETURNING id",
     [companyA.id, base + "-chemise-variantes"]
@@ -602,7 +604,7 @@ async function main() {
   await pool.query("UPDATE stock_lots SET quantity_remaining=3 WHERE company_id=$1 AND product_id=$2 AND variant_id=$3",[companyA.id,variantProduct.rows[0].id,variant.rows[0].id]);
   await pool.query("UPDATE products SET stock=stock+2 WHERE id=$1 AND company_id=$2",[variantProduct.rows[0].id,companyA.id]);
   const stockValuation=await request("/api/reports?range=year",{cookie:ownerCookie});
-  check("la valorisation distingue stock général, lots et stock résiduel des variantes",Number(stockValuation.data.stock.valuation),4000);
+  check("la valorisation distingue stock général, lots et stock résiduel des variantes",Math.round(Number(stockValuation.data.stock.valuation)-Number(valuationBeforeVariant.data.stock.valuation)),4000);
   const generalSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
     requestKey: base + "-general-stock-sale", paymentMethod: "Orange Money",
     items: [{ productId: variantProduct.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
