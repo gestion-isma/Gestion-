@@ -113,6 +113,7 @@ async function main() {
   const productA = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-a"]);
   const productB = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,20,5,10) RETURNING id", [companyB.id, base + "-product-b"]);
   const productC = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,10,5,10) RETURNING id", [companyA.id, base + "-product-c"]);
+  const expiredRetainedProduct = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,13,7,15) RETURNING id", [expiredPaidBeyondGraceCompany.id, base + "-retained-product"]);
   // Produit témoin du premier espace du même compte personnel que le nouvel espace sectoriel.
   const sectorProductC = await pool.query("INSERT INTO products(company_id,name,stock,purchase_price,suggested_price) VALUES($1,$2,7,3,8) RETURNING id", [companyC.id, base + "-produit-espace-initial"]);
   const sectorProductImage = await pool.query("INSERT INTO product_images(company_id,product_id,mime_type,image_data,is_primary) VALUES($1,$2,'image/png',$3,TRUE) RETURNING id", [companyC.id, sectorProductC.rows[0].id, Buffer.from([137,80,78,71,13,10,26,10])]);
@@ -201,6 +202,9 @@ async function main() {
   check("après les 7 jours, le renouvellement reste accessible", (await request("/api/subscription", { cookie: expiredPaidBeyondGraceCookie })).status, 200);
   const expiredBeyondStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);
   assert.equal(expiredBeyondStatus.rows[0].subscription_status,"suspended","Après les 7 jours, l'abonnement doit être suspendu.");
+  const retainedDuringSuspension = await pool.query("SELECT id,stock FROM products WHERE company_id=$1 AND id=$2",[expiredPaidBeyondGraceCompany.id,expiredRetainedProduct.rows[0].id]);
+  assert.equal(retainedDuringSuspension.rowCount,1,"La suspension ne doit jamais supprimer les produits ni les données de l'entreprise.");
+  assert.equal(Number(retainedDuringSuspension.rows[0].stock),13,"Le stock doit rester inchangé pendant la suspension.");
 
   const graceRenewalPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',50000,'monthly','Orange Money','manual','pending') RETURNING id",[expiredPaidBeyondGraceCompany.id]);
   check("le renouvellement après suspension est validé", (await request("/api/platform/payments/"+graceRenewalPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status, 200);
