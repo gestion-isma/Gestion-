@@ -25,7 +25,7 @@ const required = [
   'app.put("/api/market/manage/orders/:orderId",requirePermission("market.manage")',
   "s.public_enabled=TRUE",
   "l.public_enabled=TRUE AND l.status='published'",
-  "p.deleted_at IS NULL AND p.stock>0",
+  "p.deleted_at IS NULL",
   "p.id=l.product_id AND p.company_id=l.company_id",
   "pi.company_id=p.company_id AND pi.product_id=p.id",
   "c.status='active'"
@@ -33,6 +33,7 @@ const required = [
 for (const fragment of required) {
   assert(server.includes(fragment), `Marketplace public API protection missing: ${fragment}`);
 }
+assert(server.includes("v.stock>0") && server.includes("mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0)"), "Marketplace availability must use each published variant stock, with legacy product stock as fallback.");
 assert(page.includes('<form id="searchForm"'), "Marketplace search form missing");
 assert(page.includes('id="shops"') && page.includes('id="listings"'), "Marketplace catalogue sections missing");
 assert(client.includes("/api/market/shops") && client.includes("/api/market/listings"), "Marketplace client API integration missing");
