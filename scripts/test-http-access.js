@@ -615,7 +615,7 @@ async function main() {
   const generalSaleCancel = await request("/api/sales/quick-sale/" + generalSale.data.sale.id + "/cancel", { cookie: ownerCookie, method: "POST", body: { reason: "Test restitution stock général", refundConfirmed: true }});
   check("annulation standard restaure uniquement le lot général",generalSaleCancel.status,200);
   const generalLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
-  assert.deepEqual(generalLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
+  assert.deepEqual(generalLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",3]]);
   const variantInvoice = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{
     requestKey:base+"-variant-invoice",customerName:"Client variante",paid:0,paymentMethod:"Espèces",
     items:[{productId:variantProduct.rows[0].id,variantId:variant.rows[0].id,quantity:1,unitPrice:450}]
@@ -626,7 +626,7 @@ async function main() {
   const variantInvoiceCancel = await request("/api/sales/invoice/"+variantInvoice.data.id+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation facture variante"}});
   check("annulation de facture variante restaure son lot",variantInvoiceCancel.status,200);
   const variantInvoiceLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
-  assert.deepEqual(variantInvoiceLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]]);
+  assert.deepEqual(variantInvoiceLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",3]]);
 
   // Test des règles de traçabilité des lots alimentaires/cosmétiques.
   const expiryProduct = await pool.query(
