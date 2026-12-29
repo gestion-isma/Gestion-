@@ -270,6 +270,16 @@ async function main() {
   console.log("Tests abonnements : validation mensuelle, semestrielle et annuelle, refus des montants obsolètes, double validation et concurrence réussis.");
 
   check("un vendeur ne peut pas consulter l'équipe", (await request("/api/team", { cookie: vendorCookie })).status, 403);
+  check("un administrateur consulte les permissions de son entreprise", (await request("/api/team/permissions", { cookie: ownerCookie })).status, 200);
+  check("un vendeur ne peut pas consulter les permissions des rôles", (await request("/api/team/permissions", { cookie: vendorCookie })).status, 403);
+  const denyVendorDashboard = await request("/api/team/permissions/Vendeur", { cookie: ownerCookie, method: "PUT", body: { permissions: { "dashboard.view": false } } });
+  check("un administrateur peut retirer une permission au rôle vendeur", denyVendorDashboard.status, 200);
+  check("le retrait d'une permission prend effet immédiatement pour le vendeur", (await request("/api/dashboard", { cookie: vendorCookie })).status, 403);
+  const restoreVendorDashboard = await request("/api/team/permissions/Vendeur", { cookie: ownerCookie, method: "PUT", body: { permissions: { "dashboard.view": true } } });
+  check("un administrateur peut rétablir une permission du rôle vendeur", restoreVendorDashboard.status, 200);
+  check("le rétablissement d'une permission prend effet immédiatement pour le vendeur", (await request("/api/dashboard", { cookie: vendorCookie })).status, 200);
+  check("les permissions du rôle administrateur ne peuvent pas être modifiées", (await request("/api/team/permissions/Administrateur", { cookie: ownerCookie, method: "PUT", body: { permissions: { "dashboard.view": false } } })).status, 400);
+  check("un vendeur ne peut pas modifier les permissions des rôles", (await request("/api/team/permissions/Vendeur", { cookie: vendorCookie, method: "PUT", body: { permissions: { "dashboard.view": false } } })).status, 403);
   check("un caissier ne peut pas ouvrir les paramètres administrateur", (await request("/api/settings/full", { cookie: cashierCookie })).status, 403);
   check("une facture d'une autre entreprise reste invisible", (await request("/api/invoices/" + invoice.rows[0].id, { cookie: cashierCookie })).status, 404);
   check("un caissier actif accède à la caisse", (await request("/api/cash/current", { cookie: cashierCookie })).status, 200);
