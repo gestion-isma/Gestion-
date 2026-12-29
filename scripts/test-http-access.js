@@ -668,6 +668,13 @@ async function main() {
   const supplierBalance = balances.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
   assert.equal(Number(supplierBalance.balance), 0);
   assert.equal(Number(supplierBalance.advance), 5);
+  const archivedPurchase = await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-archived-balance", supplierId: supplierA.rows[0].id, reference: base + "-PUR-ARCHIVED", paid: 0, paymentMethod: "Orange Money", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 50 }] } });
+  check("un achat de contrôle est créé avant archivage", archivedPurchase.status, 201);
+  check("l'archivage d'un achat est accepté", (await request("/api/trash/Achat/" + archivedPurchase.data.id + "/archive", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
+  const balancesAfterArchive = await request("/api/suppliers/balances", { cookie: ownerCookie });
+  const supplierBalanceAfterArchive = balancesAfterArchive.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
+  assert.equal(Number(supplierBalanceAfterArchive.balance), 0, "Un achat archivé ne doit plus augmenter la dette fournisseur.");
+  assert.equal(Number(supplierBalanceAfterArchive.advance), 5, "L'archivage d'un achat ne doit pas modifier les paiements fournisseur.");
   check("un magasinier ne peut pas enregistrer un achat avec un fournisseur étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-purchase-supplier", supplierId: supplierB.rows[0].id, items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas enregistrer un achat avec un produit étranger", (await request("/api/purchases", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-purchase-product", supplierId: supplierA.rows[0].id, items: [{ productId: productB.rows[0].id, quantity: 1, unitCost: 5 }] } })).status, 400);
   check("un magasinier ne peut pas régler un fournisseur étranger", (await request("/api/supplier-payments", { cookie: warehouseCookie, method: "POST", body: { requestKey: base + "-foreign-supplier-payment", supplierId: supplierB.rows[0].id, amount: 5 } })).status, 404);
