@@ -35,3 +35,10 @@
 .manage-panel{border-radius:17px;box-shadow:0 8px 24px #10294308}
 @media(max-width:760px){.manage-main{padding:18px 13px 48px}.seller-welcome{min-height:0;padding:23px 19px;border-radius:16px}.seller-welcome h1{font-size:29px}.seller-welcome>a{justify-self:start}.seller-summary{grid-template-columns:1fr 1fr;gap:9px;margin:14px 0 26px}.seller-summary>div{min-height:105px;padding:14px 12px}.seller-summary>div:first-child{grid-column:1/-1}.seller-summary strong{font-size:25px}.seller-summary small{font-size:10px}.seller-entry-grid{grid-template-columns:1fr;gap:9px}.seller-entry{min-height:82px;padding:13px}.seller-entry>b{width:40px;height:40px;flex-basis:40px}.seller-help{display:grid;gap:8px}.seller-help b{margin-bottom:2px}}
 @media(max-width:360px){.seller-summary>div{padding:12px 9px}.seller-summary strong{font-size:22px}.seller-summary span{font-size:8px}}
+
+.market-variant-choice{display:grid;gap:7px;padding:11px;margin:10px 0;border:1px solid #e2eaf2;border-radius:12px;background:#f8fafc}
+.market-variant-choice>.picker-select{display:flex;align-items:center;gap:8px;font-weight:650}
+.market-variant-choice>small{color:#607286;font-size:12px}
+.market-variant-choice .picker-price{margin:0}
+.market-variant-choice input[type=number]{width:100%;min-height:38px}
+@media(max-width:520px){.market-variant-choice{padding:9px}.market-variant-choice .picker-price{font-size:12px}}
