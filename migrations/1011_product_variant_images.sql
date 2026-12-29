@@ -1,5 +1,8 @@
 -- Une seule photo principale par variante, isolée par entreprise.
 -- Migration additive : aucun produit, stock, lot ou historique existant n'est modifié.
+CREATE UNIQUE INDEX IF NOT EXISTS product_variants_company_product_id_unique_idx
+  ON product_variants(company_id, product_id, id);
+
 CREATE TABLE IF NOT EXISTS product_variant_images (
   id BIGSERIAL PRIMARY KEY,
   company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
