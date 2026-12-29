@@ -75,9 +75,13 @@ async function main() {
   const companyB = await createCompany("societe-b");
   const companyC = await createCompany("societe-c");
   const expiredTrialCompany = await createCompany("essai-expire");
-  const expiredPaidCompany = await createCompany("abonnement-expire");
+  const expiredPaidCompany = await createCompany("abonnement-expire-grace");
+  const previouslySuspendedPaidCompany = await createCompany("abonnement-suspendu-ancienne-regle");
+  const expiredPaidBeyondGraceCompany = await createCompany("abonnement-expire-hors-grace");
   await pool.query("UPDATE companies SET trial_ends_at=NOW()-INTERVAL '1 day' WHERE id=$1",[expiredTrialCompany.id]);
   await pool.query("UPDATE companies SET subscription_status='active',current_period_end=NOW()-INTERVAL '1 day' WHERE id=$1",[expiredPaidCompany.id]);
+  await pool.query("UPDATE companies SET subscription_status='suspended',current_period_end=NOW()-INTERVAL '1 day' WHERE id=$1",[previouslySuspendedPaidCompany.id]);
+  await pool.query("UPDATE companies SET subscription_status='active',current_period_end=NOW()-INTERVAL '8 days' WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);
   const platformCompany = await createCompany("plateforme", "platform");
   const ownerA = await createUser(companyA.id, "owner-a", "Administrateur");
   const cashier = await createUser(companyA.id, "cashier", "Caissier");
@@ -89,6 +93,8 @@ async function main() {
   const ownerC = await createUser(companyC.id, "owner-c", "Administrateur");
   const expiredTrialOwner = await createUser(expiredTrialCompany.id, "owner-expired-trial", "Administrateur");
   const expiredPaidOwner = await createUser(expiredPaidCompany.id, "owner-expired-paid", "Administrateur");
+  const previouslySuspendedPaidOwner = await createUser(previouslySuspendedPaidCompany.id, "owner-old-suspended-paid", "Administrateur");
+  const expiredPaidBeyondGraceOwner = await createUser(expiredPaidBeyondGraceCompany.id, "owner-expired-paid-beyond-grace", "Administrateur");
   const secondary = await createUser(platformCompany.id, "secondary-admin", "Administrateur central", { platform: true, type: "secondary" });
   const founder = await createUser(platformCompany.id, "founder-admin", "Administrateur", { platform: true, type: "owner" });
 
@@ -177,6 +183,8 @@ async function main() {
   const founderCookie = await login(founder.email);
   const expiredTrialCookie = await login(expiredTrialOwner.email);
   const expiredPaidCookie = await login(expiredPaidOwner.email);
+  const previouslySuspendedPaidCookie = await login(previouslySuspendedPaidOwner.email);
+  const expiredPaidBeyondGraceCookie = await login(expiredPaidBeyondGraceOwner.email);
 
 
 
@@ -184,12 +192,24 @@ async function main() {
   check("un essai expiré conserve l’accès à la page d’abonnement", (await request("/api/subscription", { cookie: expiredTrialCookie })).status, 200);
   const expiredTrialStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredTrialCompany.id]);
   assert.equal(expiredTrialStatus.rows[0].subscription_status,"suspended","Un essai expiré doit être suspendu automatiquement.");
-  check("un abonnement payé expiré bloque les API métier", (await request("/api/products", { cookie: expiredPaidCookie })).status, 402);
-  check("un abonnement expiré conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
+  check("un abonnement payé reste utilisable pendant les 7 jours de grâce", (await request("/api/products", { cookie: expiredPaidCookie })).status, 200);
+  check("un abonnement en grâce conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
   const expiredPaidStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidCompany.id]);
-  assert.equal(expiredPaidStatus.rows[0].subscription_status,"suspended","Un abonnement expiré doit être suspendu automatiquement.");
+  assert.equal(expiredPaidStatus.rows[0].subscription_status,"active","L'abonnement ne doit pas être suspendu pendant la semaine de grâce.");
+  check("un abonnement suspendu par l’ancienne règle retrouve sa semaine de grâce", (await request("/api/products", { cookie: previouslySuspendedPaidCookie })).status, 200);
+  check("après les 7 jours de grâce, les API métier sont bloquées", (await request("/api/products", { cookie: expiredPaidBeyondGraceCookie })).status, 402);
+  check("après les 7 jours, le renouvellement reste accessible", (await request("/api/subscription", { cookie: expiredPaidBeyondGraceCookie })).status, 200);
+  const expiredBeyondStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);
+  assert.equal(expiredBeyondStatus.rows[0].subscription_status,"suspended","Après les 7 jours, l'abonnement doit être suspendu.");
 
-  const wrongAmountPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',110000,'monthly','Orange Money','manual','pending') RETURNING id",[companyB.id]);
+  const graceRenewalPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',50000,'monthly','Orange Money','manual','pending') RETURNING id",[expiredPaidBeyondGraceCompany.id]);
+  check("le renouvellement après suspension est validé", (await request("/api/platform/payments/"+graceRenewalPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status, 200);
+  check("le renouvellement réactive immédiatement les fonctionnalités", (await request("/api/products",{cookie:expiredPaidBeyondGraceCookie})).status, 200);
+  const renewedCompany = await pool.query("SELECT subscription_status,status,current_period_end FROM companies WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);
+  assert.equal(renewedCompany.rows[0].subscription_status,"active");
+  assert.equal(renewedCompany.rows[0].status,"active");
+  assert.ok(new Date(renewedCompany.rows[0].current_period_end).getTime()>Date.now(),"Le nouvel abonnement doit avoir une échéance future.");
+    const wrongAmountPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',110000,'monthly','Orange Money','manual','pending') RETURNING id",[companyB.id]);
   check("un paiement au montant obsolète est refusé", (await request("/api/platform/payments/"+wrongAmountPayment.rows[0].id+"/approve",{cookie:secondaryCookie,method:"POST",body:{}})).status,400);
   await pool.query("UPDATE platform_payments SET status='failed' WHERE id=$1 AND status='pending'", [wrongAmountPayment.rows[0].id]);
   const validPayment = await pool.query("INSERT INTO platform_payments(company_id,plan_code,amount_gnf,billing_cycle,payment_method,provider,status) VALUES($1,'pro',50000,'monthly','Orange Money','manual','pending') RETURNING id",[companyA.id]);
