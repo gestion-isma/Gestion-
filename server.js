@@ -1529,7 +1529,7 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
   try {
     const result = await pool.query(`SELECT p.*,
       (SELECT pi.id FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=true ORDER BY pi.id LIMIT 1) AS primary_image_id,
-      COALESCE((SELECT json_agg(v ORDER BY v.sku,v.id) FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true),'[]'::json) AS variants
+      COALESCE((SELECT json_agg(vv ORDER BY vv.sku,vv.id) FROM (SELECT v.*, (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id) AS image_id FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true) vv),'[]'::json) AS variants
       FROM products p WHERE p.company_id = $1 AND p.deleted_at IS NULL ORDER BY p.name`, [companyId(req)]);
     res.json(result.rows);
   } catch (error) {
@@ -1622,6 +1622,30 @@ app.delete("/api/products/:id/images/:imageId", requirePermission("products.mana
   finally{client.release();}
 });
 
+app.get("/api/products/:id/variants/:variantId/image",requirePermission("products.view"),async(req,res)=>{
+ const productId=Number(req.params.id),variantId=Number(req.params.variantId);
+ if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(variantId)||variantId<1)return res.status(400).end();
+ try{
+  const r=await pool.query("SELECT mime_type,image_data FROM product_variant_images WHERE company_id=$1 AND product_id=$2 AND variant_id=$3",[companyId(req),productId,variantId]);
+  if(!r.rowCount)return res.status(404).end();
+  res.set("Cache-Control","private, max-age=86400");res.type(r.rows[0].mime_type).send(r.rows[0].image_data);
+ }catch(e){console.error("Photo de variante :",e);res.status(500).end();}
+});
+app.put("/api/products/:id/variants/:variantId/image",requirePermission("products.manage"),async(req,res)=>{
+ const productId=Number(req.params.id),variantId=Number(req.params.variantId),dataUrl=req.body?.image;
+ if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(variantId)||variantId<1)return res.status(400).json({error:"Variante invalide."});
+ if(typeof dataUrl!=="string")return res.status(400).json({error:"Sélectionnez une photo pour cette variante."});
+ const match=/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+ if(!match)return res.status(400).json({error:"Format accepté : JPG, PNG ou WebP."});
+ const bytes=Buffer.from(match[2],"base64");
+ if(!bytes.length||bytes.length>500*1024)return res.status(413).json({error:"La photo optimisée doit faire 500 Ko maximum."});
+ try{
+  const variant=await pool.query("SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true",[variantId,companyId(req),productId]);
+  if(!variant.rowCount)return res.status(404).json({error:"Variante introuvable dans votre entreprise."});
+  await pool.query("INSERT INTO product_variant_images(company_id,product_id,variant_id,mime_type,image_data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,variant_id) DO UPDATE SET mime_type=EXCLUDED.mime_type,image_data=EXCLUDED.image_data,created_at=NOW()",[companyId(req),productId,variantId,match[1],bytes]);
+  res.json({success:true,imageUrl:"/api/products/"+productId+"/variants/"+variantId+"/image"});
+ }catch(e){console.error("Enregistrement photo variante :",e);res.status(500).json({error:"Impossible d’enregistrer la photo de cette variante."});}
+});
 app.get("/api/products/:id/variants",requirePermission("products.view"),async(req,res)=>{
  const r=await pool.query("SELECT * FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true ORDER BY sku,id",[companyId(req),Number(req.params.id)]);
  res.json(r.rows);
