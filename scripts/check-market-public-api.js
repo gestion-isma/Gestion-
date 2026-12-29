@@ -35,7 +35,7 @@ const required = [
 for (const fragment of required) {
   assert(server.includes(fragment), `Marketplace public API protection missing: ${fragment}`);
 }
-assert(server.includes("v.stock>0") && server.includes("mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant") && server.includes("active_variant.active=TRUE")), "Marketplace availability must use each published variant stock, exclude the legacy product row when active variants exist, and retain legacy stock fallback for simple products.");
+assert(server.includes("v.stock>0") && server.includes("mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant") && server.includes("active_variant.active=TRUE"), "Marketplace availability must use each published variant stock, exclude the legacy product row when active variants exist, and retain legacy stock fallback for simple products.");
 assert(page.includes('<form id="searchForm"'), "Marketplace search form missing");
 assert(page.includes('id="shops"') && page.includes('id="listings"'), "Marketplace catalogue sections missing");
 assert(client.includes("/api/market/shops") && client.includes("/api/market/listings"), "Marketplace client API integration missing");
