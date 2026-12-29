@@ -251,13 +251,20 @@ const requireAuth = async (req, res, next) => {
     const requestPath = String(req.originalUrl || req.path).split('?')[0];
     const allowedBillingPaths = new Set(['/api/subscription','/api/subscription/payments','/api/subscription/payment-requests','/api/subscription/redeem-code','/api/account/workspaces','/api/account/workspaces/switch']);
     const billingPath = allowedBillingPaths.has(requestPath);
-    const inTrial = current.subscription_status === 'trialing' && current.trial_ends_at && new Date(current.trial_ends_at) > new Date();
-    const paidActive = current.subscription_status === 'active' && current.current_period_end && new Date(current.current_period_end) > new Date();
-    if (!req.session.user.isPlatformAdmin && !billingPath && !inTrial && !paidActive) {
+    const now = Date.now();
+    const inTrial = current.subscription_status === 'trialing' && current.trial_ends_at && new Date(current.trial_ends_at).getTime() > now;
+    const periodEnd = current.current_period_end ? new Date(current.current_period_end).getTime() : NaN;
+    const paidActive = current.subscription_status === 'active' && Number.isFinite(periodEnd) && periodEnd > now;
+    // Une semaine de grâce après la fin d'un abonnement payé. Le statut peut déjà
+    // être "suspended" si une ancienne version a suspendu l'espace dès l'échéance ;
+    // le statut global de l'entreprise doit toutefois rester actif.
+    const paidGrace = ['active','suspended'].includes(current.subscription_status) &&
+      Number.isFinite(periodEnd) && now <= periodEnd + 7 * 24 * 60 * 60 * 1000;
+    if (!req.session.user.isPlatformAdmin && !billingPath && !inTrial && !paidActive && !paidGrace) {
       if (['trialing','active'].includes(current.subscription_status)) {
         await pool.query("UPDATE companies SET subscription_status='suspended' WHERE id=$1 AND subscription_status IN ('trialing','active')",[req.session.user.companyId]);
       }
-      return res.status(402).json({ error: "Votre période d'essai ou votre abonnement est terminé. Choisissez une formule et effectuez le paiement pour réactiver votre espace.", subscriptionRequired: true });
+      return res.status(402).json({ error: "Votre période d'essai ou votre abonnement est terminé. Les fonctionnalités de gestion sont suspendues. Choisissez une formule et effectuez le paiement pour réactiver votre espace.", subscriptionRequired: true });
     }
     req._ismagCompanyAccessVerified = true;
     next();
