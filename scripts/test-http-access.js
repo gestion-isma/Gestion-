@@ -622,7 +622,7 @@ async function main() {
   }});
   check("facture sur variante utilise le lot de la variante",variantInvoice.status,200);
   const invoiceVariantLots = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
-  assert.deepEqual(invoiceVariantLots.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",4]]);
+  assert.deepEqual(invoiceVariantLots.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",2]]);
   const variantInvoiceCancel = await request("/api/sales/invoice/"+variantInvoice.data.id+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation facture variante"}});
   check("annulation de facture variante restaure son lot",variantInvoiceCancel.status,200);
   const variantInvoiceLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
