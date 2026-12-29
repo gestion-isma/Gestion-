@@ -2893,7 +2893,10 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
       const product=purchaseProductsById.get(pid);
       if(!product)throw new Error('Produit introuvable dans cette entreprise.');
       const unit=resolveProductUnit(product,it.unitCode),baseCost=Math.round(cost/unit.factor);
-      total+=q*cost;prepared.push({p:product,q,cost,unit,baseCost});
+      const lineTotal=safeGnfProduct(cost,q,'Total de ligne d’achat');
+      total=safeGnfSum(total,lineTotal,'Total de l’achat');
+      safeGnfAmount(baseCost,'Coût unitaire de référence');
+      prepared.push({p:product,q,cost,unit,baseCost,lineTotal});
     }
     const paidAmount=Number(paid);
     if(!Number.isInteger(paidAmount)||paidAmount<0||paidAmount>total)throw new Error("Le montant payé doit être un entier compris entre 0 et le total de l’achat.");
@@ -2905,7 +2908,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
       cashSessionId=till.rows[0].id;
     }
     const pur=await client.query('INSERT INTO purchases(company_id,supplier_id,reference,total,paid,note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[cid,supplierId?Number(supplierId):null,reference||'',total,paidAmount,note||'',req.session.user.id]);
-    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.q*x.cost,x.unit.label,x.unit.factor]);
+    for(const x of prepared)await client.query('INSERT INTO purchase_items(purchase_id,company_id,product_id,product_name,quantity,unit_cost,line_total,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[pur.rows[0].id,cid,x.p.id,x.p.name,x.q,x.cost,x.lineTotal,x.unit.label,x.unit.factor]);
     if(supplierId&&paidAmount>0)await client.query('INSERT INTO supplier_payments(company_id,supplier_id,purchase_id,amount,note,created_by,payment_method,cash_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[cid,Number(supplierId),pur.rows[0].id,paidAmount,'Règlement lors de l’enregistrement de l’achat',req.session.user.id,paymentMethod,cashSessionId]);
     if(paidAmount>0&&paymentMethod==='Espèces')await client.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Paiement achat '+(reference||('#'+pur.rows[0].id)),paidAmount,req.session.user.id]);
     await completeFinancialOperation(client,claim.id,pur.rows[0]);
