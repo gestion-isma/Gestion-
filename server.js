@@ -1062,7 +1062,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
       SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,l.featured,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
-             p.stock,p.product_code,p.sku,
+             p.stock,p.product_code,p.sku,mv.variant_id,mv.variant_label,mv.variant_sku,mv.variant_stock,mv.variant_price_gnf,mv.variant_image_id,
              (SELECT pi.id FROM product_images pi
               WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
               ORDER BY pi.id LIMIT 1) AS primary_image_id
@@ -1070,8 +1070,18 @@ app.get("/api/market/shops/:slug", async (req,res) => {
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
+      LEFT JOIN LATERAL (
+        SELECT v.id AS variant_id,v.label AS variant_label,v.sku AS variant_sku,v.stock AS variant_stock,
+               COALESCE(mlv.public_price_gnf,l.public_price_gnf,p.suggested_price)::bigint AS variant_price_gnf,
+               (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id) AS variant_image_id
+        FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id AND v.product_id=mlv.product_id
+        WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0
+        UNION ALL
+        SELECT NULL::bigint,NULL::text,NULL::text,NULL::integer,COALESCE(l.public_price_gnf,p.suggested_price)::bigint,NULL::bigint
+        WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
+      ) mv ON TRUE
       WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND p.stock>0
+        AND p.deleted_at IS NULL AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0))
       ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
       LIMIT 200
     `,[shop.company_id]);
@@ -1098,6 +1108,8 @@ app.get("/api/market/listings", async (req,res) => {
              p.stock,p.product_code,p.sku,
              s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              s.city,c.business_type,
+             mv.variant_id,mv.variant_label,mv.variant_sku,mv.variant_stock,
+             mv.variant_price_gnf,mv.variant_image_id,
              (SELECT pi.id FROM product_images pi
               WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
               ORDER BY pi.id LIMIT 1) AS primary_image_id
@@ -1105,6 +1117,18 @@ app.get("/api/market/listings", async (req,res) => {
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
+      LEFT JOIN LATERAL (
+        SELECT v.id AS variant_id,v.label AS variant_label,v.sku AS variant_sku,v.stock AS variant_stock,
+               COALESCE(mlv.public_price_gnf,l.public_price_gnf,p.suggested_price)::bigint AS variant_price_gnf,
+               (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id) AS variant_image_id
+        FROM market_listing_variants mlv
+        JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id AND v.product_id=mlv.product_id
+        WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0
+        UNION ALL
+        SELECT NULL::bigint,NULL::text,NULL::text,NULL::integer,
+               COALESCE(l.public_price_gnf,p.suggested_price)::bigint,NULL::bigint
+        WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
+      ) mv ON TRUE
       WHERE l.public_enabled=TRUE AND l.status='published'
         AND p.deleted_at IS NULL AND p.stock>0
         AND ($1='' OR (COALESCE(l.public_title,p.name) ILIKE '%'||$1||'%'
