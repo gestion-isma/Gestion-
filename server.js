@@ -1153,16 +1153,19 @@ app.get("/api/market/listings/:listingId/image", async (req,res) => {
   if(!Number.isSafeInteger(listingId)||listingId<1)return res.status(400).end();
   try {
     const result=await pool.query(`
-      SELECT pi.mime_type,pi.image_data
+      SELECT COALESCE(vi.mime_type,pi.mime_type) AS mime_type,COALESCE(vi.image_data,pi.image_data) AS image_data
       FROM market_listings l
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
-      JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+      LEFT JOIN market_listing_variants mlv ON mlv.company_id=l.company_id AND mlv.listing_id=l.id
+        AND mlv.variant_id=$2 AND mlv.public_enabled=TRUE
+      LEFT JOIN product_variant_images vi ON vi.company_id=mlv.company_id AND vi.product_id=mlv.product_id AND vi.variant_id=mlv.variant_id
+      LEFT JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
       WHERE l.id=$1 AND l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL
+        AND p.deleted_at IS NULL AND ($2::bigint IS NULL OR mlv.variant_id IS NOT NULL)
       ORDER BY pi.id LIMIT 1
-    `,[listingId]);
+    `,[listingId,req.query.variantId?Number(req.query.variantId):null]);
     if(!result.rowCount)return res.status(404).end();
     res.set("Cache-Control","public, max-age=300");
     res.type(result.rows[0].mime_type).send(result.rows[0].image_data);
