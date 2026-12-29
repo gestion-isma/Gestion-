@@ -90,7 +90,7 @@ assert(variantMigration.includes("CREATE TABLE IF NOT EXISTS product_variant_ima
 assert(variantMigration.includes("CREATE TABLE IF NOT EXISTS market_listing_variants") && variantMigration.includes("ADD COLUMN IF NOT EXISTS variant_id BIGINT"), "Variant publication and exact variant order-line schema missing.");
 assert(server.includes('app.get("/api/products/:id/variants/:variantId/image"') && server.includes('app.put("/api/products/:id/variants/:variantId/image"'), "Private variant image API missing.");
 assert(server.includes("mlv.public_enabled=TRUE") && server.includes("vi.id IS NOT NULL"), "Public variant rows and images must be explicitly enabled.");
-assert(server.includes("variant_id,product_title,quantity") && server.includes("variantId:") === false, "Order lines must persist the exact variant identifier.");
+assert(server.includes("variant_id,product_title,quantity") && server.includes("line.variantId"), "Order lines must persist the exact variant identifier.");
 assert(client.includes("function cartKey(listingId,variantId)") && client.includes("variantId:x.variantId||null"), "Marketplace cart must keep distinct variant selections.");
 assert(client.includes("?variantId='+variantId") && manageClient.includes("data-select-variant") && manageClient.includes("priceGnf:String(price).trim()"), "Marketplace variant images and independent public prices are not wired.");
 assert(productClient.includes("variant-photo-file") && productClient.includes("/variants/"+variant.id+"/image"), "Product editor must upload and preview each variant photo.");
