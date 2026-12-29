@@ -1025,12 +1025,12 @@ app.get("/api/market/shops", async (req, res) => {
       SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
              s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
              c.business_type,
-             COUNT(p.id)::int AS published_products
+             COUNT(DISTINCT p.id)::int AS published_products
       FROM company_storefronts s
       JOIN companies c ON c.id=s.company_id AND c.status='active'
       LEFT JOIN market_listings l ON l.company_id=s.company_id
         AND l.public_enabled=TRUE AND l.status='published'
-      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND p.stock>0
+      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND (p.stock>0 OR EXISTS (SELECT 1 FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0))
       WHERE s.public_enabled=TRUE
       GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
                s.public_address,s.delivery_available,s.pickup_available,c.business_type
@@ -1130,7 +1130,7 @@ app.get("/api/market/listings", async (req,res) => {
         WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
       ) mv ON TRUE
       WHERE l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND p.stock>0
+        AND p.deleted_at IS NULL
         AND ($1='' OR (COALESCE(l.public_title,p.name) ILIKE '%'||$1||'%'
           OR COALESCE(l.public_description,'') ILIKE '%'||$1||'%'
           OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
