@@ -197,11 +197,7 @@ async function main() {
   check("un abonnement en grâce conserve l’accès au renouvellement", (await request("/api/subscription", { cookie: expiredPaidCookie })).status, 200);
   const expiredPaidStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidCompany.id]);
   assert.equal(expiredPaidStatus.rows[0].subscription_status,"active","L'abonnement ne doit pas être suspendu pendant la semaine de grâce.");
-  check("un abonnement suspendu par l’ancienne règle retrouve sa semaine de grâce", (await request("/api/products", { cookie: previouslySuspendedPaidCookie })).status, 200);
-  check("après les 7 jours de grâce, les API métier sont bloquées", (await request("/api/products", { cookie: expiredPaidBeyondGraceCookie })).status, 402);
-  check("après les 7 jours, le renouvellement reste accessible", (await request("/api/subscription", { cookie: expiredPaidBeyondGraceCookie })).status, 200);
-  const expiredBeyondStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);
-  assert.equal(expiredBeyondStatus.rows[0].subscription_status,"suspended","Après les 7 jours, l'abonnement doit être suspendu.");
+  check("un abonnement suspendu par l’ancienne règle retrouve sa semaine de grâce", (await request("/api/products", { cookie: previouslySuspendedPaidCookie })).status, 200);  check("après les 7 jours de grâce, les API métier sont bloquées", (await request("/api/products", { cookie: expiredPaidBeyondGraceCookie })).status, 402);  check("après les 7 jours, le renouvellement reste accessible", (await request("/api/subscription", { cookie: expiredPaidBeyondGraceCookie })).status, 200);  const expiredBeyondStatus = await pool.query("SELECT subscription_status FROM companies WHERE id=$1",[expiredPaidBeyondGraceCompany.id]);  assert.equal(expiredBeyondStatus.rows[0].subscription_status,"suspended","Après les 7 jours, l'abonnement doit être suspendu.");
   const retainedDuringSuspension = await pool.query("SELECT id,stock FROM products WHERE company_id=$1 AND id=$2",[expiredPaidBeyondGraceCompany.id,expiredRetainedProduct.rows[0].id]);
   assert.equal(retainedDuringSuspension.rowCount,1,"La suspension ne doit jamais supprimer les produits ni les données de l'entreprise.");
   assert.equal(Number(retainedDuringSuspension.rows[0].stock),13,"Le stock doit rester inchangé pendant la suspension.");
@@ -397,14 +393,10 @@ async function main() {
   check("le tableau de bord reste stable après archivage", dashboardAfterArchive.status, 200);
   check("les rapports restent stables après archivage", reportsAfterArchive.status, 200);
   assert.deepEqual(dashboardAfterArchive.data.sales, dashboardBeforeArchive.data.sales, "Une facture archivée ne doit pas augmenter les ventes du tableau de bord.");
-  assert.deepEqual(reportsAfterArchive.data.sales, reportsBeforeArchive.data.sales, "Une facture archivée ne doit pas augmenter les ventes des rapports.");
-  assert.equal(Number(reportsAfterArchive.data.allReceivables), Number(reportsBeforeArchive.data.allReceivables), "Une facture archivée ne doit pas rester dans les créances.");
-  assert.equal(Number(reportsAfterArchive.data.purchases), Number(reportsBeforeArchive.data.purchases), "Un achat archivé ne doit pas rester dans les rapports d'achats.");
-  assert.equal(Number(reportsAfterArchive.data.grossMargin), Number(reportsBeforeArchive.data.grossMargin), "Une facture archivée ne doit pas rester dans la marge brute.");
-  const archivedHistoryInvoice = await pool.query("INSERT INTO invoices(company_id,customer_id,invoice_no,subtotal,total,paid) VALUES($1,$2,$3,25,25,0) RETURNING id", [companyA.id, customerA.rows[0].id, base + "-ARCHIVED-HISTORY"]);
-  await pool.query("UPDATE invoices SET deleted_at=NOW() WHERE id=$1 AND company_id=$2", [archivedHistoryInvoice.rows[0].id, companyA.id]);
-  const customerHistoryAfterArchive = await request("/api/customers/" + customerA.rows[0].id + "/history", { cookie: ownerCookie });
-  check("l'historique client exclut les factures archivées", customerHistoryAfterArchive.status, 200);
+  assert.deepEqual(reportsAfterArchive.data.sales, reportsBeforeArchive.data.sales, "Une facture archivée ne doit pas augmenter les ventes des rapports.");  assert.equal(Number(reportsAfterArchive.data.allReceivables), Number(reportsBeforeArchive.data.allReceivables), "Une facture archivée ne doit pas rester dans les créances.");
+  assert.equal(Number(reportsAfterArchive.data.purchases), Number(reportsBeforeArchive.data.purchases), "Un achat archivé ne doit pas rester dans les rapports d'achats.");  assert.equal(Number(reportsAfterArchive.data.grossMargin), Number(reportsBeforeArchive.data.grossMargin), "Une facture archivée ne doit pas rester dans la marge brute.");
+  const archivedHistoryInvoice = await pool.query("INSERT INTO invoices(company_id,customer_id,invoice_no,subtotal,total,paid) VALUES($1,$2,$3,25,25,0) RETURNING id", [companyA.id, customerA.rows[0].id, base + "-ARCHIVED-HISTORY"]);  await pool.query("UPDATE invoices SET deleted_at=NOW() WHERE id=$1 AND company_id=$2", [archivedHistoryInvoice.rows[0].id, companyA.id]);
+  const customerHistoryAfterArchive = await request("/api/customers/" + customerA.rows[0].id + "/history", { cookie: ownerCookie });  check("l'historique client exclut les factures archivées", customerHistoryAfterArchive.status, 200);
   assert.equal(customerHistoryAfterArchive.data.some(x => Number(x.id) === Number(archivedHistoryInvoice.rows[0].id)), false, "Une facture archivée ne doit plus apparaître dans l'historique client.");
 
   const stockBeforeInvoiceSale = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
@@ -597,17 +589,13 @@ async function main() {
   }});
   check("réception de trois unités dans le stock général du produit à variantes", generalReceipt.status, 201);
   const variantReceipt = await request("/api/stock/lots", { cookie: ownerCookie, method: "POST", body: {
-    requestKey: base + "-variant-receipt", productId: variantProduct.rows[0].id, variantId: variant.rows[0].id,
-    quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
+    requestKey: base + "-variant-receipt", productId: variantProduct.rows[0].id, variantId: variant.rows[0].id,    quantity: 5, unitCode: "piece", unitCost: 300, reference: "TEST-VARIANTE"
   }});
-  check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);
-  const variantBeforeSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
+  check("réception de cinq unités sur la variante Bleu / M", variantReceipt.status, 201);  const variantBeforeSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
   assert.deepEqual([Number(variantBeforeSale.rows[0].product_stock), Number(variantBeforeSale.rows[0].variant_stock)], [8, 5]);
-  const separateLotBalances = await pool.query("SELECT reference,variant_id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
-  assert.deepEqual(separateLotBalances.rows.map(x=>[x.reference,x.variant_id===null?"general":"variant",Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL","general",3],["TEST-VARIANTE","variant",5]]);
+  const separateLotBalances = await pool.query("SELECT reference,variant_id,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);  assert.deepEqual(separateLotBalances.rows.map(x=>[x.reference,x.variant_id===null?"general":"variant",Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL","general",3],["TEST-VARIANTE","variant",5]]);
   const variantSale = await request("/api/quick-sales", { cookie: ownerCookie, method: "POST", body: {
-    requestKey: base + "-variant-sale", paymentMethod: "Orange Money",
-    items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
+    requestKey: base + "-variant-sale", paymentMethod: "Orange Money",    items: [{ productId: variantProduct.rows[0].id, variantId: variant.rows[0].id, quantity: 2, unitCode: "piece", unitPrice: 450 }]
   }});
   check("vente de deux unités de la variante choisie", variantSale.status, 201);
   const variantAfterSale = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
@@ -797,20 +785,16 @@ async function main() {
     request("/api/market/orders",{method:"POST",body:concurrentCheckoutBody}),
     request("/api/market/orders",{method:"POST",body:concurrentCheckoutBody})
   ]);
-  assert.deepEqual(concurrentCheckouts.map(x=>x.status).sort(),[200,201],
-    "Deux checkouts simultanés identiques doivent produire une création et une réponse idempotente.");
+  assert.deepEqual(concurrentCheckouts.map(x=>x.status).sort(),[200,201],    "Deux checkouts simultanés identiques doivent produire une création et une réponse idempotente.");
   assert.ok(concurrentCheckouts.some(x=>x.data?.duplicate===true),"La requête simultanée perdante doit retrouver la commande existante.");
   const concurrentOrderCount=await pool.query("SELECT COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1",[concurrentCheckoutBody.checkoutKey]);
-  assert.equal(concurrentOrderCount.rows[0].n,1,"Deux requêtes simultanées ne doivent créer qu'une seule commande pour cette boutique.");
-  check("deux envois simultanés identiques ne créent qu'une commande",concurrentOrderCount.rows[0].n,1);
+  assert.equal(concurrentOrderCount.rows[0].n,1,"Deux requêtes simultanées ne doivent créer qu'une seule commande pour cette boutique.");  check("deux envois simultanés identiques ne créent qu'une commande",concurrentOrderCount.rows[0].n,1);
   const conflictingMarketCheckout=await request("/api/market/orders",{method:"POST",body:{...marketCheckoutBody,customerNote:"Contenu différent"}});
   check("une clé de checkout réutilisée avec un panier différent est refusée",conflictingMarketCheckout.status,409);
-  const marketOrderCounts=await pool.query("SELECT company_id,COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1 GROUP BY company_id",[marketCheckoutKey]);
-  assert.equal(marketOrderCounts.rowCount,2);
+  const marketOrderCounts=await pool.query("SELECT company_id,COUNT(*)::int AS n FROM market_orders WHERE checkout_key=$1 GROUP BY company_id",[marketCheckoutKey]);  assert.equal(marketOrderCounts.rowCount,2);
   assert.ok(marketOrderCounts.rows.every(x=>x.n===1),"Une seule commande doit exister par entreprise et checkout.");
   const trackedMarketOrders=await request("/api/market/orders/track/"+marketTrackingToken);
-  check("le client retrouve les deux demandes avec son code de suivi",trackedMarketOrders.status,200);
-  assert.equal(trackedMarketOrders.data.orders.length,2);
+  check("le client retrouve les deux demandes avec son code de suivi",trackedMarketOrders.status,200);  assert.equal(trackedMarketOrders.data.orders.length,2);
   assert.ok(trackedMarketOrders.data.orders.every(x=>Array.isArray(x.items)&&x.items.length===1));
   const storedTrackingHash=await pool.query("SELECT tracking_token_hash FROM market_orders WHERE checkout_key=$1 LIMIT 1",[marketCheckoutKey]);
   assert.notEqual(storedTrackingHash.rows[0].tracking_token_hash,marketTrackingToken,"Le jeton brut ne doit jamais être conservé en base.");
@@ -874,6 +858,68 @@ async function main() {
   check("les routes de commande authentifiées refusent un panier invalide après contrôle du compte", (await request("/api/customer/market/orders",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   check("les routes de demandes de service authentifiées contrôlent les champs", (await request("/api/customer/market/service-requests",{cookie:customerLoginCookie,method:"POST",body:{}})).status,400);
   
+  // Variantes MARKET : photos, publication individuelle, commande exacte et retrait sans stock.
+  // Les fixtures JSONB sont construites côté PostgreSQL pour éviter les erreurs d'échappement JavaScript.
+  // Le test est exécuté sur PostgreSQL réel dans le workflow CI.
+  const variantRows=await pool.query(
+    "INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,'Rouge',jsonb_build_object('color','Rouge'),3,0,5000,12000),($1,$2,$4,'Bleu',jsonb_build_object('color','Bleu'),4,0,5000,13000) RETURNING id,sku,label,stock",
+    [companyA.id,productA.rows[0].id,base+"-red",base+"-blue"]
+  );
+  const redVariant=variantRows.rows.find(x=>x.label==="Rouge"),blueVariant=variantRows.rows.find(x=>x.label==="Bleu");
+  const tinyPng="data:image/png;base64,iVBORw0KGgo=";
+  const redPhoto=await request("/api/products/"+productA.rows[0].id+"/variants/"+redVariant.id+"/image",{cookie:ownerCookie,method:"PUT",body:{image:tinyPng}});
+  check("le propriétaire enregistre la photo de la variante rouge",redPhoto.status,200);
+  const bluePhoto=await request("/api/products/"+productA.rows[0].id+"/variants/"+blueVariant.id+"/image",{cookie:ownerCookie,method:"PUT",body:{image:tinyPng}});
+  check("le propriétaire enregistre la photo de la variante bleue",bluePhoto.status,200);
+  check("une autre entreprise ne peut pas lire la photo d'une variante étrangère",(await request("/api/products/"+productA.rows[0].id+"/variants/"+redVariant.id+"/image",{cookie:ownerBCookie})).status,404);
+  const publishVariants=await request("/api/market/manage/listings/"+productA.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:base+" pantalon",description:"Produit de test",category:"Mode",priceGnf:12000,publish:true,
+    variants:[{id:Number(redVariant.id),publish:true,priceGnf:12000},{id:Number(blueVariant.id),publish:true,priceGnf:13000}]
+  }});
+  check("le commerçant publie séparément deux variantes avec photos",publishVariants.status,200);
+  assert.equal(publishVariants.data.publishedVariants,2);
+  const variantListings=await request("/api/market/listings");
+  const publicVariants=variantListings.data.listings.filter(x=>Number(x.id)===Number(marketListingA.rows[0].id));
+  assert.deepEqual(publicVariants.map(x=>Number(x.variant_id)).sort(),[Number(redVariant.id),Number(blueVariant.id)].sort(),
+    "Le catalogue doit afficher chaque variante publiée séparément.");
+  assert.ok(publicVariants.every(x=>x.variant_image_id),"Chaque variante publique doit avoir sa propre photo.");
+  check("MARKET affiche les deux variantes publiées avec leur photo",publicVariants.length,2);
+  const noVariantSelection=await request("/api/market/orders",{method:"POST",body:{
+    checkoutKey:base+"-variant-required",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client test",customerPhone:"+224600000010",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),quantity:1}]
+  }});
+  check("MARKET refuse une commande sans choix de variante",noVariantSelection.status,400);
+  const variantStockBefore=await pool.query("SELECT id,stock FROM product_variants WHERE company_id=$1 AND product_id=$2 ORDER BY id",[companyA.id,productA.rows[0].id]);
+  const productStockBeforeVariantOrder=await pool.query("SELECT stock FROM products WHERE company_id=$1 AND id=$2",[companyA.id,productA.rows[0].id]);
+  const variantCheckout=await request("/api/market/orders",{method:"POST",body:{
+    checkoutKey:base+"-variant-checkout",trackingToken:randomBytes(32).toString("hex"),
+    customerName:"Client variantes",customerPhone:"+224600000011",deliveryMethod:"pickup",
+    items:[{listingId:Number(marketListingA.rows[0].id),variantId:Number(redVariant.id),quantity:2},
+      {listingId:Number(marketListingA.rows[0].id),variantId:Number(blueVariant.id),quantity:1}]
+  }});
+  check("la commande MARKET enregistre les deux variantes exactes",variantCheckout.status,201);
+  const storedVariantOrder=await pool.query("SELECT variant_id,product_title,quantity FROM market_order_items WHERE company_id=$1 AND order_id=$2 ORDER BY id",[companyA.id,variantCheckout.data.orders[0].id]);
+  assert.deepEqual(storedVariantOrder.rows.map(x=>Number(x.variant_id)),[Number(redVariant.id),Number(blueVariant.id)]);
+  assert.deepEqual(storedVariantOrder.rows.map(x=>x.product_title),[base+" pantalon — Rouge",base+" pantalon — Bleu"]);
+  const variantStockAfter=await pool.query("SELECT id,stock FROM product_variants WHERE company_id=$1 AND product_id=$2 ORDER BY id",[companyA.id,productA.rows[0].id]);
+  const productStockAfterVariantOrder=await pool.query("SELECT stock FROM products WHERE company_id=$1 AND id=$2",[companyA.id,productA.rows[0].id]);
+  assert.deepEqual(variantStockAfter.rows.map(x=>Number(x.stock)),variantStockBefore.rows.map(x=>Number(x.stock)),"Une demande MARKET ne doit pas diminuer le stock des variantes.");
+  assert.equal(Number(productStockAfterVariantOrder.rows[0].stock),Number(productStockBeforeVariantOrder.rows[0].stock),"Une demande MARKET ne doit pas diminuer le stock général.");
+  check("une demande de variantes ne déduit aucun stock",Number(variantStockAfter.rows[0].stock),Number(variantStockBefore.rows[0].stock));
+  const unpublishVariants=await request("/api/market/manage/listings/"+productA.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:base+" pantalon",description:"Produit de test",category:"Mode",priceGnf:12000,publish:true,variants:[]
+  }});
+  check("le commerçant peut retirer toutes les variantes de MARKET",unpublishVariants.status,200);
+  assert.equal(unpublishVariants.data.publishedVariants,0);
+  const afterUnpublish=await request("/api/market/listings");
+  assert.ok(!afterUnpublish.data.listings.some(x=>Number(x.id)===Number(marketListingA.rows[0].id)),
+    "Un produit avec variantes mais sans variante publiée ne doit plus apparaître dans MARKET.");
+  const variantRowsAfterUnpublish=await pool.query("SELECT public_enabled FROM market_listing_variants WHERE company_id=$1 AND listing_id=$2",[companyA.id,marketListingA.rows[0].id]);
+  assert.equal(variantRowsAfterUnpublish.rowCount,2);
+  assert.ok(variantRowsAfterUnpublish.rows.every(x=>x.public_enabled===false));
+  check("le retrait des variantes les masque sans supprimer le produit",variantRowsAfterUnpublish.rows.filter(x=>x.public_enabled).length,0);
+
   const legacyRestore = await request("/api/data/restore", { cookie: ownerCookie, method: "POST", body: {
     format: "ISMAGLOBAL-JSON-1", company_id: companyA.id,
     tables: { invoice_items: [{ invoice_id: ownInvoice.rows[0].id, product_id: productA.rows[0].id, product_name: "Produit archive ancienne", quantity: 1, unit_price: 10, purchase_price: 5, line_total: 10 }] }
@@ -937,22 +983,18 @@ main()
     if (httpServer) await new Promise(resolve => httpServer.close(resolve));
     try {
       if (fixture.companyIds.length) {
-        // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.
-        // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
+        // Les anciennes clés étrangères des lignes d'articles vers products ne sont pas toutes en cascade.        // Nettoyer les lignes enfants avant les sociétés évite de laisser échouer le nettoyage des fixtures.
         await pool.query("DELETE FROM market_order_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM market_orders WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM market_listings WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM company_storefronts WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM company_storefronts WHERE company_id=ANY($1::int[])", [fixture.companyIds]);        await pool.query("DELETE FROM stock_operation_requests WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_cancellations WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM sale_lot_consumptions WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM sale_serials WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM sale_serials WHERE company_id=ANY($1::int[])", [fixture.companyIds]);        await pool.query("DELETE FROM invoice_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM supplier_payments WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM cash_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM expenses WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
-        await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
+        await pool.query("DELETE FROM invoice_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);        await pool.query("DELETE FROM purchase_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM quick_sale_items WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM quick_sales WHERE company_id=ANY($1::int[])", [fixture.companyIds]);
         await pool.query("DELETE FROM stock_movements WHERE company_id=ANY($1::int[])", [fixture.companyIds]);

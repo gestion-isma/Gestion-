@@ -8,6 +8,8 @@ const styles = fs.readFileSync("public/market.css", "utf8");
 const managePage = fs.readFileSync("public/market-manage.html", "utf8");
 const manageClient = fs.readFileSync("public/market-manage.js", "utf8");
 const orderMigration = fs.readFileSync("migrations/1008_marketplace_orders.sql", "utf8");
+const variantMigration = fs.readFileSync("migrations/1011_product_variant_images.sql", "utf8");
+const productClient = fs.readFileSync("public/app.js", "utf8");
 const serviceMigration = fs.readFileSync("migrations/1008_market_services.sql", "utf8");
 const httpTests = fs.readFileSync("scripts/test-http-access.js", "utf8");
 const required = [
@@ -25,7 +27,7 @@ const required = [
   'app.put("/api/market/manage/orders/:orderId",requirePermission("market.manage")',
   "s.public_enabled=TRUE",
   "l.public_enabled=TRUE AND l.status='published'",
-  "p.deleted_at IS NULL AND p.stock>0",
+  "p.deleted_at IS NULL",
   "p.id=l.product_id AND p.company_id=l.company_id",
   "pi.company_id=p.company_id AND pi.product_id=p.id",
   "c.status='active'"
@@ -33,6 +35,7 @@ const required = [
 for (const fragment of required) {
   assert(server.includes(fragment), `Marketplace public API protection missing: ${fragment}`);
 }
+assert(server.includes("v.stock>0") && server.includes("mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant") && server.includes("active_variant.active=TRUE"), "Marketplace availability must use each published variant stock, exclude the legacy product row when active variants exist, and retain legacy stock fallback for simple products.");
 assert(page.includes('<form id="searchForm"'), "Marketplace search form missing");
 assert(page.includes('id="shops"') && page.includes('id="listings"'), "Marketplace catalogue sections missing");
 assert(client.includes("/api/market/shops") && client.includes("/api/market/listings"), "Marketplace client API integration missing");
@@ -82,4 +85,14 @@ assert(manageClient.includes("/api/market/manage/services") && manageClient.incl
 assert(page.includes('id="servicesSection"') && page.includes('id="serviceRequestForm"'), "Public services and quote request UI missing.");
 assert(client.includes("/api/market/services") && client.includes("/api/market/service-requests"), "Public service catalogue and request integration missing.");
 assert(page.includes("Aucun paiement ni réservation automatique") && manageClient.includes("Aucun stock n'a été modifié"), "Service requests must not imply payment, booking or stock movement.");
+
+assert(variantMigration.includes("CREATE TABLE IF NOT EXISTS product_variant_images") && variantMigration.includes("UNIQUE(company_id, variant_id)"), "Each product variant must have one tenant-scoped primary image.");
+assert(variantMigration.includes("CREATE TABLE IF NOT EXISTS market_listing_variants") && variantMigration.includes("ADD COLUMN IF NOT EXISTS variant_id BIGINT"), "Variant publication and exact variant order-line schema missing.");
+assert(server.includes('app.get("/api/products/:id/variants/:variantId/image"') && server.includes('app.put("/api/products/:id/variants/:variantId/image"'), "Private variant image API missing.");
+assert(server.includes("mlv.public_enabled=TRUE") && server.includes("vi.id IS NOT NULL"), "Public variant rows and images must be explicitly enabled.");
+assert(server.includes("variant_id,product_title,quantity") && server.includes("line.variantId"), "Order lines must persist the exact variant identifier.");
+assert(client.includes("function cartKey(listingId,variantId)") && client.includes("variantId:x.variantId||null"), "Marketplace cart must keep distinct variant selections.");
+assert(client.includes("?variantId='+variantId") && manageClient.includes("data-select-variant") && manageClient.includes("priceGnf:String(price).trim()"), "Marketplace variant images and independent public prices are not wired.");
+assert(productClient.includes("variant-photo-file") && productClient.includes("/variants/") && productClient.includes("/image"), "Product editor must upload and preview each variant photo.");
+
 console.log("OK Marketplace: publication explicite, isolation tenant, photos contrôlées, catalogue public et interface mobile.");

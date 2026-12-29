@@ -1025,12 +1025,12 @@ app.get("/api/market/shops", async (req, res) => {
       SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
              s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
              c.business_type,
-             COUNT(p.id)::int AS published_products
+             COUNT(DISTINCT p.id)::int AS published_products
       FROM company_storefronts s
       JOIN companies c ON c.id=s.company_id AND c.status='active'
       LEFT JOIN market_listings l ON l.company_id=s.company_id
         AND l.public_enabled=TRUE AND l.status='published'
-      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND p.stock>0
+      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND ((p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)) OR EXISTS (SELECT 1 FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0))
       WHERE s.public_enabled=TRUE
       GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
                s.public_address,s.delivery_available,s.pickup_available,c.business_type
@@ -1062,7 +1062,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
       SELECT l.id AS listing_id,p.id AS product_id,COALESCE(l.public_title,p.name) AS title,l.public_description,l.featured,s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              COALESCE(l.public_category,p.category) AS category,
              COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
-             p.stock,p.product_code,p.sku,
+             p.stock,p.product_code,p.sku,mv.variant_id,mv.variant_label,mv.variant_sku,mv.variant_stock,mv.variant_price_gnf,mv.variant_image_id,
              (SELECT pi.id FROM product_images pi
               WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
               ORDER BY pi.id LIMIT 1) AS primary_image_id
@@ -1070,8 +1070,18 @@ app.get("/api/market/shops/:slug", async (req,res) => {
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
+      LEFT JOIN LATERAL (
+        SELECT v.id AS variant_id,v.label AS variant_label,v.sku AS variant_sku,v.stock AS variant_stock,
+               COALESCE(mlv.public_price_gnf,l.public_price_gnf,p.suggested_price)::bigint AS variant_price_gnf,
+               (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id) AS variant_image_id
+        FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id AND v.product_id=mlv.product_id
+        WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0
+        UNION ALL
+        SELECT NULL::bigint,NULL::text,NULL::text,NULL::integer,COALESCE(l.public_price_gnf,p.suggested_price)::bigint,NULL::bigint
+        WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
+      ) mv ON TRUE
       WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND p.stock>0
+        AND p.deleted_at IS NULL AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant WHERE active_variant.company_id=p.company_id AND active_variant.product_id=p.id AND active_variant.active=TRUE)))
       ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
       LIMIT 200
     `,[shop.company_id]);
@@ -1098,6 +1108,8 @@ app.get("/api/market/listings", async (req,res) => {
              p.stock,p.product_code,p.sku,
              s.slug AS shop_slug,COALESCE(NULLIF(s.display_name,''),c.name) AS shop_name,
              s.city,c.business_type,
+             mv.variant_id,mv.variant_label,mv.variant_sku,mv.variant_stock,
+             mv.variant_price_gnf,mv.variant_image_id,
              (SELECT pi.id FROM product_images pi
               WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
               ORDER BY pi.id LIMIT 1) AS primary_image_id
@@ -1105,13 +1117,26 @@ app.get("/api/market/listings", async (req,res) => {
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
+      LEFT JOIN LATERAL (
+        SELECT v.id AS variant_id,v.label AS variant_label,v.sku AS variant_sku,v.stock AS variant_stock,
+               COALESCE(mlv.public_price_gnf,l.public_price_gnf,p.suggested_price)::bigint AS variant_price_gnf,
+               (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id) AS variant_image_id
+        FROM market_listing_variants mlv
+        JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id AND v.product_id=mlv.product_id
+        WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0
+        UNION ALL
+        SELECT NULL::bigint,NULL::text,NULL::text,NULL::integer,
+               COALESCE(l.public_price_gnf,p.suggested_price)::bigint,NULL::bigint
+        WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
+      ) mv ON TRUE
       WHERE l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND p.stock>0
+        AND p.deleted_at IS NULL
         AND ($1='' OR (COALESCE(l.public_title,p.name) ILIKE '%'||$1||'%'
           OR COALESCE(l.public_description,'') ILIKE '%'||$1||'%'
           OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
         AND ($2='' OR c.business_type=$2)
         AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
+        AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant WHERE active_variant.company_id=p.company_id AND active_variant.product_id=p.id AND active_variant.active=TRUE)))
       ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
       LIMIT $4 OFFSET $5
     `,[q,sector,city,limit,offset]);
@@ -1125,20 +1150,25 @@ app.get("/api/market/listings", async (req,res) => {
 
 // Une photo du catalogue n'est publique que si le produit est actuellement publié.
 app.get("/api/market/listings/:listingId/image", async (req,res) => {
-  const listingId=Number(req.params.listingId);
-  if(!Number.isSafeInteger(listingId)||listingId<1)return res.status(400).end();
+  const listingId=Number(req.params.listingId),variantId=req.query.variantId==null?null:Number(req.query.variantId);
+  if(!Number.isSafeInteger(listingId)||listingId<1||(variantId!==null&&(!Number.isSafeInteger(variantId)||variantId<1)))return res.status(400).end();
   try {
     const result=await pool.query(`
-      SELECT pi.mime_type,pi.image_data
+      SELECT CASE WHEN $2::bigint IS NOT NULL THEN vi.mime_type ELSE pi.mime_type END AS mime_type,
+             CASE WHEN $2::bigint IS NOT NULL THEN vi.image_data ELSE pi.image_data END AS image_data
       FROM market_listings l
       JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
-      JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
+      LEFT JOIN market_listing_variants mlv ON mlv.company_id=l.company_id AND mlv.listing_id=l.id
+        AND mlv.variant_id=$2 AND mlv.public_enabled=TRUE
+      LEFT JOIN product_variant_images vi ON vi.company_id=mlv.company_id AND vi.product_id=mlv.product_id AND vi.variant_id=mlv.variant_id
+      LEFT JOIN product_images pi ON pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=TRUE
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id AND c.status='active'
       WHERE l.id=$1 AND l.public_enabled=TRUE AND l.status='published'
         AND p.deleted_at IS NULL
+        AND ($2::bigint IS NULL OR (mlv.variant_id IS NOT NULL AND vi.id IS NOT NULL))
       ORDER BY pi.id LIMIT 1
-    `,[listingId]);
+    `,[listingId,variantId]);
     if(!result.rowCount)return res.status(404).end();
     res.set("Cache-Control","public, max-age=300");
     res.type(result.rows[0].mime_type).send(result.rows[0].image_data);
@@ -1159,7 +1189,15 @@ app.get("/api/market/manage", requirePermission("market.manage"), async (req,res
                COALESCE((SELECT json_agg(json_build_object('id',pi.id,'primary',pi.is_primary) ORDER BY pi.is_primary DESC,pi.id)
                  FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id),'[]'::json) AS images,
                l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,l.featured,
-               l.public_title,l.public_description,l.public_category,l.public_price_gnf
+               l.public_title,l.public_description,l.public_category,l.public_price_gnf,
+               COALESCE((SELECT json_agg(json_build_object(
+                 'id',v.id,'label',v.label,'sku',v.sku,'stock',v.stock,
+                 'image_id',(SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id),
+                 'market_enabled',COALESCE(mlv.public_enabled,FALSE),
+                 'market_price_gnf',mlv.public_price_gnf
+               ) ORDER BY v.label,v.id) FROM product_variants v
+                 LEFT JOIN market_listing_variants mlv ON mlv.company_id=v.company_id AND mlv.variant_id=v.id AND mlv.listing_id=l.id
+                 WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=TRUE),'[]'::json) AS variants
         FROM products p
         LEFT JOIN market_listings l ON l.company_id=p.company_id AND l.product_id=p.id
         WHERE p.company_id=$1 AND p.deleted_at IS NULL
@@ -1210,30 +1248,56 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
   const title=String(body.title||"").trim().slice(0,200);
   const description=body.description===undefined?null:String(body.description||"").trim().slice(0,1200);
   const category=body.category===undefined?null:String(body.category||"").trim().slice(0,100);
-  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf);
-  const publish=body.publish===true;
+  const price=body.priceGnf===null||body.priceGnf===""?null:Number(body.priceGnf),publish=body.publish===true;
   if(price!==null&&(!Number.isSafeInteger(price)||price<0))return res.status(400).json({error:"Le prix public doit être un montant entier en GNF."});
-  try {
-    const store=await pool.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
-    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))return res.status(409).json({error:"Activez d'abord votre vitrine publique."});
-    const product=await pool.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL",[productId,cid]);
-    if(!product.rowCount)return res.status(404).json({error:"Produit introuvable dans votre entreprise."});
-    const result=await pool.query(`
+  const variantItems=Array.isArray(body.variants)?body.variants:null;
+  if(variantItems&&variantItems.length>200)return res.status(400).json({error:"Trop de variantes à publier."});
+  const selected=variantItems?variantItems.filter(x=>x?.publish===true):[];
+  const ids=selected.map(x=>Number(x.id));
+  if(ids.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(ids).size!==ids.length)return res.status(400).json({error:"Une variante sélectionnée est invalide ou répétée."});
+  for(const item of selected){const vPrice=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);if(vPrice!==null&&(!Number.isSafeInteger(vPrice)||vPrice<0))return res.status(400).json({error:"Le prix public de chaque variante doit être un montant entier en GNF."});}
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const store=await client.query("SELECT public_enabled FROM company_storefronts WHERE company_id=$1",[cid]);
+    if(publish&&(!store.rowCount||!store.rows[0].public_enabled))throw new Error("Activez d'abord votre vitrine publique.");
+    const product=await client.query("SELECT id FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+    if(!product.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Produit introuvable dans votre entreprise."});}
+    if(publish&&variantItems){
+      const valid=await client.query(`SELECT v.id FROM product_variants v
+        WHERE v.company_id=$1 AND v.product_id=$2 AND v.active=TRUE AND v.id=ANY($3::bigint[])
+          AND EXISTS(SELECT 1 FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id)`,
+        [cid,productId,ids]);
+      if(valid.rowCount!==ids.length)throw new Error("Chaque variante publiée doit être active et posséder sa propre photo principale.");
+    }
+    const result=await client.query(`
       INSERT INTO market_listings(company_id,product_id,public_enabled,status,public_title,public_description,public_category,public_price_gnf,featured,published_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $3 THEN NOW() ELSE NULL END)
       ON CONFLICT(company_id,product_id) DO UPDATE SET public_enabled=EXCLUDED.public_enabled,status=EXCLUDED.status,
         public_title=EXCLUDED.public_title,public_description=COALESCE(EXCLUDED.public_description,market_listings.public_description),
         public_category=COALESCE(EXCLUDED.public_category,market_listings.public_category),public_price_gnf=EXCLUDED.public_price_gnf,
-        featured=EXCLUDED.featured,
-        published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,
-        updated_at=NOW()
+        featured=EXCLUDED.featured,published_at=CASE WHEN EXCLUDED.public_enabled THEN COALESCE(market_listings.published_at,NOW()) ELSE NULL END,updated_at=NOW()
       RETURNING id,product_id,public_enabled,status,featured
     `,[cid,productId,publish,publish?"published":"draft",title,description,category,price,body.featured===true]);
-    res.json({listing:result.rows[0]});
-  } catch(error) {
+    if(variantItems){
+      for(const item of selected){
+        const vPrice=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);
+        await client.query(`INSERT INTO market_listing_variants(company_id,product_id,listing_id,variant_id,public_enabled,public_price_gnf)
+          VALUES($1,$2,$3,$4,TRUE,$5)
+          ON CONFLICT(company_id,variant_id) DO UPDATE SET listing_id=EXCLUDED.listing_id,public_enabled=TRUE,public_price_gnf=EXCLUDED.public_price_gnf,updated_at=NOW()`,
+          [cid,productId,result.rows[0].id,Number(item.id),vPrice]);
+      }
+      await client.query("UPDATE market_listing_variants SET public_enabled=FALSE,updated_at=NOW() WHERE company_id=$1 AND listing_id=$2 AND NOT(variant_id=ANY($3::bigint[]))",
+        [cid,result.rows[0].id,ids]);
+    }
+    await client.query("COMMIT");
+    res.json({listing:result.rows[0],publishedVariants:ids.length});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.message&&/vitrine publique|photo principale|variante/i.test(error.message))return res.status(400).json({error:error.message});
     console.error("Marketplace listing save:",error);
     res.status(500).json({error:"Impossible d'enregistrer cette publication."});
-  }
+  }finally{client.release();}
 });
 
 // Services MARKET : prestations indépendantes du catalogue physique et sans incidence sur le stock.
@@ -1334,40 +1398,27 @@ app.put("/api/market/manage/service-requests/:requestId",requirePermission("mark
 
 // Commandes MARKET : une commande distincte par entreprise, sans paiement ni mouvement de stock à cette étape.
 const createMarketOrders = async (req,res) => {
-  const body=req.body||{};
-  const checkoutKey=String(body.checkoutKey||"").trim();
-  const trackingToken=String(body.trackingToken||"").trim();
-  const customerName=String(body.customerName||"").trim().slice(0,120);
-  const customerPhone=String(body.customerPhone||"").trim().slice(0,40);
-  const deliveryMethod=String(body.deliveryMethod||"pickup");
-  const deliveryAddress=String(body.deliveryAddress||"").trim().slice(0,300);
-  const customerNote=String(body.customerNote||"").trim().slice(0,1000);
+  const body=req.body||{},checkoutKey=String(body.checkoutKey||"").trim(),trackingToken=String(body.trackingToken||"").trim();
+  const customerName=String(body.customerName||"").trim().slice(0,120),customerPhone=String(body.customerPhone||"").trim().slice(0,40);
+  const deliveryMethod=String(body.deliveryMethod||"pickup"),deliveryAddress=String(body.deliveryAddress||"").trim().slice(0,300),customerNote=String(body.customerNote||"").trim().slice(0,1000);
   const rawItems=Array.isArray(body.items)?body.items:[];
-  if(checkoutKey.length<16||checkoutKey.length>120||trackingToken.length<32||trackingToken.length>128)
-    return res.status(400).json({error:"Session de commande invalide. Actualisez le panier."});
-  if(customerName.length<2||customerPhone.length<6)
-    return res.status(400).json({error:"Renseignez votre nom et un numéro de téléphone valide."});
-  if(!["pickup","delivery"].includes(deliveryMethod))
-    return res.status(400).json({error:"Mode de réception invalide."});
-  if(deliveryMethod==="delivery"&&deliveryAddress.length<5)
-    return res.status(400).json({error:"Précisez l'adresse ou le quartier de livraison."});
-  if(!rawItems.length||rawItems.length>30)
-    return res.status(400).json({error:"Votre panier doit contenir entre 1 et 30 références."});
+  if(checkoutKey.length<16||checkoutKey.length>120||trackingToken.length<32||trackingToken.length>128)return res.status(400).json({error:"Session de commande invalide. Actualisez le panier."});
+  if(customerName.length<2||customerPhone.length<6)return res.status(400).json({error:"Renseignez votre nom et un numéro de téléphone valide."});
+  if(!["pickup","delivery"].includes(deliveryMethod))return res.status(400).json({error:"Mode de réception invalide."});
+  if(deliveryMethod==="delivery"&&deliveryAddress.length<5)return res.status(400).json({error:"Précisez l'adresse ou le quartier de livraison."});
+  if(!rawItems.length||rawItems.length>30)return res.status(400).json({error:"Votre panier doit contenir entre 1 et 30 références."});
   const itemsMap=new Map();
   for(const item of rawItems){
-    const listingId=Number(item?.listingId),quantity=Number(item?.quantity);
-    if(!Number.isSafeInteger(listingId)||listingId<1||!Number.isSafeInteger(quantity)||quantity<1||quantity>100)
-      return res.status(400).json({error:"Un produit ou une quantité du panier est invalide."});
-    itemsMap.set(listingId,(itemsMap.get(listingId)||0)+quantity);
+    const listingId=Number(item?.listingId),variantId=item?.variantId==null||item.variantId===""?null:Number(item.variantId),quantity=Number(item?.quantity);
+    if(!Number.isSafeInteger(listingId)||listingId<1||(variantId!==null&&(!Number.isSafeInteger(variantId)||variantId<1))||!Number.isSafeInteger(quantity)||quantity<1||quantity>100)return res.status(400).json({error:"Un produit, une variante ou une quantité du panier est invalide."});
+    const key=listingId+":"+(variantId||0),current=itemsMap.get(key);itemsMap.set(key,{listingId,variantId,quantity:(current?.quantity||0)+quantity});
   }
-  if([...itemsMap.values()].some(q=>q>100))return res.status(400).json({error:"La quantité demandée est trop élevée."});
-  const normalizedItems=[...itemsMap.entries()].sort((a,b)=>a[0]-b[0]).map(([listingId,quantity])=>({listingId,quantity}));
+  if([...itemsMap.values()].some(x=>x.quantity>100))return res.status(400).json({error:"La quantité demandée est trop élevée."});
+  const normalizedItems=[...itemsMap.values()].sort((a,b)=>a.listingId-b.listingId||(a.variantId||0)-(b.variantId||0));
   const requestFingerprint=createHash("sha256").update(JSON.stringify({customerName,customerPhone,deliveryMethod,deliveryAddress,customerNote,items:normalizedItems})).digest("hex");
   const trackingHash=createHash("sha256").update(trackingToken).digest("hex");
-  try{
-    const rate=await consumeAuthRateLimit("market-checkout-ip",String(req.ip||req.socket?.remoteAddress||"unknown"),12,900);
-    if(!rate.allowed)return res.status(429).json({error:"Trop de demandes de commande. Réessayez dans quelques minutes."});
-  }catch(error){console.error("Marketplace checkout rate limit:",error);return res.status(503).json({error:"Le service de commande est temporairement indisponible."});}
+  try{const rate=await consumeAuthRateLimit("market-checkout-ip",String(req.ip||req.socket?.remoteAddress||"unknown"),12,900);if(!rate.allowed)return res.status(429).json({error:"Trop de demandes de commande. Réessayez dans quelques minutes."});}
+  catch(error){console.error("Marketplace checkout rate limit:",error);return res.status(503).json({error:"Le service de commande est temporairement indisponible."});}
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
@@ -1375,44 +1426,51 @@ const createMarketOrders = async (req,res) => {
     if(prior.rowCount){
       const fingerprint=await client.query("SELECT bool_and(request_fingerprint=$3) AS matches FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2",[checkoutKey,trackingHash,requestFingerprint]);
       if(!fingerprint.rows[0]?.matches){await client.query("ROLLBACK");return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});}
-      await client.query("COMMIT");
-      return res.json({orders:prior.rows,trackingToken,duplicate:true});
+      await client.query("COMMIT");return res.json({orders:prior.rows,trackingToken,duplicate:true});
     }
-    const listingIds=normalizedItems.map(x=>x.listingId);
+    const listingIds=[...new Set(normalizedItems.map(x=>x.listingId))];
     const locked=await client.query(`
-      SELECT l.id AS listing_id,l.company_id,l.product_id,
-             COALESCE(l.public_title,p.name) AS title,
-             COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,
-             p.stock,p.attributes,s.delivery_available,s.pickup_available,c.status AS company_status
-      FROM market_listings l
-      JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+      SELECT l.id AS listing_id,l.company_id,l.product_id,COALESCE(l.public_title,p.name) AS title,
+        COALESCE(l.public_price_gnf,p.suggested_price)::bigint AS price_gnf,p.stock,p.attributes,
+        s.delivery_available,s.pickup_available,c.status AS company_status
+      FROM market_listings l JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
       JOIN company_storefronts s ON s.company_id=l.company_id AND s.public_enabled=TRUE
       JOIN companies c ON c.id=l.company_id
       WHERE l.id=ANY($1::bigint[]) AND l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND p.stock>0 AND c.status='active'
-      ORDER BY l.company_id,l.product_id
-      FOR UPDATE OF p
+        AND p.deleted_at IS NULL AND c.status='active'
+      ORDER BY l.company_id,l.product_id FOR UPDATE OF p
     `,[listingIds]);
     const byListing=new Map(locked.rows.map(row=>[Number(row.listing_id),row]));
-    if(byListing.size!==normalizedItems.length)throw new Error("Un ou plusieurs produits ne sont plus publiés ou disponibles. Actualisez votre panier.");
-    const prepared=[];
-    const totalsByProduct=new Map();
+    if(byListing.size!==listingIds.length)throw new Error("Un ou plusieurs produits ne sont plus publiés ou disponibles. Actualisez votre panier.");
+    const prepared=[],stockNeeds=new Map();
     for(const item of normalizedItems){
       const row=byListing.get(item.listingId);
-      const totalQuantity=safeGnfSum(totalsByProduct.get(row.company_id+":"+row.product_id)||0,item.quantity,'Quantité totale du panier');
-      totalsByProduct.set(row.company_id+":"+row.product_id,totalQuantity);
       if(deliveryMethod==="delivery"&&!row.delivery_available)throw new Error("Une boutique de votre panier ne propose pas la livraison. Choisissez le retrait ou retirez ses produits.");
       if(deliveryMethod==="pickup"&&!row.pickup_available)throw new Error("Une boutique de votre panier ne propose pas le retrait. Contactez-la avant de commander.");
-      const price=Number(row.price_gnf);
+      let price=Number(row.price_gnf),variantLabel=null,variantId=null,stockKey="p:"+row.company_id+":"+row.product_id,available=Number(row.stock);
+      if(item.variantId){
+        const variant=await client.query(`
+          SELECT v.id,v.label,v.sku,v.stock,COALESCE(mlv.public_price_gnf,l.public_price_gnf,p.suggested_price)::bigint AS price_gnf
+          FROM product_variants v
+          JOIN market_listing_variants mlv ON mlv.company_id=v.company_id AND mlv.product_id=v.product_id AND mlv.variant_id=v.id
+          JOIN market_listings l ON l.id=mlv.listing_id AND l.company_id=mlv.company_id
+          JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id
+          WHERE v.id=$1 AND v.company_id=$2 AND v.product_id=$3 AND l.id=$4
+            AND v.active=TRUE AND mlv.public_enabled=TRUE AND l.public_enabled=TRUE AND l.status='published'
+          FOR UPDATE OF v
+        `,[item.variantId,row.company_id,row.product_id,item.listingId]);
+        if(!variant.rowCount)throw new Error("La couleur ou la variante choisie n'est plus publiée. Actualisez le panier.");
+        variantId=Number(variant.rows[0].id);variantLabel=String(variant.rows[0].label||variant.rows[0].sku||"Variante");
+        price=Number(variant.rows[0].price_gnf);available=Number(variant.rows[0].stock);stockKey="v:"+row.company_id+":"+variantId;
+      }else{
+        const active=await client.query("SELECT 1 FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=TRUE LIMIT 1",[row.company_id,row.product_id]);
+        if(active.rowCount)throw new Error("Choisissez la couleur, la taille ou la variante exacte avant d'envoyer la demande.");
+      }
       if(!Number.isSafeInteger(price)||price<0)throw new Error("Le prix public d'un produit est invalide. Contactez la boutique.");
-      prepared.push({...item,row,price,lineTotal:safeGnfProduct(price,item.quantity,'Montant de la demande MARKET')});
-    }
-    for(const [key,quantity] of totalsByProduct){
-      const row=prepared.find(x=>x.row.company_id+":"+x.row.product_id===key).row;
-      if(quantity>Number(row.stock))throw new Error("Stock insuffisant pour "+row.title+". La boutique doit confirmer la disponibilité.");
-      const variants=await client.query("SELECT COUNT(*)::int AS count FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=TRUE",[row.company_id,row.product_id]);
-      if(variants.rows[0].count>0)throw new Error("Un produit avec tailles, couleurs ou variantes doit être choisi avec son option exacte. Cette sélection sera ajoutée au panier prochainement.");
+      const needed=(stockNeeds.get(stockKey)||0)+item.quantity;stockNeeds.set(stockKey,needed);
+      if(needed>available)throw new Error("Stock insuffisant pour "+row.title+(variantLabel?" ("+variantLabel+")":"")+". La boutique doit confirmer la disponibilité.");
       if(row.attributes?.track_serials)throw new Error("Un produit suivi par IMEI ou numéro de série nécessite une validation individuelle en boutique.");
+      prepared.push({...item,row,variantId,variantLabel,price,lineTotal:safeGnfProduct(price,item.quantity,'Montant de la demande MARKET')});
     }
     const grouped=new Map();
     for(const line of prepared){const cid=Number(line.row.company_id);if(!grouped.has(cid))grouped.set(cid,[]);grouped.get(cid).push(line);}
@@ -1421,46 +1479,30 @@ const createMarketOrders = async (req,res) => {
       const subtotal=lines.reduce((sum,line)=>safeGnfSum(sum,line.lineTotal,'Total de la commande MARKET'),0);
       if(!Number.isSafeInteger(subtotal)||subtotal<0)throw new Error("Le total de la commande est invalide.");
       const customerAccountId=req.session.user?.accountType==='customer'?Number(req.session.user.id):null;
-      if(req.session.user?.accountType==='customer'){
-        const validCustomer=await client.query("SELECT id FROM customer_accounts WHERE id=$1 AND active=TRUE",[customerAccountId]);
-        if(!validCustomer.rowCount)throw new Error("Votre compte client n'est plus actif. Reconnectez-vous.");
-      }
+      if(req.session.user?.accountType==='customer'){const validCustomer=await client.query("SELECT id FROM customer_accounts WHERE id=$1 AND active=TRUE",[customerAccountId]);if(!validCustomer.rowCount)throw new Error("Votre compte client n'est plus actif. Reconnectez-vous.");}
       const order=await client.query(`
-        INSERT INTO market_orders(company_id,customer_account_id,checkout_key,tracking_token_hash,request_fingerprint,
-          customer_name,customer_phone,delivery_method,delivery_address,customer_note,subtotal_gnf,status)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending')
-        RETURNING id,company_id,status,subtotal_gnf,created_at
+        INSERT INTO market_orders(company_id,customer_account_id,checkout_key,tracking_token_hash,request_fingerprint,customer_name,customer_phone,delivery_method,delivery_address,customer_note,subtotal_gnf,status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending') RETURNING id,company_id,status,subtotal_gnf,created_at
       `,[cid,customerAccountId,checkoutKey,trackingHash,requestFingerprint,customerName,customerPhone,deliveryMethod,deliveryMethod==="delivery"?deliveryAddress:null,customerNote,subtotal]);
       for(const line of lines){
+        const title=line.variantLabel?line.row.title+" — "+line.variantLabel:line.row.title;
         await client.query(`
-          INSERT INTO market_order_items(company_id,order_id,product_id,listing_id,product_title,quantity,unit_price_gnf,line_total_gnf)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-        `,[cid,order.rows[0].id,line.row.product_id,line.listingId,line.row.title,line.quantity,line.price,line.lineTotal]);
+          INSERT INTO market_order_items(company_id,order_id,product_id,listing_id,variant_id,product_title,quantity,unit_price_gnf,line_total_gnf)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `,[cid,order.rows[0].id,line.row.product_id,line.listingId,line.variantId,title,line.quantity,line.price,line.lineTotal]);
       }
       orders.push(order.rows[0]);
     }
-    await client.query("COMMIT");
-    res.status(201).json({orders,trackingToken,confirmationRequired:true});
+    await client.query("COMMIT");res.status(201).json({orders,trackingToken,confirmationRequired:true});
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
     if(error.code==="23505"){
-      const existing=await client.query(
-        "SELECT id,company_id,status,subtotal_gnf,created_at,request_fingerprint FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2 ORDER BY id",
-        [checkoutKey,trackingHash]
-      ).catch(()=>({rows:[]}));
-      if(existing.rows.length){
-        if(existing.rows.some(row=>row.request_fingerprint!==requestFingerprint))
-          return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});
-        return res.json({
-          orders:existing.rows.map(({id,company_id,status,subtotal_gnf,created_at})=>({id,company_id,status,subtotal_gnf,created_at})),
-          trackingToken,duplicate:true
-        });
-      }
+      const existing=await client.query("SELECT id,company_id,status,subtotal_gnf,created_at,request_fingerprint FROM market_orders WHERE checkout_key=$1 AND tracking_token_hash=$2 ORDER BY id",[checkoutKey,trackingHash]).catch(()=>({rows:[]}));
+      if(existing.rows.length){if(existing.rows.some(row=>row.request_fingerprint!==requestFingerprint))return res.status(409).json({error:"Cette référence de commande a déjà été utilisée pour un autre panier."});return res.json({orders:existing.rows.map(({id,company_id,status,subtotal_gnf,created_at})=>({id,company_id,status,subtotal_gnf,created_at})),trackingToken,duplicate:true});}
       return res.status(409).json({error:"Cette commande est déjà en cours de traitement. Consultez son suivi."});
     }
-    if(error.message&&/panier|Stock insuffisant|prix public|variantes|IMEI|numéro de série|quantité|commande|boutique|livraison|retrait/i.test(error.message))return res.status(400).json({error:error.message});
-    console.error("Marketplace order:",error);
-    res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
+    if(error.message&&/panier|Stock insuffisant|prix public|variante|couleur|taille|IMEI|numéro de série|quantité|commande|boutique|livraison|retrait/i.test(error.message))return res.status(400).json({error:error.message});
+    console.error("Marketplace order:",error);res.status(500).json({error:"Impossible d'envoyer votre demande de commande."});
   }finally{client.release();}
 };
 app.post("/api/market/orders",createMarketOrders);
@@ -1529,7 +1571,7 @@ app.get("/api/products", requirePermission("products.view"), async (req, res) =>
   try {
     const result = await pool.query(`SELECT p.*,
       (SELECT pi.id FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id AND pi.is_primary=true ORDER BY pi.id LIMIT 1) AS primary_image_id,
-      COALESCE((SELECT json_agg(v ORDER BY v.sku,v.id) FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true),'[]'::json) AS variants
+      COALESCE((SELECT json_agg(vv ORDER BY vv.sku,vv.id) FROM (SELECT v.*, (SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id) AS image_id FROM product_variants v WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=true) vv),'[]'::json) AS variants
       FROM products p WHERE p.company_id = $1 AND p.deleted_at IS NULL ORDER BY p.name`, [companyId(req)]);
     res.json(result.rows);
   } catch (error) {
@@ -1622,6 +1664,30 @@ app.delete("/api/products/:id/images/:imageId", requirePermission("products.mana
   finally{client.release();}
 });
 
+app.get("/api/products/:id/variants/:variantId/image",requirePermission("products.view"),async(req,res)=>{
+ const productId=Number(req.params.id),variantId=Number(req.params.variantId);
+ if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(variantId)||variantId<1)return res.status(400).end();
+ try{
+  const r=await pool.query("SELECT mime_type,image_data FROM product_variant_images WHERE company_id=$1 AND product_id=$2 AND variant_id=$3",[companyId(req),productId,variantId]);
+  if(!r.rowCount)return res.status(404).end();
+  res.set("Cache-Control","private, max-age=86400");res.type(r.rows[0].mime_type).send(r.rows[0].image_data);
+ }catch(e){console.error("Photo de variante :",e);res.status(500).end();}
+});
+app.put("/api/products/:id/variants/:variantId/image",requirePermission("products.manage"),async(req,res)=>{
+ const productId=Number(req.params.id),variantId=Number(req.params.variantId),dataUrl=req.body?.image;
+ if(!Number.isSafeInteger(productId)||productId<1||!Number.isSafeInteger(variantId)||variantId<1)return res.status(400).json({error:"Variante invalide."});
+ if(typeof dataUrl!=="string")return res.status(400).json({error:"Sélectionnez une photo pour cette variante."});
+ const match=/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+ if(!match)return res.status(400).json({error:"Format accepté : JPG, PNG ou WebP."});
+ const bytes=Buffer.from(match[2],"base64");
+ if(!bytes.length||bytes.length>500*1024)return res.status(413).json({error:"La photo optimisée doit faire 500 Ko maximum."});
+ try{
+  const variant=await pool.query("SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 AND active=true",[variantId,companyId(req),productId]);
+  if(!variant.rowCount)return res.status(404).json({error:"Variante introuvable dans votre entreprise."});
+  await pool.query("INSERT INTO product_variant_images(company_id,product_id,variant_id,mime_type,image_data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,variant_id) DO UPDATE SET mime_type=EXCLUDED.mime_type,image_data=EXCLUDED.image_data,created_at=NOW()",[companyId(req),productId,variantId,match[1],bytes]);
+  res.json({success:true,imageUrl:"/api/products/"+productId+"/variants/"+variantId+"/image"});
+ }catch(e){console.error("Enregistrement photo variante :",e);res.status(500).json({error:"Impossible d’enregistrer la photo de cette variante."});}
+});
 app.get("/api/products/:id/variants",requirePermission("products.view"),async(req,res)=>{
  const r=await pool.query("SELECT * FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=true ORDER BY sku,id",[companyId(req),Number(req.params.id)]);
  res.json(r.rows);
