@@ -23,4 +23,22 @@ assert.ok(purchaseStyle.includes('@page{size:A4 portrait;margin:14mm}'), 'Le bon
 assert.ok(purchaseStyle.includes('thead{display:table-header-group}'), 'L’en-tête du tableau du bon d’achat doit se répéter.');
 assert.ok(purchaseStyle.includes('tr{break-inside:avoid;page-break-inside:avoid}'), 'Les lignes du bon d’achat doivent rester intactes entre les pages.');
 
+const supplierMarker = 'function printSupplierStatement';
+const supplierStart = source.indexOf(supplierMarker);
+const supplierStyleStart = source.indexOf('<style>', supplierStart);
+const supplierStyleEnd = source.indexOf('</style>', supplierStyleStart);
+const supplierStyle = source.slice(supplierStyleStart, supplierStyleEnd);
+assert.ok(supplierStyle.includes('@page{size:A4 portrait;margin:14mm}'), 'Le relevé fournisseur doit utiliser le format A4 portrait.');
+assert.ok(supplierStyle.includes('thead{display:table-header-group}'), 'Les en-têtes du relevé fournisseur doivent se répéter.');
+assert.ok(supplierStyle.includes('tr{break-inside:avoid;page-break-inside:avoid}'), 'Les lignes du relevé fournisseur doivent rester intactes.');
+
+const customerMarker = 'function printCustomerStatement';
+const customerStart = source.indexOf(customerMarker);
+const customerStyleStart = source.indexOf('<style>', customerStart);
+const customerStyleEnd = source.indexOf('</style>', customerStyleStart);
+const customerStyle = source.slice(customerStyleStart, customerStyleEnd);
+assert.ok(customerStyle.includes('@page{size:A4 portrait;margin:14mm}'), 'Le relevé client doit utiliser le format A4 portrait.');
+assert.ok(customerStyle.includes('thead{display:table-header-group}'), 'Les en-têtes du relevé client doivent se répéter.');
+assert.ok(customerStyle.includes('tr{break-inside:avoid;page-break-inside:avoid}'), 'Les lignes du relevé client doivent rester intactes.');
+
 console.log('Contrôles d’impression A4 réussis.');
