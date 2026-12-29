@@ -1159,7 +1159,15 @@ app.get("/api/market/manage", requirePermission("market.manage"), async (req,res
                COALESCE((SELECT json_agg(json_build_object('id',pi.id,'primary',pi.is_primary) ORDER BY pi.is_primary DESC,pi.id)
                  FROM product_images pi WHERE pi.company_id=p.company_id AND pi.product_id=p.id),'[]'::json) AS images,
                l.id AS listing_id,l.public_enabled AS listing_enabled,l.status,l.featured,
-               l.public_title,l.public_description,l.public_category,l.public_price_gnf
+               l.public_title,l.public_description,l.public_category,l.public_price_gnf,
+               COALESCE((SELECT json_agg(json_build_object(
+                 'id',v.id,'label',v.label,'sku',v.sku,'stock',v.stock,
+                 'image_id',(SELECT vi.id FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.variant_id=v.id),
+                 'market_enabled',COALESCE(mlv.public_enabled,FALSE),
+                 'market_price_gnf',mlv.public_price_gnf
+               ) ORDER BY v.label,v.id) FROM product_variants v
+                 LEFT JOIN market_listing_variants mlv ON mlv.company_id=v.company_id AND mlv.variant_id=v.id AND mlv.listing_id=l.id
+                 WHERE v.company_id=p.company_id AND v.product_id=p.id AND v.active=TRUE),'[]'::json) AS variants
         FROM products p
         LEFT JOIN market_listings l ON l.company_id=p.company_id AND l.product_id=p.id
         WHERE p.company_id=$1 AND p.deleted_at IS NULL
