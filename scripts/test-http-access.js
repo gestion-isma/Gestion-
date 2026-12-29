@@ -350,6 +350,23 @@ async function main() {
   const customerPayments = await request("/api/customer-payments?from=" + new Date().toISOString().slice(0,10) + "&to=" + new Date().toISOString().slice(0,10), { cookie: ownerCookie });
   check("l'historique des encaissements clients filtre les dates", customerPayments.status, 200);
   assert.equal(customerPayments.data.filter(x => Number(x.invoice_id) === Number(ownInvoice.rows[0].id)).length, 1);
+  const dashboardBeforeArchive = await request("/api/dashboard", { cookie: ownerCookie });
+  const reportsBeforeArchive = await request("/api/reports?range=day", { cookie: ownerCookie });
+  check("le tableau de bord répond avant contrôle des archives", dashboardBeforeArchive.status, 200);
+  check("les rapports répondent avant contrôle des archives", reportsBeforeArchive.status, 200);
+  const archivedReportInvoice = await pool.query("INSERT INTO invoices(company_id,invoice_no,subtotal,total,paid) VALUES($1,$2,123,123,0) RETURNING id", [companyA.id, base + "-ARCHIVED-REPORT"]);
+  const archivedReportPurchase = await pool.query("INSERT INTO purchases(company_id,supplier_id,reference,total,paid) VALUES($1,$2,$3,77,0) RETURNING id", [companyA.id, supplierA.rows[0].id, base + "-ARCHIVED-REPORT-PUR"]);
+  await pool.query("UPDATE invoices SET deleted_at=NOW() WHERE id=$1 AND company_id=$2", [archivedReportInvoice.rows[0].id, companyA.id]);
+  await pool.query("UPDATE purchases SET deleted_at=NOW() WHERE id=$1 AND company_id=$2", [archivedReportPurchase.rows[0].id, companyA.id]);
+  const dashboardAfterArchive = await request("/api/dashboard", { cookie: ownerCookie });
+  const reportsAfterArchive = await request("/api/reports?range=day", { cookie: ownerCookie });
+  check("le tableau de bord reste stable après archivage", dashboardAfterArchive.status, 200);
+  check("les rapports restent stables après archivage", reportsAfterArchive.status, 200);
+  assert.deepEqual(dashboardAfterArchive.data.sales, dashboardBeforeArchive.data.sales, "Une facture archivée ne doit pas augmenter les ventes du tableau de bord.");
+  assert.deepEqual(reportsAfterArchive.data.sales, reportsBeforeArchive.data.sales, "Une facture archivée ne doit pas augmenter les ventes des rapports.");
+  assert.equal(Number(reportsAfterArchive.data.allReceivables), Number(reportsBeforeArchive.data.allReceivables), "Une facture archivée ne doit pas rester dans les créances.");
+  assert.equal(Number(reportsAfterArchive.data.purchases), Number(reportsBeforeArchive.data.purchases), "Un achat archivé ne doit pas rester dans les rapports d'achats.");
+  assert.equal(Number(reportsAfterArchive.data.grossMargin), Number(reportsBeforeArchive.data.grossMargin), "Une facture archivée ne doit pas rester dans la marge brute.");
 
   const stockBeforeInvoiceSale = await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const invoiceSale = await request("/api/invoices",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-invoice",customerName:"Client test annulation",paid:10,paymentMethod:"Espèces",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
