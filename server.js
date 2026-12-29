@@ -1081,7 +1081,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
         WHERE NOT EXISTS(SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)
       ) mv ON TRUE
       WHERE l.company_id=$1 AND l.public_enabled=TRUE AND l.status='published'
-        AND p.deleted_at IS NULL AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0))
+        AND p.deleted_at IS NULL AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant WHERE active_variant.company_id=p.company_id AND active_variant.product_id=p.id AND active_variant.active=TRUE)))
       ORDER BY l.featured DESC,l.sort_order,l.updated_at DESC
       LIMIT 200
     `,[shop.company_id]);
@@ -1136,7 +1136,7 @@ app.get("/api/market/listings", async (req,res) => {
           OR COALESCE(l.public_category,p.category,'') ILIKE '%'||$1||'%'))
         AND ($2='' OR c.business_type=$2)
         AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
-        AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0))
+        AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant WHERE active_variant.company_id=p.company_id AND active_variant.product_id=p.id AND active_variant.active=TRUE)))
       ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
       LIMIT $4 OFFSET $5
     `,[q,sector,city,limit,offset]);
