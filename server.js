@@ -1030,7 +1030,7 @@ app.get("/api/market/shops", async (req, res) => {
       JOIN companies c ON c.id=s.company_id AND c.status='active'
       LEFT JOIN market_listings l ON l.company_id=s.company_id
         AND l.public_enabled=TRUE AND l.status='published'
-      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND (p.stock>0 OR EXISTS (SELECT 1 FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0))
+      LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND ((p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)) OR EXISTS (SELECT 1 FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0))
       WHERE s.public_enabled=TRUE
       GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
                s.public_address,s.delivery_available,s.pickup_available,c.business_type
@@ -1149,8 +1149,8 @@ app.get("/api/market/listings", async (req,res) => {
 
 // Une photo du catalogue n'est publique que si le produit est actuellement publié.
 app.get("/api/market/listings/:listingId/image", async (req,res) => {
-  const listingId=Number(req.params.listingId);
-  if(!Number.isSafeInteger(listingId)||listingId<1)return res.status(400).end();
+  const listingId=Number(req.params.listingId),variantId=req.query.variantId==null?null:Number(req.query.variantId);
+  if(!Number.isSafeInteger(listingId)||listingId<1||(variantId!==null&&(!Number.isSafeInteger(variantId)||variantId<1)))return res.status(400).end();
   try {
     const result=await pool.query(`
       SELECT COALESCE(vi.mime_type,pi.mime_type) AS mime_type,COALESCE(vi.image_data,pi.image_data) AS image_data
@@ -1165,7 +1165,7 @@ app.get("/api/market/listings/:listingId/image", async (req,res) => {
       WHERE l.id=$1 AND l.public_enabled=TRUE AND l.status='published'
         AND p.deleted_at IS NULL AND ($2::bigint IS NULL OR mlv.variant_id IS NOT NULL)
       ORDER BY pi.id LIMIT 1
-    `,[listingId,req.query.variantId?Number(req.query.variantId):null]);
+    `,[listingId,variantId]);
     if(!result.rowCount)return res.status(404).end();
     res.set("Cache-Control","public, max-age=300");
     res.type(result.rows[0].mime_type).send(result.rows[0].image_data);
@@ -1271,8 +1271,8 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
     const uniqueIds=[...new Set(requestedIds)];
     if(uniqueIds.length!==requestedIds.length)return res.status(400).json({error:"Une variante ne peut être publiée qu'une seule fois."});
     if(publish&&variantItems.length){
-      const valid=await pool.query("SELECT id FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=TRUE AND id=ANY($3::bigint[])",[cid,productId,uniqueIds]);
-      if(valid.rowCount!==uniqueIds.length)return res.status(400).json({error:"Une variante n'appartient pas à ce produit ou n'est plus active."});
+      const valid=await pool.query("SELECT v.id FROM product_variants v WHERE v.company_id=$1 AND v.product_id=$2 AND v.active=TRUE AND v.id=ANY($3::bigint[]) AND EXISTS(SELECT 1 FROM product_variant_images vi WHERE vi.company_id=v.company_id AND vi.product_id=v.product_id AND vi.variant_id=v.id)",[cid,productId,uniqueIds]);
+      if(valid.rowCount!==uniqueIds.length)return res.status(400).json({error:"Chaque variante publiée doit être active et posséder sa propre photo principale."});
       for(const item of variantItems.filter(x=>x.publish===true)){
         const priceValue=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);
         if(priceValue!==null&&(!Number.isSafeInteger(priceValue)||priceValue<0))return res.status(400).json({error:"Le prix public de chaque variante doit être un montant entier en GNF."});
