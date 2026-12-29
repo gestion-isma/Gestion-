@@ -1237,7 +1237,26 @@ app.put("/api/market/manage/listings/:productId", requirePermission("market.mana
         updated_at=NOW()
       RETURNING id,product_id,public_enabled,status,featured
     `,[cid,productId,publish,publish?"published":"draft",title,description,category,price,body.featured===true]);
-    res.json({listing:result.rows[0]});
+    const variantItems=Array.isArray(body.variants)?body.variants:[];
+    if(variantItems.length>200)return res.status(400).json({error:"Trop de variantes à publier."});
+    const requestedIds=variantItems.filter(x=>x?.publish===true).map(x=>Number(x.id));
+    if(requestedIds.some(id=>!Number.isSafeInteger(id)||id<1))return res.status(400).json({error:"Une variante sélectionnée est invalide."});
+    const uniqueIds=[...new Set(requestedIds)];
+    if(uniqueIds.length!==requestedIds.length)return res.status(400).json({error:"Une variante ne peut être publiée qu'une seule fois."});
+    if(publish&&variantItems.length){
+      const valid=await pool.query("SELECT id FROM product_variants WHERE company_id=$1 AND product_id=$2 AND active=TRUE AND id=ANY($3::bigint[])",[cid,productId,uniqueIds]);
+      if(valid.rowCount!==uniqueIds.length)return res.status(400).json({error:"Une variante n'appartient pas à ce produit ou n'est plus active."});
+      for(const item of variantItems.filter(x=>x.publish===true)){
+        const priceValue=item.priceGnf===null||item.priceGnf===""?price:Number(item.priceGnf);
+        if(priceValue!==null&&(!Number.isSafeInteger(priceValue)||priceValue<0))return res.status(400).json({error:"Le prix public de chaque variante doit être un montant entier en GNF."});
+        await pool.query(`INSERT INTO market_listing_variants(company_id,product_id,listing_id,variant_id,public_enabled,public_price_gnf)
+          VALUES($1,$2,$3,$4,TRUE,$5)
+          ON CONFLICT(company_id,variant_id) DO UPDATE SET listing_id=EXCLUDED.listing_id,public_enabled=TRUE,public_price_gnf=EXCLUDED.public_price_gnf,updated_at=NOW()`,
+          [cid,productId,result.rows[0].id,Number(item.id),priceValue]);
+      }
+      await pool.query("UPDATE market_listing_variants SET public_enabled=FALSE,updated_at=NOW() WHERE company_id=$1 AND listing_id=$2 AND NOT(variant_id=ANY($3::bigint[]))",[cid,result.rows[0].id,uniqueIds]);
+    }
+    res.json({listing:result.rows[0],publishedVariants:uniqueIds.length});
   } catch(error) {
     console.error("Marketplace listing save:",error);
     res.status(500).json({error:"Impossible d'enregistrer cette publication."});
