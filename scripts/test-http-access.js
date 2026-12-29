@@ -599,7 +599,7 @@ async function main() {
   const variantAfterCancel = await pool.query("SELECT p.stock AS product_stock,v.stock AS variant_stock FROM products p JOIN product_variants v ON v.product_id=p.id AND v.company_id=p.company_id WHERE p.id=$1 AND v.id=$2 AND p.company_id=$3", [variantProduct.rows[0].id, variant.rows[0].id, companyA.id]);
   assert.deepEqual([Number(variantAfterCancel.rows[0].product_stock), Number(variantAfterCancel.rows[0].variant_stock)], [8, 5]);
   const variantLotsAfterCancel = await pool.query("SELECT reference,quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 ORDER BY reference",[companyA.id,variantProduct.rows[0].id]);
-  assert.deepEqual(variantLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",3]],"L'annulation de la variante doit restaurer le lot de cette variante sans toucher au stock général.");
+  assert.deepEqual(variantLotsAfterCancel.rows.map(x=>[x.reference,Number(x.quantity_remaining)]),[["TEST-STOCK-GENERAL",3],["TEST-VARIANTE",5]],"L'annulation de la variante doit restaurer le lot de cette variante sans toucher au stock général.");
   // Simule deux unités historiques sans lot : une générale et une sur variante.
   await pool.query("UPDATE stock_lots SET quantity_remaining=3 WHERE company_id=$1 AND product_id=$2 AND variant_id=$3",[companyA.id,variantProduct.rows[0].id,variant.rows[0].id]);
   await pool.query("UPDATE products SET stock=stock+2 WHERE id=$1 AND company_id=$2",[variantProduct.rows[0].id,companyA.id]);
