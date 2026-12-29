@@ -663,6 +663,11 @@ async function main() {
   assert.equal(Number(expiryLotRestored.rows[0].quantity_remaining), 4);
   console.log("Traçabilité lots validée : champs obligatoires, dates impossibles/passées, vente et restitution.");
 
+  const overflowPurchase = await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-overflow", supplierId: supplierA.rows[0].id, paid: 0, paymentMethod: "Orange Money", items: [{ productId: productA.rows[0].id, quantity: 2, unitCost: Number.MAX_SAFE_INTEGER }] } });
+  check("un achat dont le total dépasse la capacité entière sûre est refusé", overflowPurchase.status, 400);
+  const unsafePurchaseAmount = await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-unsafe-amount", supplierId: supplierA.rows[0].id, paid: 0, paymentMethod: "Orange Money", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: Number.MAX_SAFE_INTEGER + 1 }] } });
+  check("un coût d’achat supérieur à la capacité entière sûre est refusé", unsafePurchaseAmount.status, 400);
+
   const supplierPaymentBody = { requestKey: base + "-supplier-pay-cash", supplierId: supplierA.rows[0].id, amount: 10, paymentMethod: "Espèces" };
   check("un paiement fournisseur en espèces est enregistré", (await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody })).status, 201);
   const duplicateSupplierPayment = await request("/api/supplier-payments", { cookie: ownerCookie, method: "POST", body: supplierPaymentBody });
