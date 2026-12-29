@@ -2850,7 +2850,7 @@ app.get('/api/stock/movements',requirePermission('stock.view'),async(req,res)=>{
 
 app.get('/api/customers/:id/history', requirePermission('customers.view'), async (req,res) => {
   const r=await pool.query(`SELECT i.id,i.invoice_no,i.total,i.paid,i.created_at FROM invoices i
-    WHERE i.company_id=$1 AND i.cancelled_at IS NULL AND (i.customer_id=$2 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))))=1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
+    WHERE i.company_id=$1 AND i.deleted_at IS NULL AND i.cancelled_at IS NULL AND (i.customer_id=$2 OR (i.customer_id IS NULL AND LOWER(BTRIM(COALESCE(i.customer_name,'')))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))) AND (SELECT COUNT(*) FROM customers c2 WHERE c2.company_id=$1 AND c2.deleted_at IS NULL AND LOWER(BTRIM(c2.name))=LOWER(BTRIM((SELECT name FROM customers WHERE id=$2 AND company_id=$1))))=1)) ORDER BY i.created_at DESC`,[companyId(req),Number(req.params.id)]);
   res.json(r.rows);
 });
 app.get('/api/suppliers/balances', requirePermission('suppliers.view'), async (req,res) => {
