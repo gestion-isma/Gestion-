@@ -607,6 +607,8 @@ app.post("/api/register/verify",async(req,res)=>{
 });
 
 app.post("/api/password/forgot",async(req,res)=>{
+  if(!process.env.BREVO_API_KEY||!process.env.EMAIL_FROM||!process.env.OTP_PEPPER||process.env.OTP_PEPPER.length<32)
+    return res.status(503).json({error:"Le service de récupération par e-mail est momentanément indisponible. Réessayez ultérieurement."});
   const email=normalizeEmail(req.body?.email);
   if(!validEmail(email))return res.status(400).json({error:"Veuillez saisir une adresse e-mail valide."});
   const genericMessage="Si un compte actif correspond à cette adresse, un code de réinitialisation vient d'être envoyé.";
