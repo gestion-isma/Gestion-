@@ -761,10 +761,10 @@ async function main() {
   assert.equal((await request("/api/cash/current", { cookie: ownerCookie })).data, null);
   check("une deuxième clôture sans caisse ouverte est refusée", (await request("/api/cash/close", { cookie: ownerCookie, method: "POST", body: { closingAmount: 975 } })).status, 409);
   const balances = await request("/api/suppliers/balances", { cookie: ownerCookie });
-  check("le relevé fournisseur sépare les avances de la dette", balances.status, 200);
+  check("le relevé fournisseur calcule la dette restante après achats et règlements", balances.status, 200);
   const supplierBalance = balances.data.find(x => Number(x.id) === Number(supplierA.rows[0].id));
-  assert.equal(Number(supplierBalance.balance), 0);
-  assert.equal(Number(supplierBalance.advance), 5);
+  assert.equal(Number(supplierBalance.balance), 35, "Les achats non réglés doivent rester dans la dette fournisseur.");
+  assert.equal(Number(supplierBalance.advance), 0, "Aucune avance ne doit être affichée lorsque la dette reste positive.");
   const archivedPurchase = await request("/api/purchases", { cookie: ownerCookie, method: "POST", body: { requestKey: base + "-purchase-archived-balance", supplierId: supplierA.rows[0].id, reference: base + "-PUR-ARCHIVED", paid: 0, paymentMethod: "Orange Money", items: [{ productId: productA.rows[0].id, quantity: 1, unitCost: 50 }] } });
   check("un achat de contrôle est créé avant archivage", archivedPurchase.status, 201);
   check("l'archivage d'un achat est accepté", (await request("/api/trash/Achat/" + archivedPurchase.data.id + "/archive", { cookie: ownerCookie, method: "POST", body: {} })).status, 200);
