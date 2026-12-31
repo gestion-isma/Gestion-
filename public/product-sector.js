@@ -81,7 +81,7 @@
       const entries=[];
       if(Number(preset.purchaseFactor)>1)entries.push({label:preset.purchase,factor:Number(preset.purchaseFactor)});
       for(const part of String(preset.extra||'').split(/[;,]+/).map(x=>x.trim()).filter(Boolean)){
-        const match=part.match(/^(.+?)\\s*=\\s*(\\d+)$/);if(match)entries.push({label:match[1].trim(),factor:Number(match[2])});
+        const match=part.match(/^(.+?)\s*=\s*(\d+)$/);if(match)entries.push({label:match[1].trim(),factor:Number(match[2])});
       }
       form.querySelectorAll('input[name="packagingEnabled"]').forEach(check=>{check.checked=false;check.dispatchEvent(new Event('change',{bubbles:true}));});
       let customUsed=false;
