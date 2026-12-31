@@ -584,7 +584,8 @@ function refreshPackagingParents(form){
   const code=check.value,select=form.elements['packagingParent-'+code];if(!select)continue;
   const previous=select.value;
   const options=[{value:'__base__',label:base},...Object.entries(labels).filter(([key])=>key!==code).map(([key,label])=>({value:key,label}))];
-  select.innerHTML=options.map(o=>'<option value="'+o.value.replace(/"/g,'&quot;')+'">'+o.label.replace(/</g,'&lt;')+'</option>').join('');
+  const optionNodes=options.map(o=>{const option=document.createElement('option');option.value=o.value;option.textContent=o.label;return option;});
+  select.replaceChildren(...optionNodes);
   select.value=options.some(o=>o.value===previous)?previous:'__base__';
  }
 }
@@ -611,7 +612,7 @@ function readProductUnitConfig(form){
    parentFactor=factorFor(node.parent);parentLabel=nodes[node.parent].label;
   }
   const total=node.quantity*parentFactor;
-  if(!Number.isSafeInteger(total)||total>1000000000000)throw new Error('La quantité totale de cet emballage est trop grande.');
+  if(!Number.isSafeInteger(total)||total>100000000)throw new Error('La quantité totale de cet emballage est trop grande.');
   visiting.delete(code);factors[code]=total;node.parentLabel=parentLabel;node.factor=total;return total;
  }
  const additionalUnits=Object.keys(nodes).map(code=>{factorFor(code);const n=nodes[code];return {code:'pack-'+slug(n.label),label:n.label,factor:n.factor,parentLabel:n.parentLabel,quantityInParent:n.quantity};});
