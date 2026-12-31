@@ -2737,7 +2737,10 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    let cashSessionId=null;
    if(cashRefund>0){const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);if(!till.rowCount)throw new Error('Ouvrez une caisse avant d’annuler cette vente payée en espèces.');cashSessionId=till.rows[0].id;await c.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Remboursement annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,cashRefund,req.session.user.id]);}
    const grouped=new Map();for(const item of items){const pid=Number(item.product_id),g=grouped.get(pid)||{quantity:0,items:[]};g.quantity+=Number(item.stock_quantity??item.quantity);g.items.push(item);grouped.set(pid,g);}
-   for(const [pid,g] of grouped){
+   // Même ordre de verrouillage que les ventes : limite les deadlocks quand
+   // plusieurs annulations portent sur des ventes multi-produits communes.
+   const orderedGroups=[...grouped.entries()].sort((a,b)=>a[0]-b[0]);
+   for(const [pid,g] of orderedGroups){
     const p=await c.query('SELECT id FROM products WHERE id=$1 AND company_id=$2 FOR UPDATE',[pid,cid]);if(!p.rowCount)throw new Error('Un produit associé à cette vente est introuvable. Contactez le support.');
     await c.query('UPDATE products SET stock=stock+$1 WHERE id=$2 AND company_id=$3',[g.quantity,pid,cid]);
     for(const item of g.items.filter(x=>x.variant_id))await c.query("UPDATE product_variants SET stock=stock+$1,updated_at=NOW() WHERE id=$2 AND company_id=$3",[Number(item.stock_quantity??item.quantity),Number(item.variant_id),cid]);
