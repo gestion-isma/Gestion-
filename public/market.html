@@ -23,6 +23,24 @@
     <nav class="market-nav" aria-label="Navigation principale"><a href="#categories">Catégories</a><a href="#shopSection">Boutiques</a><a href="#productsSection">Produits</a><a href="#servicesSection">Services</a><a href="#trackingSection">Suivre ma demande</a></nav>
     <div class="market-header-actions"><a class="cart-shortcut" href="#cartSection">Mon panier <span id="headerCartCount">0</span></a><button id="marketShareButton" class="market-share-button" type="button">Partager le marché ↗</button><a class="business-link" href="#customerAccountSection">Compte client</a><a id="sellerManageLink" class="business-link" href="/market/manage" hidden>Gérer ma vitrine ↗</a><a class="business-link" href="/market/manage">Espace entreprise ↗</a></div>
   </header>
+  <button id="marketMenuToggle" class="market-menu-toggle" type="button" aria-expanded="false" aria-controls="marketSidebar">☰ <span>Menu MARKET</span></button>
+  <div id="marketSidebarBackdrop" class="market-sidebar-backdrop" hidden></div>
+  <aside id="marketSidebar" class="market-sidebar" aria-label="Menu principal ISMAGLOBAL MARKET">
+    <div class="market-sidebar-heading"><span class="market-sidebar-kicker">NAVIGATION</span><strong>Explorer le marché</strong></div>
+    <nav class="market-sidebar-nav">
+      <a href="/market" class="market-side-link"><span>⌂</span> Accueil MARKET</a>
+      <p class="market-side-label">DÉCOUVRIR</p>
+      <a href="#categories" class="market-side-link" data-market-side="categories"><span>▦</span> Catégories</a>
+      <a href="#shopSection" class="market-side-link" data-market-side="shops"><span>▣</span> Boutiques</a>
+      <a href="#productsSection" class="market-side-link" data-market-side="products"><span>▤</span> Catalogue des produits</a>
+      <a href="#servicesSection" class="market-side-link" data-market-side="services"><span>✦</span> Services</a>
+      <p class="market-side-label">MES ACHATS</p>
+      <a href="#cartSection" class="market-side-link"><span>🛒</span> Mon panier <b id="sidebarCartCount">0</b></a>
+      <a href="#trackingSection" class="market-side-link"><span>⌕</span> Suivre une commande</a>
+      <a href="#customerAccountSection" class="market-side-link"><span>◉</span> Mon compte client</a>
+    </nav>
+    <div class="market-sidebar-bottom"><span>Vous êtes commerçant ?</span><a href="/market/manage">Gérer ma boutique ↗</a></div>
+  </aside>
   <main id="home">
     <section class="hero">
       <div class="hero-content">
