@@ -5,7 +5,7 @@ let products = [];
 let productLoadVersion = 0;
 function invalidateProductLoads(){productLoadVersion++;}
 function currentProductCompanyKey(){return String(currentUser?.companyId??currentUser?.company_id??"");}
-function setProductsLoadStatus(message){const status=$("#productsLoadStatus");if(status)status.textContent=message||"";if(!products.length&&/^(Chargement|Connexion)/.test(message||""))$("#emptyProducts")?.classList.add("hidden");}
+function setProductsLoadStatus(message){const status=$("#productsLoadStatus");if(status)status.textContent=message||"";}
 let selectedProductImages = [];
 let existingProductImages = [];
 let currentUser = null;
@@ -142,38 +142,12 @@ async function loadSubscription(){try{const [s,payments]=await Promise.all([api(
 
 async function loadDashboard(){try{const d=await api("/api/dashboard");$("#salesToday").textContent=money(d.sales.revenue);$("#productCount").textContent=d.products.count;$("#stockUnits").textContent=d.products.units;$("#lowStock").textContent=d.lowStock}catch(e){toast(e.message,true)}}
 async function loadProducts(){
- if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.reload();
- const requestVersion=++productLoadVersion;
- const companyKey=currentProductCompanyKey();
- setProductsLoadStatus("Chargement du catalogue…");
- try{
-  const rows=await api("/api/products");
-  if(requestVersion!==productLoadVersion||companyKey!==currentProductCompanyKey())return products;
-  if(!Array.isArray(rows))throw new Error("La réponse du serveur pour le catalogue est invalide.");
-  products=rows;
-  renderProducts();
-  setProductsLoadStatus(rows.length?rows.length+" produit(s) chargé(s) dans "+(currentUser?.companyName||"cet espace")+".":"Aucun produit enregistré dans cet espace commercial.");
-  return products;
- }catch(error){
-  if(requestVersion!==productLoadVersion||companyKey!==currentProductCompanyKey())return products;
-  setProductsLoadStatus("Connexion au catalogue impossible. Les données déjà affichées sont conservées ; réessayez dans quelques instants.");
-  toast(error.message||"Impossible de charger les produits.",true);
-  return products;
- }
+ if(!window.ISMAGLOBALProductsCatalog)throw new Error("Le catalogue produits n’est pas initialisé. Rechargez la page.");
+ return window.ISMAGLOBALProductsCatalog.reload();
 }
 function renderProducts(){
- if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.render();
- const q=$("#productSearch").value.toLowerCase();
- const list=products.filter(p=>(p.name+" "+(p.product_code||"")+" "+(p.sku||"")+" "+(p.category||"")+" "+(p.barcode||"")+" "+JSON.stringify(p.attributes||{})+" "+JSON.stringify(p.variants||[])).toLowerCase().includes(q));
- $("#productsBody").innerHTML=list.map(p=>{
-  const attrs=Object.entries(p.attributes||{}).filter(([k,v])=>k!=="unitConfig"&&v!==""&&v!==null&&v!==false).slice(0,4).map(([k,v])=>esc(k.replaceAll("_"," "))+": "+esc(v===true?"Oui":v)).join(" · ");
-  const baseLabel=p.attributes?.unitConfig?.baseUnit?.label||"unité";
-  const variants=p.variants||[];
-  const variantSummary=variants.map(v=>esc(v.label)+" : "+wholeNumber(v.stock)+" "+esc(baseLabel)+" en stock · "+money(v.sale_price)).join(" | ");
-  const variantPreviews=variants.length?'<div class="product-variant-previews">'+variants.map(v=>'<div class="product-variant-preview">'+(v.image_id?'<img src="/api/products/'+p.id+'/variants/'+v.id+'/image" alt="'+esc(v.label)+'" loading="lazy">':'<span class="product-variant-thumb-placeholder">IMG</span>')+'<span><strong>'+esc(v.label)+'</strong><small>'+esc(v.sku||"")+(v.image_id?" · Photo enregistrée":" · Sans photo")+'</small></span></div>').join("")+'</div>':"";
-  return '<tr><td><div class="product-cell">'+(p.primary_image_id?'<img class="product-thumb" src="/api/products/'+p.id+'/images/'+p.primary_image_id+'" alt="Photo de '+esc(p.name)+'" loading="lazy">':'<span class="product-thumb-placeholder">IMG</span>')+'<div><strong>'+esc(p.name)+'</strong><small class="muted product-subline">'+esc(p.category||"Sans catégorie")+(attrs?" · "+attrs:"")+(variantSummary?" · Variantes : "+variantSummary:"")+'</small>'+variantPreviews+'</div></div></td><td><strong>'+esc(p.product_code||"—")+'</strong></td><td>'+esc(p.sku||p.barcode||"—")+'</td><td><strong>'+wholeNumber(p.stock)+' '+esc(baseLabel)+'</strong><small class="muted product-subline">Seuil : '+wholeNumber(p.min_stock)+' '+esc(baseLabel)+(variants.some(v=>Number(v.stock)<=Number(v.min_stock))?" · Alerte variante":"")+'</small></td><td>'+money(p.suggested_price||0)+' / '+esc(baseLabel)+'</td><td><button class="secondary small" data-edit="'+p.id+'">Modifier</button> <button class="secondary small" data-delete="'+p.id+'">Mettre à la corbeille</button></td></tr>';
- }).join("");
- $("#emptyProducts").classList.toggle("hidden",list.length>0);
+ if(!window.ISMAGLOBALProductsCatalog)return;
+ return window.ISMAGLOBALProductsCatalog.render();
 }
 
 async function loadStockLots(){
