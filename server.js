@@ -1142,7 +1142,7 @@ app.get("/api/market/listings", async (req,res) => {
         AND ($2='' OR c.business_type=$2)
         AND ($3='' OR COALESCE(s.city,'') ILIKE '%'||$3||'%')
         AND (mv.variant_id IS NOT NULL OR (mv.variant_id IS NULL AND p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants active_variant WHERE active_variant.company_id=p.company_id AND active_variant.product_id=p.id AND active_variant.active=TRUE)))
-      ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC
+      ORDER BY l.featured DESC,l.published_at DESC NULLS LAST,l.id DESC,mv.variant_id
       LIMIT $4 OFFSET $5
     `,[q,sector,city,limit,offset]);
     res.set("Cache-Control","public, max-age=15, stale-while-revalidate=30");
@@ -1188,7 +1188,7 @@ app.get("/api/market/manage", requirePermission("market.manage"), async (req,res
   try {
     const cid=companyId(req);
     const [store,products]=await Promise.all([
-      pool.query("SELECT slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available FROM company_storefronts WHERE company_id=$1",[cid]),
+      pool.query("SELECT slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available,logo_url,cover_url FROM company_storefronts WHERE company_id=$1",[cid]),
       pool.query(`
         SELECT p.id,p.name,p.product_code,p.category,p.stock,p.suggested_price,
                COALESCE((SELECT json_agg(json_build_object('id',pi.id,'primary',pi.is_primary) ORDER BY pi.is_primary DESC,pi.id)
