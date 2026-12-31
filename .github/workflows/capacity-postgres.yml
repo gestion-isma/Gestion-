@@ -124,6 +124,74 @@ jobs:
             echo "=== Statistiques PostgreSQL ==="
             psql -v ON_ERROR_STOP=1 -c "SELECT blks_hit, blks_read, round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2) AS cache_hit_pct FROM pg_stat_database WHERE datname = current_database();"
           } 2>&1 | tee -a capacity-results.txt
+      - name: Tester les ventes, réceptions et annulations concurrentes
+        env:
+          CLIENTS: ${{ inputs.clients }}
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL' | tee -a capacity-results.txt
+          CREATE TABLE capacity_stock_events (
+            company_id integer NOT NULL,
+            request_key text NOT NULL,
+            product_id bigint NOT NULL,
+            delta integer NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY(company_id, request_key)
+          );
+          UPDATE capacity_products SET stock=100000 WHERE company_id=1 AND id=1;
+          CREATE OR REPLACE FUNCTION capacity_apply_stock(
+            p_company_id integer, p_product_id bigint, p_request_key text, p_delta integer
+          ) RETURNS boolean LANGUAGE plpgsql AS $
+          BEGIN
+            INSERT INTO capacity_stock_events(company_id,request_key,product_id,delta)
+            VALUES(p_company_id,p_request_key,p_product_id,p_delta)
+            ON CONFLICT(company_id,request_key) DO NOTHING;
+            IF NOT FOUND THEN RETURN false; END IF;
+            UPDATE capacity_products
+            SET stock=stock+p_delta
+            WHERE company_id=p_company_id AND id=p_product_id AND stock+p_delta>=0;
+            IF NOT FOUND THEN
+              DELETE FROM capacity_stock_events
+              WHERE company_id=p_company_id AND request_key=p_request_key;
+              RETURN false;
+            END IF;
+            RETURN true;
+          END;
+          $;
+          SQL
+          cat > /tmp/capacity-stock.sql <<'SQL'
+          SELECT capacity_apply_stock(
+            1, 1,
+            'load-' || :client_id || '-' || :random,
+            CASE WHEN :random <= 70 THEN -1 WHEN :random <= 95 THEN 10 ELSE 1 END
+          );
+          SQL
+          {
+            echo "=== Mouvements concurrents : ventes (-1), réceptions (+10), annulations (+1) ==="
+            pgbench -n -c "$CLIENTS" -j 4 -T 30 -P 10 -f /tmp/capacity-stock.sql capacity_test
+            echo "=== Vérification de cohérence du stock ==="
+            psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE current_stock integer; expected_stock bigint; duplicate_before integer;
+          BEGIN
+            SELECT stock INTO current_stock FROM capacity_products WHERE company_id=1 AND id=1;
+            SELECT 100000 + coalesce(sum(delta),0) INTO expected_stock
+            FROM capacity_stock_events WHERE company_id=1 AND product_id=1;
+            IF current_stock <> expected_stock THEN
+              RAISE EXCEPTION 'Écart stock : stock %, attendu %', current_stock, expected_stock;
+            END IF;
+            IF current_stock < 0 THEN RAISE EXCEPTION 'Stock négatif détecté'; END IF;
+            SELECT stock INTO duplicate_before FROM capacity_products WHERE company_id=1 AND id=1;
+            PERFORM capacity_apply_stock(1,1,'cle-idempotente-test',-1);
+            PERFORM capacity_apply_stock(1,1,'cle-idempotente-test',-1);
+            SELECT stock INTO current_stock FROM capacity_products WHERE company_id=1 AND id=1;
+            IF current_stock <> duplicate_before - 1 THEN
+              RAISE EXCEPTION 'La clé idempotente a appliqué le mouvement plusieurs fois';
+            END IF;
+            RAISE NOTICE 'OK : stock cohérent %, aucune valeur négative, clé répétée appliquée une seule fois', current_stock;
+          END $;
+          SQL
+          } 2>&1 | tee -a capacity-results.txt
       - name: Archiver les résultats
         if: always()
         uses: actions/upload-artifact@v4
