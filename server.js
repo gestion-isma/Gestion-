@@ -3056,6 +3056,11 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
  const c=await pool.connect();
  try{
    await c.query('BEGIN');
+   // Verrouiller l'achat AVANT de créer la demande : l'insertion porte une FK
+   // qui prend un verrou KEY SHARE. Deux réceptions simultanées ne doivent pas
+   // conserver chacune ce verrou puis attendre mutuellement FOR UPDATE.
+   const purchase=await c.query('SELECT id,reference FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[purchaseId,cid]);
+   if(!purchase.rowCount){await c.query('ROLLBACK');return res.status(404).json({error:'Achat introuvable dans votre entreprise.'});}
    const claim=await c.query(`INSERT INTO purchase_receipt_requests(company_id,purchase_id,request_key) VALUES($1,$2,$3) ON CONFLICT(company_id,request_key) DO NOTHING RETURNING id`,[cid,purchaseId,requestKey]);
    if(!claim.rowCount){
      const prior=await c.query('SELECT purchase_id,result FROM purchase_receipt_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);
@@ -3067,8 +3072,6 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
      await c.query('COMMIT');
      return res.json(publicResult);
    }
-   const purchase=await c.query('SELECT id,reference FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[purchaseId,cid]);
-   if(!purchase.rowCount){await c.query('ROLLBACK');return res.status(404).json({error:'Achat introuvable dans votre entreprise.'});}
    let receivedLines=0,totalReceived=0;
    for(const entry of items){
      const itemId=Number(entry.purchaseItemId),quantity=Number(entry.quantity),expiry=normalizeExpiryDate(entry.expiryDate);
