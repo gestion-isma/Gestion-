@@ -1,5 +1,6 @@
 "use strict";
 const fs = require("node:fs");
+const vm = require("node:vm");
 const server = fs.readFileSync("server.js", "utf8");
 const app = fs.readFileSync("public/app.js", "utf8");
 const fields = fs.readFileSync("public/product-sector.js", "utf8");
@@ -71,6 +72,34 @@ const checks = [  ["le serveur conserve le lien entre emballages pour la modific
   ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty, line.unit.label, line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
   ["annulation restitue les quantités converties et les lots", server.includes("COALESCE(stock_quantity,quantity) AS stock_quantity") && server.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity")]
 ];
+const packagingStart=app.indexOf("function packagingUnitLabels(form){");
+const packagingEnd=app.indexOf("function renderProductUnitConfig(form,config){",packagingStart);
+let hierarchicalPackagingWorks=false,packagingCycleRejected=false;
+if(packagingStart>=0&&packagingEnd>packagingStart){
+  const packagingSource=app.slice(packagingStart,packagingEnd);
+  const boxes=[{value:"carton",checked:true},{value:"sachet",checked:true}];
+  const form={elements:{
+    baseUnitLabel:{value:"Pièce"},
+    "packagingFactor-carton":{value:"50"},
+    "packagingParent-carton":{value:"sachet"},
+    "packagingFactor-sachet":{value:"40"},
+    "packagingParent-sachet":{value:"__base__"}
+  },querySelectorAll:()=>boxes};
+  try{
+    const sandbox={form,result:null};
+    vm.runInNewContext(packagingSource+"\\nresult=readProductUnitConfig(form);",sandbox);
+    const carton=sandbox.result.additionalUnits.find(unit=>unit.label==="Carton");
+    const sachet=sandbox.result.additionalUnits.find(unit=>unit.label==="Sachet");
+    hierarchicalPackagingWorks=carton?.factor===2000&&carton?.quantityInParent===50&&carton?.parentLabel==="Sachet"&&sachet?.factor===40;
+  }catch(error){hierarchicalPackagingWorks=false;}
+  form.elements["packagingParent-sachet"].value="carton";
+  try{
+    const sandbox={form,result:null};
+    vm.runInNewContext(packagingSource+"\\nresult=readProductUnitConfig(form);",sandbox);
+  }catch(error){packagingCycleRejected=String(error.message||error).includes("se renvoient");}
+}
+checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierarchicalPackagingWorks]);
+checks.push(["les emballages circulaires sont refusés",packagingCycleRejected]);
 let failed = false;
 for (const [label, ok] of checks) {
   console.log((ok ? "OK — " : "ÉCHEC — ") + label);
