@@ -42,3 +42,25 @@
 .market-variant-choice .picker-price{margin:0}
 .market-variant-choice input[type=number]{width:100%;min-height:38px}
 @media(max-width:520px){.market-variant-choice{padding:9px}.market-variant-choice .picker-price{font-size:12px}}
+
+/* ISMAGLOBAL MARKET — espace vendeur : commandes cohérentes */
+.market-manage button,.manage-form button,.selection-toolbar button,.market-order-actions button{
+ border:1px solid #d5e0ec;
+ border-radius:10px;
+ font-weight:700;
+ transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s;
+}
+.manage-form button,.selection-toolbar button{
+ border-color:#d97722;
+ box-shadow:0 2px 7px rgba(217,119,34,.15);
+}
+.manage-form button:hover,.selection-toolbar button:hover{
+ border-color:#bd641b;box-shadow:0 4px 11px rgba(217,119,34,.2);
+}
+.market-order-actions button:hover{border-color:#9db7d3;background:#f3f7fc}
+.market-manage button:focus-visible,.manage-form button:focus-visible,
+.selection-toolbar button:focus-visible,.market-order-actions button:focus-visible{
+ outline:3px solid rgba(37,99,235,.22);outline-offset:2px;
+}
+.market-manage button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:650px){.market-manage button,.manage-form button,.selection-toolbar button,.market-order-actions button{min-height:38px}}
