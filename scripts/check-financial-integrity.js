@@ -8,6 +8,8 @@ const checks = [
   ["les montants fournisseur refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
   ["les paiements de facture refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(amount)||amount<=0||amount>999999999999")],
   ["les mouvements de caisse refusent les montants hors capacité", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999)")],
+  ["les mouvements manuels de caisse utilisent une clé idempotente", server.includes("claimFinancialOperation(client,cid,requestKey,'cash.movement',payload)") && server.includes("completeFinancialOperation(client,claim.id,result.rows[0])")],
+  ["le formulaire des mouvements de caisse conserve sa clé lors des reprises", fs.readFileSync("public/app.js", "utf8").includes("form('cashMovementForm',d=>api('/api/cash/movements',{method:'POST',body:JSON.stringify(d)}),true)")],
   ["les dépenses refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!String(label||'').trim()||!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
   ["la clôture de caisse refuse les montants hors capacité", server.includes("!Number.isSafeInteger(counted)||counted<0||counted>999999999999")],
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
