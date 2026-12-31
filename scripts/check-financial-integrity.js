@@ -3,6 +3,8 @@ const server = fs.readFileSync("server.js", "utf8");
 const migrate = fs.readFileSync("scripts/migrate.js", "utf8");
 
 const checks = [
+  ["le catalogue public des boutiques regroupe aussi leurs logos et couvertures", server.includes("s.public_address,s.logo_url,s.cover_url,s.delivery_available")],
+  ["le catalogue public accepte les vitrines de plusieurs entreprises", server.includes("FROM company_storefronts s") && server.includes("WHERE s.public_enabled=TRUE") && server.includes("GROUP BY s.company_id")],
   ["l’ouverture de caisse verrouille l’entreprise pour empêcher deux ouvertures concurrentes", server.includes("SELECT id FROM companies WHERE id=$1 FOR UPDATE") && server.includes("const cid=companyId(req);await c.query")],
   ["le solde initial de caisse refuse les entiers non sûrs", server.includes("if(!Number.isSafeInteger(amount)||amount<0||amount>999999999999)")],
   ["les montants fournisseur refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
