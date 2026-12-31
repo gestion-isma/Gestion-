@@ -2732,6 +2732,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
     if(Number(sale.paid)>0){if(sale.payment_method==='Espèces')cashRefund=Number(sale.paid);else externalRefund=Number(sale.paid);refundDetails.push({method:sale.payment_method,amount:Number(sale.paid)});}
    }
    if(!items.length)throw new Error('Aucun article associé à cette vente : annulation bloquée.');
+   if(!Number.isSafeInteger(cashRefund)||cashRefund<0||cashRefund>999999999999||!Number.isSafeInteger(externalRefund)||externalRefund<0||externalRefund>999999999999)throw new Error('Le total du remboursement dépasse la limite financière autorisée. Vérifiez les paiements associés à cette vente.');
    if(externalRefund>0&&req.body?.refundConfirmed!==true)throw new Error('Confirmez que le remboursement du paiement électronique a bien été effectué au client.');
    let cashSessionId=null;
    if(cashRefund>0){const till=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);if(!till.rowCount)throw new Error('Ouvrez une caisse avant d’annuler cette vente payée en espèces.');cashSessionId=till.rows[0].id;await c.query("INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,'out',$3,$4,$5)",[cid,cashSessionId,'Remboursement annulation '+(type==='invoice'?'facture ':'vente rapide #')+id,cashRefund,req.session.user.id]);}
