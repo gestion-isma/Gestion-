@@ -1855,3 +1855,8 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
  #productsPage .catalog-table td{padding:8px;font-size:10px}
  #productsPage .catalog-table-image{width:38px;height:38px}
 }
+#productsPage .catalog-table-name .catalog-table-variants{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+#productsPage .catalog-table-variants .catalog-variant-chip{padding:3px 5px;border-radius:6px;gap:4px}
+#productsPage .catalog-table-variants .catalog-variant-chip img,#productsPage .catalog-table-variants .catalog-variant-placeholder{width:24px;height:24px;flex-basis:24px}
+#productsPage .catalog-table-variants .catalog-variant-chip b{font-size:9px}
+#productsPage .catalog-table-variants .catalog-variant-chip small{font-size:8px}
