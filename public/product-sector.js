@@ -72,11 +72,28 @@
     root.querySelectorAll('[data-unit-preset]').forEach(button=>button.addEventListener('click',()=>{
       const preset=presets[Number(button.dataset.unitPreset)];if(!preset)return;
       form.elements.baseUnitLabel.value=preset.base;
-      form.elements.purchaseUnitLabel.value=preset.purchase;
-      form.elements.purchaseUnitFactor.value=String(preset.purchaseFactor);
-      form.elements.saleUnitLabel.value=preset.sale;
-      form.elements.saleUnitFactor.value=String(preset.saleFactor);
-      form.elements.additionalUnits.value=preset.extra||'';
+      form.elements.purchaseUnitLabel.value=preset.base;
+      form.elements.purchaseUnitFactor.value='1';
+      form.elements.saleUnitLabel.value=preset.base;
+      form.elements.saleUnitFactor.value='1';
+      form.elements.additionalUnits.value='';
+      const labels={Carton:'carton',Sachet:'sachet',Paquet:'paquet',Boîte:'boite',Sac:'sac',Bouteille:'bouteille',Bidon:'bidon',Pack:'pack',Lot:'lot',Palette:'palette'};
+      const entries=[];
+      if(Number(preset.purchaseFactor)>1)entries.push({label:preset.purchase,factor:Number(preset.purchaseFactor)});
+      for(const part of String(preset.extra||'').split(/[;,]+/).map(x=>x.trim()).filter(Boolean)){
+        const match=part.match(/^(.+?)\\s*=\\s*(\\d+)$/);if(match)entries.push({label:match[1].trim(),factor:Number(match[2])});
+      }
+      form.querySelectorAll('input[name="packagingEnabled"]').forEach(check=>{check.checked=false;check.dispatchEvent(new Event('change',{bubbles:true}));});
+      let customUsed=false;
+      for(const entry of entries){
+        const code=labels[entry.label]||'custom';
+        if(code==='custom'&&customUsed)continue;
+        const check=form.querySelector('input[name="packagingEnabled"][value="'+code+'"]');
+        if(!check)continue;
+        if(code==='custom'){customUsed=true;form.elements.packagingCustomLabel.value=entry.label;}
+        const factor=form.elements['packagingFactor-'+code];if(factor)factor.value=String(entry.factor);
+        check.checked=true;check.dispatchEvent(new Event('change',{bubbles:true}));
+      }
       root.querySelectorAll('[data-unit-preset]').forEach(item=>item.classList.toggle('primary',item===button));
     }));
   };
