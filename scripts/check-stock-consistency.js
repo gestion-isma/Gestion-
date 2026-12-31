@@ -17,6 +17,8 @@ const quickSale = section(server, "app.post('/api/quick-sales'", "// Annulation 
 const cancellation = section(server, "app.post('/api/sales/:type/:id/cancel'", "// Annuaire clients et fournisseurs", "annulation des ventes");
 const adjustment = section(server, "app.post('/api/stock/adjustments'", "app.get('/api/stock/movements'", "ajustements de stock");
 const productUpdate = section(server, 'app.put("/api/products/:id"', 'app.delete("/api/products/:id"', "modification du catalogue");
+const purchaseCreate = section(server, "app.post('/api/purchases'", "app.get('/api/purchases'", "création des achats");
+const purchaseReceipt = section(server, "app.post('/api/purchases/:id/receipts'", "app.post('/api/supplier-payments'", "réception des achats");
 
 const checks = [
   ["les réceptions d’achat refusent une clé réutilisée avec un contenu différent", server.includes("_requestFingerprint") && server.includes("saved._requestFingerprint!==requestFingerprint") && server.includes("clé de réception a déjà servi à enregistrer un contenu différent")],
@@ -28,6 +30,8 @@ const checks = [
   ["les coûts d'achat suivent le produit et sa variante", invoice.includes("actualUnitCostByBucket") && quickSale.includes("actualUnitCostByBucket")],
   ["une annulation restaure les lots utilisés", cancellation.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity") && cancellation.includes("slc.sale_type=$2 AND slc.sale_id=$3")],
   ["les achats conservent la variante choisie jusqu’à la réception", server.includes("variantId:it.variantId?Number(it.variantId):null") && server.includes("purchase_items(purchase_id,company_id,product_id,variant_id") && server.includes("line.variant_id") && app.includes("purchase-variant")],
+  ["enregistrer un achat ne modifie pas le stock avant réception", !purchaseCreate.includes("UPDATE products SET stock") && !purchaseCreate.includes("INSERT INTO stock_lots")],
+  ["la réception augmente le stock une seule fois dans une transaction", purchaseReceipt.includes("BEGIN") && purchaseReceipt.includes("COMMIT") && purchaseReceipt.includes("UPDATE products SET stock=stock+$1") && purchaseReceipt.includes("UPDATE product_variants SET stock=stock+$1") && purchaseReceipt.includes("INSERT INTO stock_lots")],
   ["la réception d’achat augmente le stock de la variante et du produit", server.includes("UPDATE product_variants SET stock=stock+$1,purchase_price=$2,updated_at=NOW()") && server.includes("UPDATE products SET stock=stock+$1,purchase_price=$2 WHERE id=$3 AND company_id=$4")],
   ["les réceptions d’achat conservent la variante dans les lots", server.includes("stock_lots(company_id,product_id,variant_id,purchase_id") && server.includes("SELECT pi.id,pi.product_id,pi.variant_id")],
   ["le formulaire d’achat permet de choisir la variante", app.includes("purchase-variant") && app.includes("variantId:r.querySelector('.purchase-variant').value||null")],
