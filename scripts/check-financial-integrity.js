@@ -13,6 +13,8 @@ const checks = [
   ["le formulaire des mouvements de caisse conserve sa clé lors des reprises", fs.readFileSync("public/app.js", "utf8").includes("form('cashMovementForm',d=>api('/api/cash/movements',{method:'POST',body:JSON.stringify(d)}),true)")],
   ["les dépenses refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!String(label||'').trim()||!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
   ["la clôture de caisse refuse les montants hors capacité", server.includes("!Number.isSafeInteger(counted)||counted<0||counted>999999999999")],
+  ["le solde théorique de caisse est contrôlé avant affichage", server.includes("Math.abs(expected)>999999999999") && server.includes("Le solde théorique de cette caisse dépasse la limite financière autorisée.")],
+  ["la clôture refuse un solde théorique hors capacité avant écriture", server.includes("const expected=Number(totals.rows[0].expected)") && server.includes("[counted,expected,String(req.body.note||'').slice(0,500),id,cid]")],
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
   ["les calculs de ligne contrôlent les dépassements d'entiers sûrs", server.includes("const safeGnfProduct") && server.includes("Number.isSafeInteger(result)")],
   ["les nouveaux achats refusent les produits archivés", server.includes("SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE")],
