@@ -1872,3 +1872,12 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
 #productForm .product-extra-panel>.form-grid,#productForm .product-extra-panel>.unit-config-card,#productForm .product-extra-panel>.variant-editor{padding:14px}
 #productForm .product-images-section{margin:14px 0}
 @media(max-width:600px){#productForm .product-core-fields{grid-template-columns:1fr}#productForm .product-extra-panel>summary{padding:14px;font-size:14px}}
+
+
+/* Préférences d’affichage des fonctionnalités par entreprise */
+.feature-preferences-card{padding:16px;margin:16px 0 20px;border:1px solid #dce6f1;border-radius:14px;background:#f8fbff}
+.feature-preferences-card h4{margin:0 0 5px;color:#173b66}
+.feature-preferences-grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin:12px 0}
+.feature-preferences-grid label{min-height:46px;cursor:pointer}
+#productForm [hidden]{display:none!important}
+@media(max-width:650px){.feature-preferences-card{padding:12px}.feature-preferences-grid{grid-template-columns:1fr}}
