@@ -5,6 +5,10 @@ const migrate = fs.readFileSync("scripts/migrate.js", "utf8");
 const checks = [
   ["l’ouverture de caisse verrouille l’entreprise pour empêcher deux ouvertures concurrentes", server.includes("SELECT id FROM companies WHERE id=$1 FOR UPDATE") && server.includes("const cid=companyId(req);await c.query")],
   ["le solde initial de caisse refuse les entiers non sûrs", server.includes("if(!Number.isSafeInteger(amount)||amount<0)")],
+  ["les montants fournisseur refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
+  ["les paiements de facture refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(amount)||amount<=0||amount>999999999999")],
+  ["les mouvements de caisse refusent les montants hors capacité", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999)")],
+  ["la clôture de caisse refuse les montants hors capacité", server.includes("!Number.isSafeInteger(counted)||counted<0||counted>999999999999")],
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
   ["les calculs de ligne contrôlent les dépassements d'entiers sûrs", server.includes("const safeGnfProduct") && server.includes("Number.isSafeInteger(result)")],
   ["les nouveaux achats refusent les produits archivés", server.includes("SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE")],
