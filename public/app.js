@@ -142,6 +142,7 @@ async function loadSubscription(){try{const [s,payments]=await Promise.all([api(
 
 async function loadDashboard(){try{const d=await api("/api/dashboard");$("#salesToday").textContent=money(d.sales.revenue);$("#productCount").textContent=d.products.count;$("#stockUnits").textContent=d.products.units;$("#lowStock").textContent=d.lowStock}catch(e){toast(e.message,true)}}
 async function loadProducts(){
+ if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.reload();
  const requestVersion=++productLoadVersion;
  const companyKey=currentProductCompanyKey();
  setProductsLoadStatus("Chargement du catalogue…");
@@ -161,6 +162,7 @@ async function loadProducts(){
  }
 }
 function renderProducts(){
+ if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.render();
  const q=$("#productSearch").value.toLowerCase();
  const list=products.filter(p=>(p.name+" "+(p.product_code||"")+" "+(p.sku||"")+" "+(p.category||"")+" "+(p.barcode||"")+" "+JSON.stringify(p.attributes||{})+" "+JSON.stringify(p.variants||[])).toLowerCase().includes(q));
  $("#productsBody").innerHTML=list.map(p=>{
@@ -259,7 +261,7 @@ function renderUserAvatar(src,name){
  else avatar.textContent=String(name||currentUser?.name||"U").trim().charAt(0).toUpperCase()||"U";
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-$("#productSearch").addEventListener("input",renderProducts);
+// La recherche du catalogue est pilotée par products-catalog.js.
 function variantEditorRow(variant={}) {
  const row=document.createElement("div"); row.className="variant-editor-row form-grid"; row.dataset.variantId=variant.id||""; row.dataset.photoData="";
  row.innerHTML='<label>Nom / déclinaison<input class="variant-label" required maxlength="120" placeholder="Ex. Taille M · Noir" value="'+esc(variant.label||"")+'"></label><label>Référence SKU<input class="variant-sku" required maxlength="80" placeholder="Ex. TSH-M-NOIR" value="'+esc(variant.sku||"")+'"></label><label>Taille / capacité<input class="variant-size" maxlength="60" placeholder="Ex. M, 128 Go" value="'+esc(variant.option_values?.size||variant.option_values?.capacity||"")+'"></label><label>Couleur / finition<input class="variant-color" maxlength="60" placeholder="Ex. Noir, argent" value="'+esc(variant.option_values?.color||variant.option_values?.finish||"")+'"></label><label>Prix d’achat (GNF)<input class="variant-purchase" type="number" min="0" step="1" required value="'+Number(variant.purchase_price||0)+'"></label><label>Prix de vente (GNF)<input class="variant-sale" type="number" min="0" step="1" required value="'+Number(variant.sale_price||0)+'"></label><label>Seuil minimum<input class="variant-min" type="number" min="0" step="1" value="'+Number(variant.min_stock||0)+'"></label><label>Stock actuel<input class="variant-stock" type="number" value="'+Number(variant.stock||0)+'" readonly disabled></label><label class="variant-photo-picker">Photo principale de cette variante<input class="variant-photo-file" type="file" accept="image/jpeg,image/png,image/webp"><small class="variant-photo-status">Aucune photo sélectionnée</small><img class="variant-photo-preview hidden" alt="Photo de la variante" style="max-width:88px;max-height:88px;object-fit:cover;border-radius:8px"></label><button type="button" class="danger small remove-product-variant">Retirer</button>';
