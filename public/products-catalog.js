@@ -59,7 +59,14 @@
         const low = stock <= minimum;
         const reference = p.sku || p.barcode || p.product_code || "—";
         const variantSummary = variants.length
-          ? '<small class="catalog-table-variants">' + variants.length + ' variante(s)</small>'
+          ? '<div class="catalog-table-variants">' + variants.map((v) =>
+              '<span class="catalog-variant-chip">' +
+                (v.image_id
+                  ? '<img src="/api/products/' + encodeURIComponent(p.id) + '/variants/' + encodeURIComponent(v.id) + '/image" alt="' + safe(v.label || "Variante") + '" loading="lazy">'
+                  : '<span class="catalog-variant-placeholder">—</span>') +
+                '<span><b>' + safe(v.label || "Variante") + '</b><small>' + safe(v.sku || "Sans référence") + '</small></span>' +
+              '</span>'
+            ).join("") + '</div>'
           : '';
         return '<tr>' +
           '<td class="catalog-table-photo">' + image + '</td>' +
