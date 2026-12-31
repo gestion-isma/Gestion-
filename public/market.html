@@ -104,9 +104,9 @@
       </div>
     </section>
     <section id="trackingSection" class="section tracking-section">
-      <h2>Suivre une demande</h2>
-      <form id="trackingForm" class="tracking-form"><input id="trackingToken" placeholder="Votre code de suivi" required><button type="submit">Consulter</button></form>
-      <div id="trackingResults" aria-live="polite"></div>
+      <div class="tracking-intro"><p class="eyebrow">VOTRE COMMANDE EN UN COUP D’ŒIL</p><h2>Suivre ma demande</h2><p>Retrouvez l’état de traitement de votre demande auprès de chaque boutique. Saisissez le code reçu après l’envoi de votre panier.</p></div>
+      <form id="trackingForm" class="tracking-form"><label for="trackingToken">Code de suivi</label><div class="tracking-search-row"><input id="trackingToken" placeholder="Collez votre code de suivi" autocomplete="off" spellcheck="false" required><button id="trackingSubmit" type="submit">Voir le suivi</button></div><small>Votre code est personnel : gardez-le précieusement.</small></form>
+      <div id="trackingResults" aria-live="polite" aria-atomic="true"></div>
     </section>
 <section id="customerAccountSection" class="section customer-account-section">
       <div class="section-heading"><div><p class="eyebrow">VOTRE ESPACE PERSONNEL</p><h2>Mon compte client</h2><p class="muted">Un compte pour retrouver vos commandes et demandes auprès des boutiques. Il ne crée pas d'entreprise et ne donne aucun droit vendeur.</p></div></div>
