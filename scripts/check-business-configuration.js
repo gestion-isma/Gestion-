@@ -12,7 +12,8 @@ const unitFollowupMigration = fs.readFileSync("migrations/999_zzzzzzzzzzzzzzzzzz
 const sectorLogos = { food_retail: "food", fashion: "fashion", electronics: "electronics", cosmetics: "beauty", construction: "construction", furniture: "home", automotive: "auto", general: "store" };
 const sectorKeys = Object.keys(sectorLogos);
 const active = ["general","food_retail","fashion","electronics","cosmetics","automotive","construction","furniture"];
-const checks = [
+const checks = [  ["le serveur conserve le lien entre emballages pour la modification d’un produit", server.includes("result.parentLabel=String(unit.parentLabel") && server.includes("result.quantityInParent=Number(unit.quantityInParent)")],
+
   ["emballages du produit activables par cases à cocher", html.includes('name="packagingEnabled"') && html.includes('value="carton"') && html.includes('value="sachet"') && html.includes('value="custom"')],
   ["contenu d’un emballage défini par rapport à l’emballage inférieur", html.includes('name="packagingParent-carton"') && html.includes('name="packagingParent-sachet"') && app.includes("quantityInParent") && app.includes("parentLabel")],
   ["conversion hiérarchique calcule les pièces par carton", app.includes("function factorFor(code)") && app.includes("const total=node.quantity*parentFactor")],
