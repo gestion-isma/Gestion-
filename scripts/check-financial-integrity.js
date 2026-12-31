@@ -3,6 +3,8 @@ const server = fs.readFileSync("server.js", "utf8");
 const migrate = fs.readFileSync("scripts/migrate.js", "utf8");
 
 const checks = [
+  ["l’ouverture de caisse verrouille l’entreprise pour empêcher deux ouvertures concurrentes", server.includes("SELECT id FROM companies WHERE id=$1 FOR UPDATE") && server.includes("const cid=companyId(req);await c.query")],
+  ["le solde initial de caisse refuse les entiers non sûrs", server.includes("if(!Number.isSafeInteger(amount)||amount<0)")],
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
   ["les calculs de ligne contrôlent les dépassements d'entiers sûrs", server.includes("const safeGnfProduct") && server.includes("Number.isSafeInteger(result)")],
   ["les nouveaux achats refusent les produits archivés", server.includes("SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE")],
