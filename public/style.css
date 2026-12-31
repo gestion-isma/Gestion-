@@ -1784,3 +1784,6 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
 :focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 @media(max-width:700px){.app-shell{padding-bottom:env(safe-area-inset-bottom)}.public-header{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Aperçus des déclinaisons dans le catalogue produits. */
+.product-variant-previews{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px;max-width:520px}.product-variant-preview{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 7px 4px 4px;border:1px solid #e2e8f0;border-radius:8px;background:#fff}.product-variant-preview img,.product-variant-thumb-placeholder{display:grid;flex:0 0 34px;width:34px;height:34px;place-items:center;object-fit:cover;border-radius:6px;background:#f1f5f9;color:#94a3b8;font-size:7px;font-weight:800}.product-variant-preview>span:last-child{display:grid;min-width:0;gap:2px}.product-variant-preview strong{font-size:10px;line-height:1.2}.product-variant-preview small{font-size:9px;color:#718096;line-height:1.2}
