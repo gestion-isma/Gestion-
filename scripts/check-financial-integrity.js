@@ -8,6 +8,7 @@ const checks = [
   ["les montants fournisseur refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
   ["les paiements de facture refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!Number.isSafeInteger(amount)||amount<=0||amount>999999999999")],
   ["les mouvements de caisse refusent les montants hors capacité", server.includes("!Number.isSafeInteger(n)||n<=0||n>999999999999)")],
+  ["les dépenses refusent les entiers non sûrs et dépassant NUMERIC(14,2)", server.includes("!String(label||'').trim()||!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod)")],
   ["la clôture de caisse refuse les montants hors capacité", server.includes("!Number.isSafeInteger(counted)||counted<0||counted>999999999999")],
   ["les montants invalides ne sont plus convertis silencieusement en zéro", server.includes("!Number.isSafeInteger(n) || n < 0")],
   ["les calculs de ligne contrôlent les dépassements d'entiers sûrs", server.includes("const safeGnfProduct") && server.includes("Number.isSafeInteger(result)")],
