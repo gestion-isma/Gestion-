@@ -72,7 +72,7 @@ function shopUrl(slug){return "/market/boutique/"+encodeURIComponent(String(slug
 function shopCard(shop){return '<a class="shop-card" href="'+shopUrl(shop.slug)+'"><span class="shop-icon">'+(shop.logo_url?'<img loading="lazy" src="'+escapeHtml(shop.logo_url)+'" alt="" onerror="this.style.display=\'none\'">':"▦")+'</span><h3>'+escapeHtml(shop.name)+'</h3><p>'+escapeHtml(shop.description||sectorNames[shop.business_type]||"Commerce participant")+'</p><span class="shop-meta">'+escapeHtml(shop.city||"")+' · '+shop.published_products+' produit(s)</span></a>';}
 function cartKey(listingId,variantId){return String(Number(listingId))+":"+String(Number(variantId)||0)}
 function productCard(item){const listingId=Number(item.id??item.listing_id),variantId=Number(item.variant_id)||0,key=cartKey(listingId,variantId);productCache.set(key,item);const image='/api/market/listings/'+listingId+'/image'+(variantId?'?variantId='+variantId:'');const stock=variantId?item.variant_stock:item.stock,price=variantId?(item.variant_price_gnf??item.price_gnf):item.price_gnf;return '<article class="product-card '+(item.featured?'is-featured':'')+'"><div class="product-image"><img loading="lazy" src="'+image+'" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'▧\'"></div><div class="product-info"><h3>'+escapeHtml(item.title||"Produit")+'</h3>'+(variantId?'<p>Option : <b>'+escapeHtml(item.variant_label||item.variant_sku||"Variante")+'</b></p>':'')+(item.featured?'<span class="market-featured-label">À la une</span>':'')+'<p>'+escapeHtml(item.public_description||item.category||"Produit disponible")+' · '+escapeHtml(stock)+' disponible(s)</p><div class="price">'+money(price)+'</div><a class="product-shop" href="'+shopUrl(item.shop_slug||"")+'">'+escapeHtml(item.shop_name||"Voir la boutique")+' ↗</a><button class="add-cart" type="button" data-add-cart="'+key+'">Ajouter au panier</button></div></article>';}
-function bindAddButtons(){document.querySelectorAll("[data-add-cart]").forEach(button=>button.addEventListener("click",()=>addToCart(button.dataset.addCart)));}
+function bindAddButtons(){document.querySelectorAll("[data-add-cart]").forEach(button=>button.onclick=()=>addToCart(button.dataset.addCart));}
 function addToCart(key){const item=productCache.get(String(key));if(!item)return;const listingId=Number(item.id??item.listing_id),variantId=Number(item.variant_id)||0,current=cart.find(x=>cartKey(x.listingId,x.variantId)===cartKey(listingId,variantId));if(current)current.quantity=Math.min(100,current.quantity+1);else cart.push({listingId,variantId:variantId||null,quantity:1,title:item.title,variantLabel:item.variant_label||"",price:variantId?(item.variant_price_gnf??item.price_gnf):item.price_gnf,shopName:item.shop_name});saveCart();renderCart();$("marketStatus").textContent="Produit ajouté au panier.";}
 function renderCart(){
  const count=cart.reduce((sum,item)=>sum+Number(item.quantity||0),0);
@@ -120,7 +120,21 @@ function renderCart(){
 }
 function changeQuantity(key,delta){const item=cart.find(x=>cartKey(x.listingId,x.variantId)===key);if(!item)return;item.quantity+=delta;if(item.quantity<1)cart=cart.filter(x=>x!==item);if(item.quantity>100)item.quantity=100;saveCart();renderCart();}
 async function loadShops(){const data=await getJson("/api/market/shops");$("shops").innerHTML=data.shops.length?data.shops.map(shopCard).join(""):'<p class="muted">Aucune boutique publique pour le moment.</p>';$("shopCount").textContent=data.shops.length+" boutique(s)";}
-async function loadListings(params={}){const query=new URLSearchParams({q:params.q||"",sector:params.sector||"",city:params.city||"",limit:"60"});const data=await getJson("/api/market/listings?"+query.toString());$("listings").innerHTML=data.listings.length?data.listings.map(productCard).join(""):'<p class="muted">Aucun produit publié ne correspond à cette recherche.</p>';$("listingCount").textContent=data.listings.length+" résultat(s)";bindAddButtons();renderCart();}
+let listingParams={},listingOffset=0,listingRequest=0;
+async function loadListings(params={},more=false){
+ if(!more){listingParams=params;listingOffset=0;}
+ const request=++listingRequest,query=new URLSearchParams({q:listingParams.q||"",sector:listingParams.sector||"",city:listingParams.city||"",limit:"60",offset:String(listingOffset)});
+ const data=await getJson("/api/market/listings?"+query.toString());
+ if(request!==listingRequest)return;
+ const root=$("listings"),html=data.listings.map(productCard).join("");
+ if(more)root.insertAdjacentHTML("beforeend",html);else root.innerHTML=html||'<p class="muted">Aucun produit publié ne correspond à cette recherche.</p>';
+ listingOffset+=data.listings.length;
+ let button=$("moreListings");
+ if(!button){button=document.createElement("button");button.id="moreListings";button.type="button";button.className="add-cart";button.textContent="Voir plus de produits";root.after(button);button.addEventListener("click",async()=>{button.disabled=true;try{await loadListings({},true);}catch(error){$("marketStatus").textContent=error.message;}finally{button.disabled=false;}});}
+ button.hidden=data.listings.length<60;
+ $("listingCount").textContent=listingOffset+" résultat(s)"+(button.hidden?"":" affichés");
+ bindAddButtons();renderCart();
+}
 function renderStorefrontHeader(shop){
   [document.querySelector(".hero"),document.querySelector(".market-benefits"),$("categories"),$("shopSection")].forEach(el=>{if(el)el.hidden=true;});
   let panel=$("publicStorefront");
