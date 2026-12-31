@@ -1024,7 +1024,7 @@ app.get("/api/market/shops", async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT s.slug, COALESCE(NULLIF(s.display_name,''),c.name) AS name,
-             s.description,s.city,s.public_address,s.delivery_available,s.pickup_available,
+             s.description,s.city,s.public_address,s.logo_url,s.cover_url,s.delivery_available,s.pickup_available,
              c.business_type,
              COUNT(DISTINCT p.id)::int AS published_products
       FROM company_storefronts s
@@ -1051,7 +1051,7 @@ app.get("/api/market/shops/:slug", async (req,res) => {
   try {
     const result=await pool.query(`
       SELECT s.company_id,s.slug,COALESCE(NULLIF(s.display_name,''),c.name) AS name,
-             s.description,s.contact_phone,s.public_address,s.city,
+             s.description,s.contact_phone,s.public_address,s.city,s.logo_url,s.cover_url,
              s.delivery_available,s.pickup_available,c.business_type
       FROM company_storefronts s
       JOIN companies c ON c.id=s.company_id AND c.status='active'
@@ -1226,14 +1226,14 @@ app.put("/api/market/manage/storefront", requirePermission("market.manage"), asy
   if(!/^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])$/.test(slug))return res.status(400).json({error:"Identifiant public invalide : utilisez 3 à 80 caractères, lettres sans accents, chiffres et tirets."});
   try {
     const result=await pool.query(`
-      INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      INSERT INTO company_storefronts(company_id,slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available,logo_url,cover_url)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
       ON CONFLICT(company_id) DO UPDATE SET slug=EXCLUDED.slug,public_enabled=EXCLUDED.public_enabled,
         display_name=EXCLUDED.display_name,description=EXCLUDED.description,contact_phone=EXCLUDED.contact_phone,
         public_address=EXCLUDED.public_address,city=EXCLUDED.city,delivery_available=EXCLUDED.delivery_available,
-        pickup_available=EXCLUDED.pickup_available,updated_at=NOW()
-      RETURNING slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available
-    `,[cid,slug,enabled,displayName,description,phone,address,city,body.deliveryAvailable===true,body.pickupAvailable!==false]);
+        pickup_available=EXCLUDED.pickup_available,logo_url=EXCLUDED.logo_url,cover_url=EXCLUDED.cover_url,updated_at=NOW()
+      RETURNING slug,public_enabled,display_name,description,contact_phone,public_address,city,delivery_available,pickup_available,logo_url,cover_url
+    `,[cid,slug,enabled,displayName,description,phone,address,city,body.deliveryAvailable===true,body.pickupAvailable!==false,logoUrl,coverUrl]);
     res.set("Cache-Control","no-store");
     res.json({storefront:result.rows[0]});
   } catch(error) {
