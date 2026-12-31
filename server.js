@@ -3077,7 +3077,7 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
        FROM purchase_items pi JOIN products p ON p.id=pi.product_id AND p.company_id=pi.company_id
        WHERE pi.id=$1 AND pi.purchase_id=$2 AND pi.company_id=$3 AND p.deleted_at IS NULL FOR UPDATE OF pi,p`,[itemId,purchaseId,cid]);
      if(!item.rowCount)throw new Error('Un article de cet achat est introuvable ou n’est plus actif.');
-     const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received),factor=Number(line.unit_factor||1),stockQuantity=quantity*factor,baseCost=Math.round(Number(line.unit_cost||0)/factor);
+     const line=item.rows[0],remaining=Number(line.quantity)-Number(line.quantity_received),factor=Number(line.unit_factor||1),stockQuantity=quantity*factor,baseCost=Math.round(Number(line.unit_cost||0)/factor);if(line.variant_id){const variant=await c.query('SELECT id FROM product_variants WHERE id=$1 AND company_id=$2 AND product_id=$3 FOR UPDATE',[line.variant_id,cid,line.product_id]);if(!variant.rowCount)throw new Error('La variante de cet achat est introuvable. Corrigez la fiche produit avant la réception.');}
      if(quantity>remaining)throw new Error(`Quantité trop élevée pour ${line.product_name}. Il reste ${remaining} unité(s) à réceptionner.`);
      if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0||stockQuantity>2147483647)throw new Error('Quantité convertie invalide.');
      const lotReference=reference||purchase.rows[0].reference||('Achat #'+purchaseId);
