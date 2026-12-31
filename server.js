@@ -3163,19 +3163,24 @@ app.post('/api/invoices/:id/payments',requirePermission('invoices.pay'),async(re
 app.get('/api/cash/current',requirePermission('cash.view'),async(req,res)=>{const r=await pool.query(`SELECT * FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1`,[companyId(req)]);res.json(r.rows[0]||null)});
 app.post('/api/cash/open',requirePermission('cash.manage'),async(req,res)=>{const amount=Number(req.body.openingAmount??0);if(!Number.isSafeInteger(amount)||amount<0||amount>999999999999)return res.status(400).json({error:'Le solde initial doit être un montant entier positif ou nul dans la limite autorisée.'});const c=await pool.connect();try{await c.query('BEGIN');const cid=companyId(req);await c.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[cid]);const exists=await c.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL FOR UPDATE',[cid]);if(exists.rowCount)throw new Error('Une caisse est déjà ouverte.');const r=await c.query('INSERT INTO cash_sessions(company_id,opened_by,opening_amount) VALUES($1,$2,$3) RETURNING *',[companyId(req),req.session.user.id,amount]);await c.query('COMMIT');res.status(201).json(r.rows[0]);}catch(e){await c.query('ROLLBACK');res.status(409).json({error:e.message});}finally{c.release()}});
 app.post('/api/cash/movements',requirePermission('cash.manage'),async(req,res)=>{
- const {type,label,amount}=req.body||{},n=Number(amount);
+ const {type,label,amount}=req.body||{},n=Number(amount),requestKey=String(req.body?.requestKey||'').trim();
  if(!['in','out'].includes(type)||!String(label||'').trim()||String(label).length>160||!Number.isSafeInteger(n)||n<=0||n>999999999999)
    return res.status(400).json({error:'Type, libellé (160 caractères maximum) et montant entier positif obligatoires.'});
+ if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de requête invalide. Actualisez le formulaire et réessayez.'});
+ const payload={type,label:String(label).trim(),amount:n};
  const client=await pool.connect();
  try{
    await client.query('BEGIN');
    const cid=companyId(req);
+   const claim=await claimFinancialOperation(client,cid,requestKey,'cash.movement',payload);
+   if(claim.duplicate){await client.query('COMMIT');return res.status(200).json({...claim.result,duplicate:true});}
    const till=await client.query('SELECT id FROM cash_sessions WHERE company_id=$1 AND closed_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',[cid]);
    if(!till.rowCount)throw new Error('Ouvrez la caisse avant de saisir un mouvement.');
    const result=await client.query('INSERT INTO cash_movements(company_id,cash_session_id,movement_type,label,amount,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
      [cid,till.rows[0].id,type,String(label).trim(),n,req.session.user.id]);
+   await completeFinancialOperation(client,claim.id,result.rows[0]);
    await client.query('COMMIT');res.status(201).json(result.rows[0]);
- }catch(error){await client.query('ROLLBACK').catch(()=>{});res.status(409).json({error:error.message||'Impossible de saisir le mouvement.'});}
+ }catch(error){await client.query('ROLLBACK').catch(()=>{});res.status(error.status||409).json({error:error.message||'Impossible de saisir le mouvement.'});}
  finally{client.release();}
 });
 app.get('/api/cash/summary',requirePermission('cash.view'),async(req,res)=>{
