@@ -83,21 +83,47 @@ jobs:
           CREATE INDEX capacity_products_company_id_id_idx ON capacity_products(company_id, id);
           ANALYZE capacity_products;
           SQL
-          psql -v ON_ERROR_STOP=1 -c "SELECT company_id, count(*) AS produits FROM capacity_products GROUP BY company_id ORDER BY company_id;"
-          psql -v ON_ERROR_STOP=1 -c "SELECT pg_size_pretty(pg_total_relation_size('capacity_products')) AS taille_totale;"
-      - name: Mesurer les lectures concurrentes
+          {
+            echo "=== Volume par entreprise ==="
+            psql -v ON_ERROR_STOP=1 -c "SELECT company_id, count(*) AS produits FROM capacity_products GROUP BY company_id ORDER BY company_id;"
+            echo "=== Taille table + index ==="
+            psql -v ON_ERROR_STOP=1 -c "SELECT pg_size_pretty(pg_total_relation_size('capacity_products')) AS taille_totale;"
+            echo "=== Plan de lecture paginée ==="
+            psql -v ON_ERROR_STOP=1 -c "EXPLAIN SELECT id, product_code, product_name, stock, sale_price FROM capacity_products WHERE company_id = 1 ORDER BY id LIMIT 50;"
+          } | tee capacity-results.txt
+      - name: Mesurer la lecture paginée indexée
         env:
           CLIENTS: ${{ inputs.clients }}
         run: |
           set -euo pipefail
           case "$CLIENTS" in 10|25|50|80) ;; *) echo "Nombre de clients invalide"; exit 1;; esac
-          cat > /tmp/capacity-read.sql <<'SQL'
-          SELECT count(*), coalesce(sum(stock), 0)
+          cat > /tmp/capacity-page.sql <<'SQL'
+          SELECT id, product_code, product_name, stock, sale_price
           FROM capacity_products
           WHERE company_id = 1 + floor(random() * (SELECT max(company_id) FROM capacity_products))::integer
-            AND id > 0;
+          ORDER BY id
+          LIMIT 50;
           SQL
-          pgbench -n -c "$CLIENTS" -j 4 -T 60 -P 10 -f /tmp/capacity-read.sql capacity_test | tee capacity-results.txt
+          {
+            echo "=== Lecture paginée : 30 secondes, $CLIENTS clients ==="
+            pgbench -n -c "$CLIENTS" -j 4 -T 30 -P 10 -f /tmp/capacity-page.sql capacity_test
+          } 2>&1 | tee -a capacity-results.txt
+      - name: Mesurer l'agrégation par entreprise
+        env:
+          CLIENTS: ${{ inputs.clients }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/capacity-summary.sql <<'SQL'
+          SELECT count(*), coalesce(sum(stock), 0)
+          FROM capacity_products
+          WHERE company_id = 1 + floor(random() * (SELECT max(company_id) FROM capacity_products))::integer;
+          SQL
+          {
+            echo "=== Agrégation complète : 30 secondes, $CLIENTS clients ==="
+            pgbench -n -c "$CLIENTS" -j 4 -T 30 -P 10 -f /tmp/capacity-summary.sql capacity_test
+            echo "=== Statistiques PostgreSQL ==="
+            psql -v ON_ERROR_STOP=1 -c "SELECT blks_hit, blks_read, round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2) AS cache_hit_pct FROM pg_stat_database WHERE datname = current_database();"
+          } 2>&1 | tee -a capacity-results.txt
       - name: Archiver les résultats
         if: always()
         uses: actions/upload-artifact@v4
