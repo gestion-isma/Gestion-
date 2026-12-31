@@ -13,6 +13,12 @@ const sectorLogos = { food_retail: "food", fashion: "fashion", electronics: "ele
 const sectorKeys = Object.keys(sectorLogos);
 const active = ["general","food_retail","fashion","electronics","cosmetics","automotive","construction","furniture"];
 const checks = [
+  ["emballages du produit activables par cases à cocher", html.includes('name="packagingEnabled"') && html.includes('value="carton"') && html.includes('value="sachet"') && html.includes('value="custom"')],
+  ["contenu d’un emballage défini par rapport à l’emballage inférieur", html.includes('name="packagingParent-carton"') && html.includes('name="packagingParent-sachet"') && app.includes("quantityInParent") && app.includes("parentLabel")],
+  ["conversion hiérarchique calcule les pièces par carton", app.includes("function factorFor(code)") && app.includes("const total=node.quantity*parentFactor")],
+  ["les cycles de conditionnement sont refusés", app.includes("visiting.has(code)") && app.includes("Les emballages se renvoient les uns aux autres")],
+  ["les champs de quantité apparaissent au cochage", app.includes("input[name=\"packagingEnabled\"]") && app.includes("wrap.classList.toggle('hidden',!check.checked)")],
+
   ["enregistrement produit et variantes dans une transaction unique", server.includes('app.post("/api/products/save"') && server.includes("Impossible d’enregistrer le produit et ses variantes.")],
   ["prix et seuils validés en nombres entiers GNF", server.includes("Le seuil et les prix doivent être des nombres entiers positifs ou nuls (GNF sans décimales).")],
   ["retrait d’une variante avec stock empêché", server.includes("Impossible de retirer une variante qui possède encore du stock.")],
@@ -58,7 +64,7 @@ const checks = [
   ["suivi des lots et de péremption activé par défaut pour alimentation, cosmétique et supermarché", fields.includes('["food_retail","cosmetics","supermarket"].includes(sector)?{batch_tracking:true,expiry_tracking:true}') && app.includes("defaultProductSectorAttributes")],
   ["formulaire produit affiche et applique les modèles de conditionnement", html.includes('id="productUnitSuggestions"') && app.includes('renderProductUnitSuggestions?.($("#productUnitSuggestions")')],
   ["cache PWA renouvelé pour les nouveaux modèles de conditionnement", fs.readFileSync("public/sw.js","utf8").includes('const CACHE_PREFIX = "ismaglobal-shell-"') && /const CACHE_NAME = CACHE_PREFIX \+ "v\d+"/.test(fs.readFileSync("public/sw.js","utf8"))],
-  ["historique des lots affiche la quantité saisie et sa conversion en unité de référence", app.includes("Réception : '") && app.includes("l.entered_quantity??l.quantity_received") && html.includes("Disponible / reçu (unité de référence)")],
+  ["historique des lots affiche la quantité saisie et sa conversion en unité de référence", app.includes("Réception : '") && app.includes("l.entered_quantity??l.quantity_received") && html.includes("Disponible / reçu (unité de base)")],
   ["réceptions de stock converties en unité de référence", server.includes("const stockQuantity=quantity*unit.factor") && server.includes("entered_quantity,unit_code,unit_factor")],
   ["achats fournisseurs et réceptions convertis", server.includes("const unit=resolveProductUnit(product,it.unitCode)") && server.includes("quantity*factor") && app.includes("purchase-unit") && unitFollowupMigration.includes("purchase_items") && unitFollowupMigration.includes("unit_factor")],
   ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty, line.unit.label, line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
