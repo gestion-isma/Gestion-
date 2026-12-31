@@ -206,3 +206,59 @@ body.is-storefront .market-side-link[data-market-side="categories"],body.is-stor
     transform:none;
   }
 }
+
+
+/* Finition mobile : bouton compact, en-tête dégagé et pied de page pleine largeur. */
+@media(max-width:760px){
+  .market-header{
+    padding-left:68px!important;
+    padding-right:max(14px,env(safe-area-inset-right))!important;
+    min-width:0;
+  }
+  .market-menu-toggle,
+  body.market-menu-open .market-menu-toggle{
+    position:fixed;
+    top:max(10px,env(safe-area-inset-top));
+    left:max(10px,env(safe-area-inset-left));
+    right:auto;
+    bottom:auto;
+    width:44px;
+    min-width:44px;
+    height:44px;
+    min-height:44px;
+    padding:0;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:0;
+    border-radius:12px;
+    font-size:0;
+    line-height:1;
+    box-shadow:0 3px 12px #0d263f30;
+    transform:none;
+  }
+  .market-menu-toggle span{display:none}
+  body>footer{
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:flex-start!important;
+    justify-content:flex-start!important;
+    gap:14px!important;
+    width:100%!important;
+    max-width:100%!important;
+    margin:0!important;
+    padding:24px 18px calc(24px + env(safe-area-inset-bottom))!important;
+    overflow:hidden;
+  }
+  body>footer .slogan-lockup{align-items:flex-start;text-align:left}
+  body>footer>div{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:10px 16px;
+    width:100%;
+    min-width:0;
+  }
+  body>footer>div a{white-space:normal;overflow-wrap:anywhere}
+  body>footer small{display:block;max-width:100%;line-height:1.5;overflow-wrap:anywhere}
+}
