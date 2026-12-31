@@ -2779,7 +2779,7 @@ app.get('/api/expenses', requirePermission('expenses.view'), async (req,res) => 
 app.post('/api/expenses',requirePermission('expenses.manage'),async(req,res)=>{
  const {label,amount,category,note}=req.body||{},n=Number(amount),paymentMethod=String(req.body?.paymentMethod||'Espèces'),requestKey=String(req.body?.requestKey||'').trim();
  const allowed=['Espèces','Orange Money','MTN Mobile Money','Visa','Mastercard','Virement','Autre'];
- if(!String(label||'').trim()||!Number.isInteger(n)||n<=0||!allowed.includes(paymentMethod))return res.status(400).json({error:'Libellé, montant entier positif et mode de paiement valides obligatoires.'});
+ if(!String(label||'').trim()||!Number.isSafeInteger(n)||n<=0||n>999999999999||!allowed.includes(paymentMethod))return res.status(400).json({error:'Libellé, montant entier positif et mode de paiement valides obligatoires.'});
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de requête invalide. Actualisez le formulaire et réessayez.'});
  const payload={label:String(label).trim(),amount:n,category:String(category||'Autre'),note:String(note||''),paymentMethod};
  const c=await pool.connect();
