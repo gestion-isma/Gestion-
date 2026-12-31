@@ -758,6 +758,34 @@ async function main() {
   check("la vitrine individuelle B est accessible sans compte",publicShopB.status,200);
   check("la vitrine A ne montre que les produits de A",publicShopA.data.products.some(x=>Number(x.listing_id)===Number(marketListingA.rows[0].id))&&!publicShopA.data.products.some(x=>Number(x.listing_id)===Number(marketListingB.rows[0].id)),true);
   check("la vitrine B ne montre que les produits de B",publicShopB.data.products.some(x=>Number(x.listing_id)===Number(marketListingB.rows[0].id))&&!publicShopB.data.products.some(x=>Number(x.listing_id)===Number(marketListingA.rows[0].id)),true);
+  const marketManageA=await request("/api/market/manage",{cookie:ownerCookie});
+  const marketManageB=await request("/api/market/manage",{cookie:ownerBCookie});
+  check("la gestion MARKET A charge son espace privé",marketManageA.status,200);
+  check("la gestion MARKET B charge son espace privé",marketManageB.status,200);
+  assert.ok(marketManageA.data.products.some(x=>Number(x.id)===Number(productA.rows[0].id)));
+  assert.ok(!marketManageA.data.products.some(x=>Number(x.id)===Number(productB.rows[0].id)),
+    "La gestion A ne doit pas lister les produits de B.");
+  assert.ok(marketManageB.data.products.some(x=>Number(x.id)===Number(productB.rows[0].id)));
+  assert.ok(!marketManageB.data.products.some(x=>Number(x.id)===Number(productA.rows[0].id)),
+    "La gestion B ne doit pas lister les produits de A.");
+  const foreignListingUpdate=await request("/api/market/manage/listings/"+productB.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:"Modification interdite par A",description:"Test isolation",category:"Test",priceGnf:1,publish:false
+  }});
+  check("A ne peut pas modifier la publication du produit de B",foreignListingUpdate.status,404);
+  const foreignListingAfter=await pool.query("SELECT public_title,public_price_gnf,public_enabled FROM market_listings WHERE company_id=$1 AND product_id=$2",
+    [companyB.id,productB.rows[0].id]);
+  assert.equal(foreignListingAfter.rowCount,1);
+  assert.equal(foreignListingAfter.rows[0].public_title,base+" produit B",
+    "Une tentative de modification par A ne doit pas changer le titre publié par B.");
+  assert.equal(Number(foreignListingAfter.rows[0].public_price_gnf),25000);
+  assert.equal(foreignListingAfter.rows[0].public_enabled,true);
+  const ownListingUpdate=await request("/api/market/manage/listings/"+productA.rows[0].id,{cookie:ownerCookie,method:"PUT",body:{
+    title:base+" produit A modifié",description:"Publication propre à A",category:"Test",priceGnf:12500,publish:true
+  }});
+  check("A peut modifier sa propre publication",ownListingUpdate.status,200);
+  const ownListingAfter=await pool.query("SELECT public_title FROM market_listings WHERE company_id=$1 AND product_id=$2",
+    [companyA.id,productA.rows[0].id]);
+  assert.equal(ownListingAfter.rows[0].public_title,base+" produit A modifié");
   check("la boîte de commandes privée reste protégée sans connexion",(await request("/api/market/manage/orders")).status,401);
   assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingA.rows[0].id)));
   assert.ok(publicListings.data.listings.some(x=>Number(x.id)===Number(marketListingB.rows[0].id)));
