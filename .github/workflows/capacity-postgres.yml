@@ -162,8 +162,8 @@ jobs:
           cat > /tmp/capacity-stock.sql <<'SQL'
           SELECT capacity_apply_stock(
             1, 1,
-            'load-' || :client_id || '-' || :random,
-            CASE WHEN :random <= 70 THEN -1 WHEN :random <= 95 THEN 10 ELSE 1 END
+            'load-' || :client_id || '-' || txid_current(),
+            CASE WHEN random(1,100) <= 70 THEN -1 WHEN random(1,100) <= 95 THEN 10 ELSE 1 END
           );
           SQL
           {
