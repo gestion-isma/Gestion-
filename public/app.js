@@ -599,6 +599,16 @@ function renderProductUnitConfig(form,config){
   if(checkbox.value==='custom'&&form.elements.packagingCustomLabel){form.elements.packagingCustomLabel.disabled=!unit;form.elements.packagingCustomLabel.value=custom?.label||'';}
  }
 }
+document.addEventListener('change',event=>{
+ const checkbox=event.target.closest('input[name="packagingEnabled"]');
+ if(!checkbox)return;
+ const row=checkbox.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
+ if(wrap)wrap.classList.toggle('hidden',!checkbox.checked);
+ row?.querySelectorAll('input:not([type="checkbox"])').forEach(input=>{
+  input.disabled=!checkbox.checked;
+  if(!checkbox.checked)input.value='';
+ });
+});
 const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:false,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
  const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{})};
