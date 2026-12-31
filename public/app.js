@@ -572,7 +572,7 @@ function selectedUnit(select,p){
 }
 function readProductUnitConfig(form){
  const value=name=>String(form.elements[name]?.value||'').trim();
- const slug=s=>s.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'unite';
+ const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'unite';
  const baseLabel=value('baseUnitLabel')||'Unité',baseCode='base-'+slug(baseLabel),additionalUnits=[],seen=new Set([baseLabel.toLowerCase()]);
  for(const checkbox of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
   const code=checkbox.value,label=code==='custom'?value('packagingCustomLabel'):({carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'}[code]||code);
