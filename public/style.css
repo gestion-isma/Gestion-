@@ -1860,3 +1860,15 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
 #productsPage .catalog-table-variants .catalog-variant-chip img,#productsPage .catalog-table-variants .catalog-variant-placeholder{width:24px;height:24px;flex-basis:24px}
 #productsPage .catalog-table-variants .catalog-variant-chip b{font-size:9px}
 #productsPage .catalog-table-variants .catalog-variant-chip small{font-size:8px}
+
+/* Fiche produit simplifiée : les options avancées restent accessibles à la demande. */
+#productForm .product-core-fields{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:14px}
+#productForm .product-core-fields label{font-weight:650}
+#productForm .product-extra-panel{margin:12px 0;border:1px solid #d9e2ec;border-radius:12px;background:#f8fafc;overflow:hidden}
+#productForm .product-extra-panel>summary{list-style:none;cursor:pointer;padding:13px 15px;color:#17466f;font-weight:650;background:#f1f6fb;user-select:none}
+#productForm .product-extra-panel>summary::-webkit-details-marker{display:none}
+#productForm .product-extra-panel>summary::after{content:"＋";float:right;font-weight:700}
+#productForm .product-extra-panel[open]>summary::after{content:"−"}
+#productForm .product-extra-panel>.form-grid,#productForm .product-extra-panel>.unit-config-card,#productForm .product-extra-panel>.variant-editor{padding:14px}
+#productForm .product-images-section{margin:14px 0}
+@media(max-width:600px){#productForm .product-core-fields{grid-template-columns:1fr}#productForm .product-extra-panel>summary{padding:14px;font-size:14px}}
