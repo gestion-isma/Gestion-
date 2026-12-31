@@ -349,7 +349,7 @@ async function main() {
   assert.equal(Number(concurrentReceiptStockAfter.rows[0].stock),Number(concurrentReceiptStockBefore.rows[0].stock)+7,"Les deux réceptions doivent additionner exactement leurs quantités.");
   const concurrentReceiptLine=await pool.query("SELECT quantity_received FROM purchase_items WHERE id=$1 AND company_id=$2",[concurrentReceiptItem.rows[0].id,companyA.id]);
   assert.equal(Number(concurrentReceiptLine.rows[0].quantity_received),7,"La quantité reçue doit refléter les deux opérations concurrentes.");
-  const concurrentReceiptMovements=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND note LIKE $3",[companyA.id,productC.rows[0].id,"%PUR-CONCURRENT-RECEIPT%"]);
+  const concurrentReceiptMovements=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND note LIKE $3",[companyA.id,productC.rows[0].id,"%BL-CONCURRENT-%"]);
   assert.equal(concurrentReceiptMovements.rows[0].n,2,"Chaque réception doit créer exactement son mouvement.");
   console.log("OK — deux utilisateurs réceptionnent simultanément le même achat sans perte de quantité.");
 
