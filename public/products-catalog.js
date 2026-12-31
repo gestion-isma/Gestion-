@@ -25,6 +25,7 @@
   function renderCatalog() {
     const root = $catalog("#productsBody");
     if (!root) return;
+    root.setAttribute("aria-busy", "false");
     const query = ($catalog("#productSearch")?.value || "").trim().toLocaleLowerCase("fr");
     const all = currentProducts();
     const filtered = all.filter((p) => {
