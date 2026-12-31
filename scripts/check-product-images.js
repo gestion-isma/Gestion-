@@ -15,7 +15,7 @@ const checks = [
   ["API d’ajout, lecture, suppression et photo principale", server.includes('app.post("/api/products/:id/images"') && server.includes('app.get("/api/products/:id/images"') && server.includes('app.delete("/api/products/:id/images/:imageId"') && server.includes('app.put("/api/products/:id/images/:imageId/primary"')],
   ["photos visibles dans le catalogue", server.includes("AS primary_image_id") && app.includes("product-thumb")],
   ["sélection multiple et aperçu optimisé", html.includes('id="productImageFiles"') && html.includes('id="productImagePreviews"') && app.includes("compressImageFile(file,1200,450*1024)")],
-  ["photos ajoutées après enregistrement du produit", app.includes("selectedProductImages})") && app.includes("/images`,{method:\"POST\"")],
+  ["photos ajoutées après enregistrement du produit", app.includes("selectedProductImages})") && app.includes('"/images",{method:"POST"')],
   ["un échec photo conserve le formulaire et les images pour une nouvelle tentative", app.includes("form.elements.id.value=saved.id") && app.includes("Vos photos restent dans le formulaire") && app.includes("selectedProductImages=[];")],
   ["le catalogue affiche les photos des variantes enregistrées", app.includes("product-variant-previews") && app.includes("/variants/'+v.id+'/image") && app.includes("v.image_id")],
   ["styles adaptés aux téléphones et cache PWA renouvelé", css.includes(".product-image-previews") && sw.includes('const CACHE_PREFIX = "ismaglobal-shell-"') && /const CACHE_NAME = CACHE_PREFIX \+ "v\d+"/.test(sw)]
