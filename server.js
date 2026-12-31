@@ -1038,7 +1038,7 @@ app.get("/api/market/shops", async (req, res) => {
       LEFT JOIN products p ON p.id=l.product_id AND p.company_id=l.company_id AND p.deleted_at IS NULL AND ((p.stock>0 AND NOT EXISTS (SELECT 1 FROM product_variants vx WHERE vx.company_id=p.company_id AND vx.product_id=p.id AND vx.active=TRUE)) OR EXISTS (SELECT 1 FROM market_listing_variants mlv JOIN product_variants v ON v.id=mlv.variant_id AND v.company_id=mlv.company_id WHERE mlv.company_id=l.company_id AND mlv.listing_id=l.id AND mlv.public_enabled=TRUE AND v.active=TRUE AND v.stock>0))
       WHERE s.public_enabled=TRUE
       GROUP BY s.company_id,s.slug,s.display_name,c.name,s.description,s.city,
-               s.public_address,s.delivery_available,s.pickup_available,c.business_type
+               s.public_address,s.logo_url,s.cover_url,s.delivery_available,s.pickup_available,c.business_type
       ORDER BY name
       LIMIT 100
     `);
