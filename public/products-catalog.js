@@ -47,45 +47,31 @@
     if (alerts) alerts.textContent = number(lowStock);
     if (shown) shown.textContent = filtered.length + " résultat(s)";
 
-    root.innerHTML = filtered.map((p) => {
-      const variants = Array.isArray(p.variants) ? p.variants : [];
-      const baseUnit = p.attributes?.unitConfig?.baseUnit?.label || "unité";
-      const mainImage = p.primary_image_id
-        ? '<img class="catalog-product-image" src="/api/products/' + encodeURIComponent(p.id) + '/images/' + encodeURIComponent(p.primary_image_id) + '" alt="Photo de ' + safe(p.name) + '" loading="lazy">'
-        : '<div class="catalog-product-image catalog-image-empty" aria-label="Aucune photo">IMG</div>';
-      const variantCards = variants.map((v) =>
-        '<div class="catalog-variant-chip">' +
-          (v.image_id
-            ? '<img src="/api/products/' + encodeURIComponent(p.id) + '/variants/' + encodeURIComponent(v.id) + '/image" alt="' + safe(v.label) + '" loading="lazy">'
-            : '<span class="catalog-variant-placeholder">IMG</span>') +
-          '<span><b>' + safe(v.label || "Variante") + '</b><small>' + safe(v.sku || "Sans référence") + ' · ' + number(v.stock) + ' ' + safe(baseUnit) + '</small></span>' +
-        '</div>'
-      ).join("");
-      const attrs = Object.entries(p.attributes || {})
-        .filter(([key, value]) => !["unitConfig", "productInfo"].includes(key) && value !== "" && value !== null && value !== false)
-        .slice(0, 3)
-        .map(([key, value]) => safe(key.replaceAll("_", " ")) + " : " + safe(value === true ? "Oui" : value))
-        .join(" · ");
-      const stock = Math.max(0, Number(p.stock) || 0);
-      const minimum = Math.max(0, Number(p.min_stock ?? 5) || 0);
-      const low = stock <= minimum;
-      return '<article class="catalog-product-card">' +
-        '<div class="catalog-product-main">' + mainImage +
-          '<div class="catalog-product-identity"><span class="catalog-category">' + safe(p.category || "Sans catégorie") + '</span>' +
-            '<h3>' + safe(p.name || "Produit sans nom") + '</h3>' +
-            '<p>Code : <b>' + safe(p.product_code || "—") + '</b> · Référence : ' + safe(p.sku || p.barcode || "—") + '</p>' +
-            (attrs ? '<small class="catalog-attributes">' + attrs + '</small>' : '') +
-          '</div>' +
-        '</div>' +
-        '<div class="catalog-product-metrics">' +
-          '<div><small>Stock actuel</small><b>' + number(stock) + ' ' + safe(baseUnit) + '</b><em class="' + (low ? "catalog-low" : "catalog-ok") + '">' + (low ? "Seuil atteint" : "Stock disponible") + ' · seuil ' + number(minimum) + '</em></div>' +
-          '<div><small>Prix d’achat</small><b>' + currency(p.purchase_price || 0) + '</b></div>' +
-          '<div><small>Prix de vente</small><b>' + currency(p.suggested_price || 0) + '</b></div>' +
-        '</div>' +
-        (variantCards ? '<div class="catalog-variants"><small>Variantes et déclinaisons</small><div>' + variantCards + '</div></div>' : '') +
-        '<div class="catalog-product-actions"><button type="button" class="secondary small" data-edit="' + safe(p.id) + '">Modifier la fiche</button><button type="button" class="danger small" data-delete="' + safe(p.id) + '">Mettre à la corbeille</button></div>' +
-      '</article>';
-    }).join("");
+    root.innerHTML = '<div class="catalog-table-wrap"><table class="catalog-table"><thead><tr><th>Photo</th><th>Produit</th><th>Référence</th><th>Prix d’achat</th><th>Prix de vente</th><th>Stock</th><th>Actions</th></tr></thead><tbody>' +
+      filtered.map((p) => {
+        const variants = Array.isArray(p.variants) ? p.variants : [];
+        const baseUnit = p.attributes?.unitConfig?.baseUnit?.label || "unité";
+        const image = p.primary_image_id
+          ? '<img class="catalog-table-image" src="/api/products/' + encodeURIComponent(p.id) + '/images/' + encodeURIComponent(p.primary_image_id) + '" alt="Photo de ' + safe(p.name) + '" loading="lazy">'
+          : '<span class="catalog-table-image catalog-image-empty" aria-label="Aucune photo">—</span>';
+        const stock = Math.max(0, Number(p.stock) || 0);
+        const minimum = Math.max(0, Number(p.min_stock ?? 5) || 0);
+        const low = stock <= minimum;
+        const reference = p.sku || p.barcode || p.product_code || "—";
+        const variantSummary = variants.length
+          ? '<small class="catalog-table-variants">' + variants.length + ' variante(s)</small>'
+          : '';
+        return '<tr>' +
+          '<td class="catalog-table-photo">' + image + '</td>' +
+          '<td class="catalog-table-name"><strong>' + safe(p.name || "Produit sans nom") + '</strong><small>' + safe(p.category || "Sans catégorie") + ' · Code : ' + safe(p.product_code || "—") + '</small>' + variantSummary + '</td>' +
+          '<td>' + safe(reference) + '</td>' +
+          '<td class="catalog-table-number">' + currency(p.purchase_price || 0) + '</td>' +
+          '<td class="catalog-table-number">' + currency(p.suggested_price || 0) + '</td>' +
+          '<td><strong class="catalog-table-stock">' + number(stock) + ' ' + safe(baseUnit) + '</strong><small class="' + (low ? "catalog-low" : "catalog-ok") + '">' + (low ? "Seuil atteint" : "Disponible") + '</small></td>' +
+          '<td class="catalog-table-actions"><button type="button" class="secondary small" data-edit="' + safe(p.id) + '">Modifier</button><button type="button" class="danger small" data-delete="' + safe(p.id) + '">Corbeille</button></td>' +
+        '</tr>';
+      }).join("") +
+      '</tbody></table></div>';
 
     const empty = $catalog("#emptyProducts");
     if (empty) {
