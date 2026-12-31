@@ -91,12 +91,12 @@ if(packagingStart>=0&&packagingEnd>packagingStart){
     const carton=sandbox.result.additionalUnits.find(unit=>unit.label==="Carton");
     const sachet=sandbox.result.additionalUnits.find(unit=>unit.label==="Sachet");
     hierarchicalPackagingWorks=carton?.factor===2000&&carton?.quantityInParent===50&&carton?.parentLabel==="Sachet"&&sachet?.factor===40;
-  }catch(error){hierarchicalPackagingWorks=false;}
+  }catch(error){hierarchicalPackagingWorks=false;console.error('Diagnostic emballages :',error.stack||error);}
   form.elements["packagingParent-sachet"].value="carton";
   try{
     const sandbox={form,result:null};
     vm.runInNewContext(packagingSource+"\nresult=readProductUnitConfig(form);",sandbox);
-  }catch(error){packagingCycleRejected=String(error.message||error).includes("se renvoient");}
+  }catch(error){packagingCycleRejected=String(error.message||error).includes("se renvoient");if(!packagingCycleRejected)console.error('Diagnostic cycle emballages :',error.stack||error);}
 }
 checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierarchicalPackagingWorks]);
 checks.push(["les emballages circulaires sont refusés",packagingCycleRejected]);
