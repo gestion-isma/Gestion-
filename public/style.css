@@ -1881,3 +1881,141 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
 .feature-preferences-grid label{min-height:46px;cursor:pointer}
 #productForm [hidden]{display:none!important}
 @media(max-width:650px){.feature-preferences-card{padding:12px}.feature-preferences-grid{grid-template-columns:1fr}}
+
+
+/* ISMAGLOBAL — système visuel unifié des boutons et commandes */
+:root{
+  --ism-btn-radius:10px;
+  --ism-btn-border:#d5e0ec;
+  --ism-btn-text:#24435f;
+  --ism-btn-shadow:0 2px 5px rgba(20,47,77,.07);
+  --ism-btn-focus:rgba(37,99,235,.22);
+}
+button,
+[role="button"],
+a.button,
+a.btn,
+.btn,
+button.btn{
+  border-radius:var(--ism-btn-radius);
+  border:1px solid var(--ism-btn-border);
+  font-weight:650;
+  letter-spacing:.005em;
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .16s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+button:not(:disabled),
+[role="button"],
+a.button,
+a.btn,
+.btn{
+  cursor:pointer;
+}
+button:hover:not(:disabled),
+[role="button"]:hover,
+a.button:hover,
+a.btn:hover,
+.btn:hover{
+  border-color:#9db7d3;
+  box-shadow:var(--ism-btn-shadow);
+}
+button:active:not(:disabled),
+[role="button"]:active,
+a.button:active,
+a.btn:active,
+.btn:active{
+  transform:translateY(1px);
+  box-shadow:none;
+}
+button:focus-visible,
+[role="button"]:focus-visible,
+a.button:focus-visible,
+a.btn:focus-visible,
+.btn:focus-visible{
+  outline:3px solid var(--ism-btn-focus);
+  outline-offset:2px;
+}
+button:disabled,
+button[aria-disabled="true"],
+.btn:disabled{
+  opacity:.55;
+  cursor:not-allowed;
+  box-shadow:none;
+  transform:none;
+}
+/* Actions principales : bleu propre, contour assorti et contraste constant. */
+button.primary,
+.btn.primary,
+button[type="submit"],
+button.save,
+button.action-primary,
+a.button.primary{
+  border-color:#1d4ed8;
+  box-shadow:0 2px 6px rgba(37,99,235,.16);
+}
+button.primary:hover:not(:disabled),
+.btn.primary:hover,
+button[type="submit"]:hover:not(:disabled),
+button.save:hover:not(:disabled),
+button.action-primary:hover:not(:disabled),
+a.button.primary:hover{
+  border-color:#1e40af;
+  box-shadow:0 4px 11px rgba(37,99,235,.2);
+}
+/* Actions secondaires : fond clair et bordure lisible. */
+button.secondary,
+.btn.secondary,
+button.outline,
+.btn.outline,
+button.ghost,
+.btn.ghost{
+  border:1px solid #cbd8e6;
+  box-shadow:none;
+}
+button.secondary:hover:not(:disabled),
+.btn.secondary:hover,
+button.outline:hover:not(:disabled),
+.btn.outline:hover,
+button.ghost:hover:not(:disabled),
+.btn.ghost:hover{
+  background-color:#f1f6fc;
+  border-color:#91abc7;
+}
+/* Suppression/refus : conserver le rouge sans durcir le contour. */
+button.danger,
+.btn.danger,
+button.delete,
+button.remove{
+  border-color:#efb6b6;
+}
+button.danger:hover:not(:disabled),
+.btn.danger:hover,
+button.delete:hover:not(:disabled),
+button.remove:hover:not(:disabled){
+  border-color:#dc7777;
+  box-shadow:0 3px 9px rgba(185,28,28,.12);
+}
+/* Boutons compacts de tableaux : contours fins, sans agrandir les lignes. */
+table button,
+.table-wrap button,
+.catalog-table button{
+  border-radius:8px;
+  border-width:1px;
+  box-shadow:none;
+}
+@media(max-width:700px){
+  button,[role="button"],a.button,a.btn,.btn{
+    min-height:36px;
+  }
+  button.icon-btn,
+  button.icon-button,
+  .icon-btn,
+  .icon-button{
+    min-width:36px;
+    min-height:36px;
+    padding:7px;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  button,[role="button"],a.button,a.btn,.btn{transition:none}
+}
