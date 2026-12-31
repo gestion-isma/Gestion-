@@ -1,0 +1,87 @@
+name: Test de charge HTTP isolé — 1000 utilisateurs virtuels
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capacity-http-isolated
+  cancel-in-progress: false
+
+jobs:
+  load-test:
+    name: PostgreSQL jetable + application locale + k6
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ismaglobal_test
+          POSTGRES_PASSWORD: test_only_password
+          POSTGRES_DB: ismaglobal_capacity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ismaglobal_test -d ismaglobal_capacity"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://ismaglobal_test:test_only_password@127.0.0.1:5432/ismaglobal_capacity
+      SESSION_SECRET: isolated-capacity-test-secret-not-for-production
+      PORT: 3000
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Créer le schéma PostgreSQL jetable
+        run: npm run migrate
+
+      - name: Démarrer ISMAGLOBAL localement
+        run: |
+          nohup node server.js > /tmp/ismaglobal-capacity.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/health >/dev/null; then
+              echo "Application prête."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/ismaglobal-capacity.log
+          echo "Application non démarrée."
+          exit 1
+
+      - name: Installer k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Charge progressive jusqu'à 1000 VU
+        run: k6 run scripts/capacity-http-k6.js
+        env:
+          LOAD_TEST_BASE_URL: http://127.0.0.1:3000
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: |
+          echo "=== Journaux ISMAGLOBAL ==="
+          tail -n 250 /tmp/ismaglobal-capacity.log || true
+
+      - name: Résumé de portée
+        if: always()
+        run: |
+          echo "Ce test utilise uniquement une base PostgreSQL jetable sur le runner GitHub."
+          echo "Il ne contacte pas Render et ne modifie aucune donnée réelle."
+          echo "Il mesure /health et la réponse de l'API protégée sans session."
+          echo "Il ne valide pas encore 1000 comptes métier connectés ni les écritures de vente/stock."
