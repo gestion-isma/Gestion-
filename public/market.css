@@ -262,3 +262,24 @@ body.is-storefront .market-side-link[data-market-side="categories"],body.is-stor
   body>footer>div a{white-space:normal;overflow-wrap:anywhere}
   body>footer small{display:block;max-width:100%;line-height:1.5;overflow-wrap:anywhere}
 }
+
+
+/* Contraste du bouton Menu : fond bleu plus clair et trois traits blancs. */
+@media(max-width:760px){
+  .market-menu-toggle,
+  body.market-menu-open .market-menu-toggle{
+    background:#28658f!important;
+    color:#fff!important;
+  }
+  .market-menu-toggle .market-menu-icon{
+    display:block!important;
+    color:#fff!important;
+    font-family:Arial,sans-serif;
+    font-size:25px!important;
+    font-weight:700;
+    line-height:1;
+    letter-spacing:-2px;
+    transform:translateY(-1px);
+  }
+  .market-menu-toggle .market-menu-label{display:none!important}
+}
