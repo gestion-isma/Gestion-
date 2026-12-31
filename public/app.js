@@ -572,16 +572,32 @@ function selectedUnit(select,p){
 }
 function readProductUnitConfig(form){
  const value=name=>String(form.elements[name]?.value||'').trim();
- const factor=name=>Number(form.elements[name]?.value||1);
- const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'unite';
- const baseLabel=value('baseUnitLabel')||'Unité',purchaseLabel=value('purchaseUnitLabel')||baseLabel,saleLabel=value('saleUnitLabel')||baseLabel;
- const purchaseFactor=factor('purchaseUnitFactor'),saleFactor=factor('saleUnitFactor');
- if(!Number.isSafeInteger(purchaseFactor)||purchaseFactor<1||!Number.isSafeInteger(saleFactor)||saleFactor<1)throw new Error('Les coefficients des unités doivent être des nombres entiers positifs.');
- const baseCode='base-'+slug(baseLabel),purchaseCode=purchaseLabel.toLowerCase()===baseLabel.toLowerCase()&&purchaseFactor===1?baseCode:'purchase-'+slug(purchaseLabel),saleCode=saleLabel.toLowerCase()===baseLabel.toLowerCase()&&saleFactor===1?baseCode:purchaseLabel.toLowerCase()===saleLabel.toLowerCase()&&purchaseFactor===saleFactor?purchaseCode:'sale-'+slug(saleLabel);const additionalUnits=[];for(const part of value('additionalUnits').split(/[;,\n]+/).map(x=>x.trim()).filter(Boolean)){const match=part.match(/^(.+?)\s*=\s*(\d+)$/);if(!match)throw new Error('Présentez chaque unité supplémentaire sous la forme Carton=24, Sachet=6.');const label=match[1].trim(),factor=Number(match[2]);if(!label||!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Une unité supplémentaire ou son coefficient est invalide.');const known=[{code:baseCode,label:baseLabel,factor:1},{code:purchaseCode,label:purchaseLabel,factor:purchaseFactor},{code:saleCode,label:saleLabel,factor:saleFactor}].find(x=>x.label.toLowerCase()===label.toLowerCase()&&x.factor===factor);additionalUnits.push({code:known?.code||'extra-'+slug(label)+'-'+factor,label,factor});}return {baseUnit:{code:baseCode,label:baseLabel,factor:1},purchaseUnit:{code:purchaseCode,label:purchaseLabel,factor:purchaseFactor},saleUnit:{code:saleCode,label:saleLabel,factor:saleFactor},additionalUnits};
+ const slug=s=>s.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'unite';
+ const baseLabel=value('baseUnitLabel')||'Unité',baseCode='base-'+slug(baseLabel),additionalUnits=[],seen=new Set([baseLabel.toLowerCase()]);
+ for(const checkbox of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
+  const code=checkbox.value,label=code==='custom'?value('packagingCustomLabel'):({carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'}[code]||code);
+  const factor=Number(form.elements['packagingFactor-'+code]?.value);
+  if(!label)throw new Error('Donne un nom à ton autre emballage.');
+  if(seen.has(label.toLowerCase()))throw new Error('Chaque emballage doit avoir un nom différent.');
+  if(!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Indique une quantité entière supérieure à zéro pour « '+label+' ».');
+  seen.add(label.toLowerCase());additionalUnits.push({code:'pack-'+slug(label)+'-'+factor,label,factor});
+ }
+ return {baseUnit:{code:baseCode,label:baseLabel,factor:1},purchaseUnit:{code:baseCode,label:baseLabel,factor:1},saleUnit:{code:baseCode,label:baseLabel,factor:1},additionalUnits};
 }
 function renderProductUnitConfig(form,config){
- const c=config||{},base=c.baseUnit||{label:'Pièce'},purchase=c.purchaseUnit||null,sale=c.saleUnit||null;
- form.elements.baseUnitLabel.value=base.label||'Pièce';form.elements.purchaseUnitLabel.value=purchase?.label||'';form.elements.purchaseUnitFactor.value=purchase?.factor||1;form.elements.saleUnitLabel.value=sale?.label||'';form.elements.saleUnitFactor.value=sale?.factor||1;const standardCodes=new Set([base.code,purchase?.code,sale?.code].filter(Boolean));form.elements.additionalUnits.value=(c.additionalUnits||[]).filter(x=>!standardCodes.has(x.code)).map(x=>x.label+'='+x.factor).join(', ');
+ const c=config||{},base=c.baseUnit||{label:'Pièce'};
+ form.elements.baseUnitLabel.value=base.label||'Pièce';
+ const known={carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
+ const all=[...(c.additionalUnits||[]),c.purchaseUnit,c.saleUnit].filter(Boolean),byLabel=new Map();
+ for(const u of all){if(u.label&&Number(u.factor)>1)byLabel.set(String(u.label).toLowerCase(),u);}
+ for(const checkbox of form.querySelectorAll('input[name="packagingEnabled"]')){
+  const knownLabel=known[checkbox.value],match=knownLabel?byLabel.get(knownLabel.toLowerCase()):null;
+  const custom=checkbox.value==='custom'?[...byLabel.values()].find(u=>!Object.values(known).some(x=>x.toLowerCase()===String(u.label).toLowerCase())):null;
+  const unit=match||custom,row=checkbox.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
+  checkbox.checked=!!unit;if(wrap)wrap.classList.toggle('hidden',!unit);
+  const input=form.elements['packagingFactor-'+checkbox.value];if(input){input.disabled=!unit;input.value=unit?.factor||'';}
+  if(checkbox.value==='custom'&&form.elements.packagingCustomLabel){form.elements.packagingCustomLabel.disabled=!unit;form.elements.packagingCustomLabel.value=custom?.label||'';}
+ }
 }
 const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:false,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
