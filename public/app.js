@@ -570,44 +570,87 @@ function selectedUnit(select,p){
  const code=select?.value,unit=productUnitOptions(p).find(u=>u.code===code);
  return unit||productUnitOptions(p)[0];
 }
+function packagingUnitLabels(form){
+ const labels={carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
+ const result={};
+ for(const check of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
+  result[check.value]=check.value==='custom'?String(form.elements.packagingCustomLabel?.value||'').trim():labels[check.value]||check.value;
+ }
+ return result;
+}
+function refreshPackagingParents(form){
+ const base=String(form.elements.baseUnitLabel?.value||'Unité').trim()||'Unité',labels=packagingUnitLabels(form);
+ for(const check of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
+  const code=check.value,select=form.elements['packagingParent-'+code];if(!select)continue;
+  const previous=select.value;
+  const options=[{value:'__base__',label:base},...Object.entries(labels).filter(([key])=>key!==code).map(([key,label])=>({value:key,label}))];
+  select.innerHTML=options.map(o=>'<option value="'+o.value.replace(/"/g,'&quot;')+'">'+o.label.replace(/</g,'&lt;')+'</option>').join('');
+  select.value=options.some(o=>o.value===previous)?previous:'__base__';
+ }
+}
 function readProductUnitConfig(form){
  const value=name=>String(form.elements[name]?.value||'').trim();
  const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'unite';
- const baseLabel=value('baseUnitLabel')||'Unité',baseCode='base-'+slug(baseLabel),additionalUnits=[],seen=new Set([baseLabel.toLowerCase()]);
- for(const checkbox of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
-  const code=checkbox.value,label=code==='custom'?value('packagingCustomLabel'):({carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'}[code]||code);
-  const factor=Number(form.elements['packagingFactor-'+code]?.value);
+ const baseLabel=value('baseUnitLabel')||'Unité',baseCode='base-'+slug(baseLabel),labels=packagingUnitLabels(form),nodes={};
+ for(const [code,label] of Object.entries(labels)){
   if(!label)throw new Error('Donne un nom à ton autre emballage.');
-  if(seen.has(label.toLowerCase()))throw new Error('Chaque emballage doit avoir un nom différent.');
-  if(!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Indique une quantité entière supérieure à zéro pour « '+label+' ».');
-  seen.add(label.toLowerCase());additionalUnits.push({code:'pack-'+slug(label)+'-'+factor,label,factor});
+  if(label.toLowerCase()===baseLabel.toLowerCase())throw new Error('Le nom d’un emballage doit être différent de l’unité de base.');
+  const quantity=Number(form.elements['packagingFactor-'+code]?.value),parent=form.elements['packagingParent-'+code]?.value||'__base__';
+  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>100000000)throw new Error('Indique une quantité entière supérieure à zéro pour « '+label+' ».');
+  nodes[code]={code,label,quantity,parent};
  }
+ const factors={},visiting=new Set();
+ function factorFor(code){
+  if(factors[code])return factors[code];
+  if(visiting.has(code))throw new Error('Les emballages se renvoient les uns aux autres. Vérifie le contenu de chaque emballage.');
+  const node=nodes[code];if(!node)throw new Error('Choisis un emballage inférieur qui est bien activé.');
+  visiting.add(code);
+  let parentFactor=1,parentLabel=baseLabel;
+  if(node.parent!=='__base__'){
+   if(!nodes[node.parent])throw new Error('Coche d’abord l’emballage inférieur choisi.');
+   parentFactor=factorFor(node.parent);parentLabel=nodes[node.parent].label;
+  }
+  const total=node.quantity*parentFactor;
+  if(!Number.isSafeInteger(total)||total>1000000000000)throw new Error('La quantité totale de cet emballage est trop grande.');
+  visiting.delete(code);factors[code]=total;node.parentLabel=parentLabel;node.factor=total;return total;
+ }
+ const additionalUnits=Object.keys(nodes).map(code=>{factorFor(code);const n=nodes[code];return {code:'pack-'+slug(n.label),label:n.label,factor:n.factor,parentLabel:n.parentLabel,quantityInParent:n.quantity};});
  return {baseUnit:{code:baseCode,label:baseLabel,factor:1},purchaseUnit:{code:baseCode,label:baseLabel,factor:1},saleUnit:{code:baseCode,label:baseLabel,factor:1},additionalUnits};
 }
 function renderProductUnitConfig(form,config){
- const c=config||{},base=c.baseUnit||{label:'Pièce'};
- form.elements.baseUnitLabel.value=base.label||'Pièce';
+ const c=config||{},base=c.baseUnit||{label:'Pièce'};form.elements.baseUnitLabel.value=base.label||'Pièce';
  const known={carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
- const all=[...(c.additionalUnits||[]),c.purchaseUnit,c.saleUnit].filter(Boolean),byLabel=new Map();
- for(const u of all){if(u.label&&Number(u.factor)>1)byLabel.set(String(u.label).toLowerCase(),u);}
- for(const checkbox of form.querySelectorAll('input[name="packagingEnabled"]')){
-  const knownLabel=known[checkbox.value],match=knownLabel?byLabel.get(knownLabel.toLowerCase()):null;
-  const custom=checkbox.value==='custom'?[...byLabel.values()].find(u=>!Object.values(known).some(x=>x.toLowerCase()===String(u.label).toLowerCase())):null;
-  const unit=match||custom,row=checkbox.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
-  checkbox.checked=!!unit;if(wrap)wrap.classList.toggle('hidden',!unit);
-  const input=form.elements['packagingFactor-'+checkbox.value];if(input){input.disabled=!unit;input.value=unit?.factor||'';}
-  if(checkbox.value==='custom'&&form.elements.packagingCustomLabel){form.elements.packagingCustomLabel.disabled=!unit;form.elements.packagingCustomLabel.value=custom?.label||'';}
+ const units=[...(c.additionalUnits||[]),c.purchaseUnit,c.saleUnit].filter(Boolean),byLabel=new Map();
+ for(const unit of units){if(unit.label&&Number(unit.factor)>1)byLabel.set(String(unit.label).toLowerCase(),unit);}
+ for(const check of form.querySelectorAll('input[name="packagingEnabled"]')){
+  const label=known[check.value],match=label?byLabel.get(label.toLowerCase()):null;
+  const custom=check.value==='custom'?[...byLabel.values()].find(u=>!Object.values(known).some(x=>x.toLowerCase()===String(u.label).toLowerCase())):null;
+  const unit=match||custom,row=check.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
+  check.checked=!!unit;if(wrap)wrap.classList.toggle('hidden',!unit);
+  const factor=form.elements['packagingFactor-'+check.value],parent=form.elements['packagingParent-'+check.value];
+  if(factor){factor.disabled=!unit;factor.value=unit?(unit.quantityInParent||unit.factor):'';}
+  if(parent){parent.disabled=!unit;}
+  if(check.value==='custom'&&form.elements.packagingCustomLabel){form.elements.packagingCustomLabel.disabled=!unit;form.elements.packagingCustomLabel.value=custom?.label||'';}
+ }
+ refreshPackagingParents(form);
+ for(const check of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
+  const unit=byLabel.get((known[check.value]||form.elements.packagingCustomLabel?.value||'').toLowerCase());
+  const parent=form.elements['packagingParent-'+check.value];
+  if(parent&&unit?.parentLabel){
+   const parentCode=Object.entries(known).find(([,label])=>label.toLowerCase()===unit.parentLabel.toLowerCase())?.[0];
+   parent.value=parentCode||'__base__';
+  }
  }
 }
 document.addEventListener('change',event=>{
- const checkbox=event.target.closest('input[name="packagingEnabled"]');
- if(!checkbox)return;
- const row=checkbox.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
- if(wrap)wrap.classList.toggle('hidden',!checkbox.checked);
- row?.querySelectorAll('input:not([type="checkbox"])').forEach(input=>{
-  input.disabled=!checkbox.checked;
-  if(!checkbox.checked)input.value='';
- });
+ const form=event.target.closest('#productForm');if(!form)return;
+ if(event.target.matches('input[name="packagingEnabled"]')){
+  const check=event.target,row=check.closest('.packaging-choice'),wrap=row?.querySelector('.packaging-quantity');
+  if(wrap)wrap.classList.toggle('hidden',!check.checked);
+  row?.querySelectorAll('input,select').forEach(input=>{input.disabled=!check.checked;if(!check.checked&&input!==check)input.value='';});
+  refreshPackagingParents(form);
+ }
+ if(event.target.matches('input[name="baseUnitLabel"]')||event.target.matches('input[name="packagingCustomLabel"]'))refreshPackagingParents(form);
 });
 const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:false,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
