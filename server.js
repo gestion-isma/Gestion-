@@ -1750,7 +1750,7 @@ function resolveProductUnit(product, requestedCode) {
 function getProductUnitConfig(attributes) {
   const cfg=attributes?.unitConfig;
   if(!cfg)return null;
-  const clean=(unit)=>({code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)});
+  const clean=(unit)=>{const result={code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)};if(unit?.parentLabel!==undefined){result.parentLabel=String(unit.parentLabel||'').trim().slice(0,40);result.quantityInParent=Number(unit.quantityInParent);if(!result.parentLabel||!Number.isSafeInteger(result.quantityInParent)||result.quantityInParent<1||result.quantityInParent>100000000)throw new Error('Le contenu de cet emballage est invalide.');}return result;};
   const base=clean({...cfg.baseUnit,factor:1}),purchase=clean(cfg.purchaseUnit),sale=clean(cfg.saleUnit);
   const additional=Array.isArray(cfg.additionalUnits)?cfg.additionalUnits.map(clean):[];
   if(additional.length>20)throw new Error('Vous pouvez définir au maximum 20 unités supplémentaires.');
