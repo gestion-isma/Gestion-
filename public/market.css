@@ -193,3 +193,20 @@ body.is-storefront .market-side-link[data-market-side="categories"],body.is-stor
 #home>.section:not(.market-view-hidden){min-height:calc(100vh - 74px);padding-top:42px}
 .market-side-link.active{background:#eaf2f9;color:#174b76;box-shadow:inset 3px 0 #e58a32}
 @media(max-width:760px){#home{min-height:calc(100vh - 62px)}#home>.section:not(.market-view-hidden){min-height:calc(100vh - 62px);padding-top:28px}}
+
+
+/* Position du bouton Menu MARKET en haut à droite sur mobile. */
+@media(max-width:760px){
+  .market-menu-toggle{
+    left:auto;
+    right:max(12px,env(safe-area-inset-right));
+    top:max(12px,env(safe-area-inset-top));
+    bottom:auto;
+  }
+  body.market-menu-open .market-menu-toggle{
+    left:auto;
+    right:max(12px,env(safe-area-inset-right));
+    top:max(12px,env(safe-area-inset-top));
+    bottom:auto;
+  }
+}
