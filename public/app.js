@@ -637,7 +637,7 @@ function renderProductUnitConfig(form,config){
   const unit=byLabel.get((known[check.value]||form.elements.packagingCustomLabel?.value||'').toLowerCase());
   const parent=form.elements['packagingParent-'+check.value];
   if(parent&&unit?.parentLabel){
-   const parentCode=Object.entries(known).find(([,label])=>label.toLowerCase()===unit.parentLabel.toLowerCase())?.[0];
+   const parentCode=Object.entries(known).find(([,label])=>label.toLowerCase()===unit.parentLabel.toLowerCase())?.[0]||(String(form.elements.packagingCustomLabel?.value||'').toLowerCase()===unit.parentLabel.toLowerCase()?'custom':null);
    parent.value=parentCode||'__base__';
   }
  }
