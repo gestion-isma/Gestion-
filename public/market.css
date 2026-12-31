@@ -388,3 +388,76 @@ body.is-storefront .market-side-link[data-market-side="categories"],body.is-stor
  .service-content button,.customer-auth-card button,.customer-profile-form button,
  .market-share-button{min-height:38px}
 }
+
+
+/* Exceptions fonctionnelles : conserver les commandes compactes du panier
+   et les actions discrètes de la barre vitrine malgré le thème général. */
+.cart-quantity{
+  display:inline-flex;
+  align-items:center;
+  overflow:hidden;
+  border:1px solid #dce5ed;
+  border-radius:9px;
+  background:#fff;
+}
+.cart-quantity button,
+.market-page .cart-quantity button{
+  width:31px;
+  min-width:31px;
+  min-height:30px;
+  height:32px;
+  padding:0;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+  transform:none;
+}
+.cart-quantity button:hover:not(:disabled){
+  border:0;
+  background:#eaf1f8;
+  box-shadow:none;
+}
+.cart-quantity button:active:not(:disabled){
+  transform:none;
+}
+.cart-quantity b{
+  min-width:30px;
+  text-align:center;
+}
+.cart-remove,
+.market-page .cart-remove{
+  min-height:28px;
+  padding:3px 7px;
+  border:1px solid transparent;
+  border-radius:7px;
+  background:transparent;
+  color:#b44c45;
+  box-shadow:none;
+}
+.cart-remove:hover:not(:disabled){
+  border-color:#efcecb;
+  background:#fff7f6;
+  box-shadow:none;
+}
+.storefront-toolbar button,
+.market-page .storefront-toolbar button{
+  border:1px solid transparent;
+  border-radius:8px;
+  background:transparent;
+  box-shadow:none;
+}
+.storefront-toolbar button:hover:not(:disabled){
+  border-color:#f0d9c2;
+  background:#fff8f1;
+  box-shadow:none;
+}
+@media(max-width:520px){
+  .cart-quantity button,
+  .market-page .cart-quantity button{
+    width:27px;
+    min-width:27px;
+    min-height:30px;
+    height:30px;
+  }
+  .cart-quantity b{min-width:24px}
+}
