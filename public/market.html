@@ -14,7 +14,7 @@
   <meta property="og:description" content="Découvrez des boutiques, produits et services en Guinée. Parcourez librement le marché, sans inscription obligatoire.">
   <meta property="og:url" content="https://gestion-p5z4.onrender.com/market">
   <meta name="twitter:card" content="summary">
-  <link rel="stylesheet" href="/market.css?v=20261231-menucolor3">
+  <link rel="stylesheet" href="/market.css?v=20261231-cartupgrade1">
   <title>ISMAGLOBAL MARKET — Boutiques, produits et services en Guinée</title>
 </head>
 <body>
@@ -88,7 +88,7 @@
       <div id="listings" class="product-grid"><p class="muted">Chargement des produits…</p></div>
     </section>
     <section id="servicesSection" class="section"><div class="section-heading"><div><p class="eyebrow">PRESTATIONS & SAVOIR-FAIRE</p><h2>Services disponibles</h2></div><span id="serviceCount" class="muted"></span></div><div id="marketServices" class="product-grid"><p class="muted">Chargement des services…</p></div><form id="serviceRequestForm" class="checkout-form" hidden><h3>Demander un renseignement ou un devis</h3><input id="requestedServiceId" type="hidden"><p id="requestedServiceTitle" class="muted"></p><label>Votre nom<input id="serviceCustomerName" required maxlength="120"></label><label>Téléphone<input id="serviceCustomerPhone" required maxlength="40" placeholder="+224…"></label><label>Votre besoin<textarea id="serviceCustomerMessage" rows="3" maxlength="1200" placeholder="Décrivez votre besoin, le lieu ou la période souhaitée…"></textarea></label><button type="submit">Envoyer ma demande</button><p class="checkout-note">Votre demande sera transmise au prestataire. Aucun paiement ni réservation automatique n’est effectué.</p></form></section><section class="section cart-section" id="cartSection">
-      <div class="section-heading"><div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mon panier <span id="cartCount" class="cart-count">0</span></h2></div></div>
+      <div class="section-heading cart-heading"><div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mon panier <span id="cartCount" class="cart-count">0</span></h2><p class="muted">Vérifiez vos articles et les boutiques avant d’envoyer vos demandes.</p></div><button id="clearCartButton" class="cart-clear" type="button">Vider le panier</button></div>
       <div class="cart-layout">
         <div id="cartItems" class="cart-items"><p class="muted">Votre panier est vide.</p></div>
         <form id="checkoutForm" class="checkout-form">
