@@ -2019,3 +2019,6 @@ table button,
 @media(prefers-reduced-motion:reduce){
   button,[role="button"],a.button,a.btn,.btn{transition:none}
 }
+
+/* Saisie simple des emballages dans la fiche produit */
+.unit-reference-help{padding:12px 14px;margin:10px 0 14px;border-radius:12px;background:var(--surface-muted,#f3f6fb);font-size:.92rem;line-height:1.5}.packaging-choice-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.packaging-choice{border:1px solid var(--border,#dbe2ea);border-radius:12px;padding:12px;min-width:0}.packaging-check{display:flex;align-items:center;gap:9px;font-weight:650;cursor:pointer}.packaging-check input{width:19px;height:19px;accent-color:var(--blue,#2563eb)}.packaging-quantity{margin-top:10px}.packaging-quantity label{display:block;font-size:.88rem}.packaging-quantity input{display:block;width:100%;margin-top:6px}.packaging-example{font-size:.88rem;line-height:1.5;margin:12px 0;color:var(--muted,#64748b)}@media(max-width:640px){.packaging-choice-list{grid-template-columns:1fr}}
