@@ -1794,8 +1794,20 @@ app.post("/api/products/save", requirePermission("products.manage"), async (req,
     const cid=companyId(req);
     let savedProduct,finalCode;
     if(productId){
-      const current=await client.query("SELECT product_code,sku FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
+      const current=await client.query("SELECT product_code,sku,attributes FROM products WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE",[productId,cid]);
       if(!current.rowCount)throw Object.assign(new Error("Produit introuvable."),{status:404});
+      const previousUnit=current.rows[0].attributes?.unitConfig?.baseUnit||null;
+      const nextUnit=attributes.unitConfig?.baseUnit||null;
+      if((previousUnit||nextUnit)&&(!previousUnit||!nextUnit||String(previousUnit.code)!==String(nextUnit.code)||String(previousUnit.label)!==String(nextUnit.label))){
+        const history=await client.query(`SELECT EXISTS(
+          SELECT 1 FROM stock_movements WHERE company_id=$1 AND product_id=$2
+          UNION ALL SELECT 1 FROM stock_lots WHERE company_id=$1 AND product_id=$2
+          UNION ALL SELECT 1 FROM quick_sale_items WHERE company_id=$1 AND product_id=$2
+          UNION ALL SELECT 1 FROM invoice_items WHERE company_id=$1 AND product_id=$2
+          UNION ALL SELECT 1 FROM purchase_items WHERE company_id=$1 AND product_id=$2
+        ) AS has_history`,[cid,productId]);
+        if(history.rows[0]?.has_history)throw Object.assign(new Error("L’unité de référence ne peut plus être modifiée ou supprimée : ce produit possède déjà un historique de stock, d’achat ou de vente. Conservez son unité actuelle pour protéger les anciennes opérations."),{status:409});
+      }
       finalCode=String(productCode===undefined?current.rows[0].product_code:productCode||"").trim();
       if(!finalCode)throw Object.assign(new Error("Le code produit est obligatoire."),{status:400});
       const duplicate=await client.query("SELECT 1 FROM products WHERE company_id=$1 AND id<>$2 AND deleted_at IS NULL AND (LOWER(BTRIM(product_code))=LOWER($3) OR ($4<>'' AND LOWER(BTRIM(COALESCE(sku,'')))=LOWER($4)) OR ($5<>'' AND LOWER(BTRIM(COALESCE(barcode,'')))=LOWER($5))) LIMIT 1",[cid,productId,finalCode,finalSku,cleanBarcode]);
