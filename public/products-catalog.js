@@ -99,6 +99,8 @@
   async function loadCatalog() {
     const requestVersion = ++productLoadVersion;
     const companyKey = currentProductCompanyKey();
+    const root = $catalog("#productsBody");
+    if (root) root.setAttribute("aria-busy", "true");
     setProductsLoadStatus("Chargement du catalogue de votre entreprise…");
     try {
       const rows = await api("/api/products");
@@ -112,7 +114,11 @@
       return products;
     } catch (error) {
       if (requestVersion !== productLoadVersion || companyKey !== currentProductCompanyKey()) return products;
-      setProductsLoadStatus("Le catalogue n’a pas pu être actualisé. Les données déjà chargées sont conservées.");
+      const root = $catalog("#productsBody");
+      if (root) root.setAttribute("aria-busy", "false");
+      const empty = $catalog("#emptyProducts");
+      if (empty) { empty.textContent = "Impossible de charger les produits : " + (error.message || "erreur de connexion") + ". Vérifiez la connexion puis réessayez."; empty.classList.remove("hidden"); }
+      setProductsLoadStatus("Échec du chargement du catalogue.");
       if (typeof toast === "function") toast(error.message || "Impossible de charger le catalogue.", true);
       return products;
     }
