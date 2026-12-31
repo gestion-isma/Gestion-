@@ -35,5 +35,6 @@ assert(!html.includes('id="registerVerifyForm"') && !html.includes('id="resendRe
 assert(!app.includes('api("/api/register/verify"') && !app.includes("pendingRegistrationData"), "le navigateur ne doit plus utiliser le parcours OTP à l'inscription");
 assert(app.includes('api("/api/register"') && app.includes('api("/api/password/reset"'), "inscription directe ou réinitialisation du mot de passe absente");
 assert(server.includes('purpose:"reset"') && server.includes('getValidOtpForUpdate(client,email,"reset",code)'), "la vérification par code doit rester disponible pour la réinitialisation du mot de passe");
+assert(server.includes('if(!process.env.BREVO_API_KEY||!process.env.EMAIL_FROM||!process.env.OTP_PEPPER||process.env.OTP_PEPPER.length<32)') && server.includes('service de récupération par e-mail est momentanément indisponible'), "la récupération ne doit pas annoncer un envoi lorsque le service e-mail est non configuré");
 
 if (!process.exitCode) console.log("Inscription directe, unicité e-mail, protections anti-abus et OTP de récupération : OK");
