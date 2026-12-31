@@ -19,6 +19,8 @@ const adjustment = section(server, "app.post('/api/stock/adjustments'", "app.get
 const productUpdate = section(server, 'app.put("/api/products/:id"', 'app.delete("/api/products/:id"', "modification du catalogue");
 
 const checks = [
+  ["les réceptions d’achat refusent une clé réutilisée avec un contenu différent", server.includes("_requestFingerprint") && server.includes("saved._requestFingerprint!==requestFingerprint") && server.includes("clé de réception a déjà servi à enregistrer un contenu différent")],
+  ["les réceptions répétées identiques renvoient le résultat sans réappliquer le stock", server.includes("return res.json(publicResult)") && server.includes("JSON.stringify({...result,_requestFingerprint:requestFingerprint})")],
   ["les lots sont isolés par entreprise, produit et variante", (helper.match(/variant_id IS NOT DISTINCT FROM \$3/g) || []).length >= 2 && helper.includes("[companyIdValue, productId, variantId]")],
   ["les factures consomment les lots du bon compartiment de stock", invoice.includes("const stockBuckets = new Map()") && invoice.includes("variantStockTotals") && invoice.includes("poolStock") && invoice.includes("bucket.variantId")],
   ["les ventes rapides consomment les lots du bon compartiment de stock", quickSale.includes("const stockBuckets=new Map()") && quickSale.includes("variantStockTotals") && quickSale.includes("poolStock") && quickSale.includes("bucket.variantId")],
