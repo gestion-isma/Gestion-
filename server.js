@@ -3003,7 +3003,7 @@ app.post('/api/purchases', requirePermission('purchases.manage'), async (req,res
     // Même ordre de verrouillage que les ventes pour limiter les deadlocks croisés.
     const purchaseProductIds=[...new Set(items.map(it=>Number(it?.productId)).filter(id=>Number.isInteger(id)&&id>0))].sort((a,b)=>a-b);
     const lockedPurchaseProducts=await client.query(
-      'SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 ORDER BY id FOR UPDATE',
+      'SELECT * FROM products WHERE id=ANY($1::int[]) AND company_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE',
       [purchaseProductIds,cid]
     );
     const purchaseProductsById=new Map(lockedPurchaseProducts.rows.map(product=>[Number(product.id),product]));
