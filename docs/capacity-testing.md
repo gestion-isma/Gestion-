@@ -18,6 +18,14 @@ Ne jamais lancer le test de charge contre la production, ni contre une base cont
 4. Créer un compte de test dédié, ouvrir une session dans la préproduction et récupérer la valeur du cookie de session depuis le navigateur de test. Ne jamais copier un cookie de production.
 5. Définir LOAD_TEST_PATHS avec les seuls endpoints GET de lecture réellement présents et vérifiés dans cette version. Commencer par /api/me ; ajouter les endpoints produits, stock, factures et achats après validation de leurs chemins exacts.
 
+## Test PostgreSQL isolé dans GitHub Actions
+
+Le workflow `.github/workflows/capacity-postgres.yml` crée une base PostgreSQL éphémère dans le runner GitHub. Il ne se connecte jamais à Render et n'utilise aucune donnée de production.
+
+Pour le lancer : GitHub → Actions → **Test de capacité PostgreSQL isolé** → Run workflow. Choisir le nombre d'entreprises synthétiques (1, 2, 5 ou 10), le nombre de produits par entreprise (10 000 à 100 000) et le nombre de clients PostgreSQL concurrents (10 à 80). Les résultats `pgbench` sont conservés comme artefact pendant 14 jours.
+
+Ce test mesure uniquement PostgreSQL et des lectures synthétiques indexées par entreprise. La limite de 80 connexions est volontaire pour rester dans les ressources du runner. Il ne simule ni 500 utilisateurs HTTP ni le comportement de Render. Il constitue une première mesure reproductible, sans frais Render et sans risque pour les données réelles.
+
 ## Exécution k6
 Installer k6 sur une machine de test, puis :
 
