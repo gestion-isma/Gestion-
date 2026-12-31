@@ -32,6 +32,12 @@ Le fichier de résultat inclut aussi le volume par entreprise, la taille de la t
 
 La limite de 80 connexions est volontaire pour rester dans les ressources du runner. Ce test mesure uniquement PostgreSQL avec des données synthétiques ; il ne simule ni 500 utilisateurs HTTP ni le comportement de Render. Il constitue une première mesure reproductible, sans frais Render et sans risque pour les données réelles.
 
+## Test de concurrence des mouvements de stock
+
+Le workflow isolé exécute aussi un scénario synthétique sur un produit de test : ventes (sorties), réceptions (entrées) et retours/annulations (entrées) sont lancés simultanément par pgbench. Une fonction SQL de test applique chaque mouvement dans une transaction, protège le stock contre les valeurs négatives et utilise une clé unique pour empêcher le double traitement d'une même demande. À la fin, le workflow compare le stock au solde initial plus la somme du journal et vérifie qu'une clé répétée ne débite pas deux fois.
+
+**Limite importante :** ce scénario valide les propriétés de concurrence de ce modèle SQL isolé. Il ne prouve pas encore que toutes les routes HTTP de l'application utilisent exactement ce mécanisme. Un test d'intégration sur les véritables routes de vente, réception et annulation, avec une base de préproduction jetable, reste nécessaire.
+
 ## Exécution k6
 Installer k6 sur une machine de test, puis :
 
