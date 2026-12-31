@@ -142,6 +142,7 @@ async function loadSubscription(){try{const [s,payments]=await Promise.all([api(
 
 async function loadDashboard(){try{const d=await api("/api/dashboard");$("#salesToday").textContent=money(d.sales.revenue);$("#productCount").textContent=d.products.count;$("#stockUnits").textContent=d.products.units;$("#lowStock").textContent=d.lowStock}catch(e){toast(e.message,true)}}
 async function loadProducts(){
+ if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.reload();
  const requestVersion=++productLoadVersion;
  const companyKey=currentProductCompanyKey();
  setProductsLoadStatus("Chargement du catalogue…");
@@ -161,6 +162,7 @@ async function loadProducts(){
  }
 }
 function renderProducts(){
+ if(window.ISMAGLOBALProductsCatalog)return window.ISMAGLOBALProductsCatalog.render();
  const q=$("#productSearch").value.toLowerCase();
  const list=products.filter(p=>(p.name+" "+(p.product_code||"")+" "+(p.sku||"")+" "+(p.category||"")+" "+(p.barcode||"")+" "+JSON.stringify(p.attributes||{})+" "+JSON.stringify(p.variants||[])).toLowerCase().includes(q));
  $("#productsBody").innerHTML=list.map(p=>{
