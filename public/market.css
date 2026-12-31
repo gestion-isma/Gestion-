@@ -349,3 +349,42 @@ body.is-storefront .market-side-link[data-market-side="categories"],body.is-stor
  .cart-shop-head>strong{font-size:11px}
  .cart-summary{padding:12px}
 }
+
+/* ISMAGLOBAL MARKET — finition homogène des boutons */
+.market-page button,.market-page [role="button"],.market-page a.button,
+.search-panel button,.cart-quantity button,.cart-remove,.checkout-form button,
+.tracking-form button,.service-content button,.customer-auth-card button,
+.customer-profile-form button,.market-share-button,.storefront-toolbar button{
+ border:1px solid #d5e0ec;
+ border-radius:10px;
+ font-weight:700;
+ transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s;
+}
+.search-panel button,.checkout-form button,.tracking-form button,
+.service-content button,.customer-auth-card button,.customer-profile-form button{
+ border-color:#d97722;
+ box-shadow:0 2px 7px rgba(217,119,34,.16);
+}
+.search-panel button:hover,.checkout-form button:hover,.tracking-form button:hover,
+.service-content button:hover,.customer-auth-card button:hover,.customer-profile-form button:hover{
+ border-color:#bd641b;box-shadow:0 4px 11px rgba(217,119,34,.2);
+}
+.cart-quantity button,.cart-remove,.market-share-button{
+ border-color:#d5e0ec;
+}
+.cart-quantity button:hover,.cart-remove:hover,.market-share-button:hover{
+ border-color:#9db7d3;background:#f3f7fc;
+}
+.market-page button:focus-visible,.search-panel button:focus-visible,
+.cart-quantity button:focus-visible,.cart-remove:focus-visible,
+.checkout-form button:focus-visible,.tracking-form button:focus-visible,
+.service-content button:focus-visible,.customer-auth-card button:focus-visible,
+.customer-profile-form button:focus-visible,.market-share-button:focus-visible{
+ outline:3px solid rgba(37,99,235,.22);outline-offset:2px;
+}
+.market-page button:disabled,.checkout-form button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:650px){
+ .market-page button,.search-panel button,.checkout-form button,.tracking-form button,
+ .service-content button,.customer-auth-card button,.customer-profile-form button,
+ .market-share-button{min-height:38px}
+}
