@@ -641,14 +641,16 @@ app.post("/api/password/reset",async(req,res)=>{
     if(!account.rowCount&&!customerAccount?.rowCount){await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE id=$1",[challenge.id]);await client.query("COMMIT");return res.status(400).json({error:"Impossible de réinitialiser ce compte."});}
     const hash=await bcrypt.hash(password,12);
     if(account.rowCount){
-      await client.query("UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,account.rows[0].id]);
-      await client.query("UPDATE users SET password_hash=$1 WHERE personal_account_id=$2",[hash,account.rows[0].id]);
+      const accountId=account.rows[0].id;
+      await client.query("UPDATE personal_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,accountId]);
+      await client.query("UPDATE users SET password_hash=$1 WHERE personal_account_id=$2",[hash,accountId]);
+      await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountId'=$1 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$1)",[String(accountId)]);
     }else{
-      await client.query("UPDATE customer_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,customerAccount.rows[0].id]);
-      await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountType'='customer' AND sess->'user'->>'id'=$1",[String(customerAccount.rows[0].id)]);
+      const customerId=customerAccount.rows[0].id;
+      await client.query("UPDATE customer_accounts SET password_hash=$1,updated_at=NOW() WHERE id=$2",[hash,customerId]);
+      await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountType'='customer' AND sess->'user'->>'id'=$1",[String(customerId)]);
     }
     await client.query("UPDATE auth_email_codes SET consumed_at=NOW() WHERE email=$1 AND purpose='reset' AND consumed_at IS NULL",[email]);
-    await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'accountId'=$1 OR sess->'user'->>'id' IN (SELECT id::text FROM users WHERE personal_account_id=$1)",[String(account.rows[0].id)]);
     await client.query("COMMIT");
     res.json({ok:true,message:"Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter."});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("Erreur réinitialisation mot de passe :",error);res.status(500).json({error:"Impossible de réinitialiser le mot de passe."});}
