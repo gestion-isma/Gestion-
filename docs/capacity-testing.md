@@ -22,9 +22,15 @@ Ne jamais lancer le test de charge contre la production, ni contre une base cont
 
 Le workflow `.github/workflows/capacity-postgres.yml` crée une base PostgreSQL éphémère dans le runner GitHub. Il ne se connecte jamais à Render et n'utilise aucune donnée de production.
 
-Pour le lancer : GitHub → Actions → **Test de capacité PostgreSQL isolé** → Run workflow. Choisir le nombre d'entreprises synthétiques (1, 2, 5 ou 10), le nombre de produits par entreprise (10 000 à 100 000) et le nombre de clients PostgreSQL concurrents (10 à 80). Les résultats `pgbench` sont conservés comme artefact pendant 14 jours.
+Pour le lancer : GitHub → Actions → **Test de capacité PostgreSQL isolé** → Run workflow. Choisir le nombre d'entreprises synthétiques (1, 2, 5 ou 10), le nombre de produits par entreprise (10 000 à 100 000) et le nombre de clients PostgreSQL concurrents (10 à 80). Les résultats `capacity-results.txt` sont conservés comme artefact pendant 14 jours.
 
-Ce test mesure uniquement PostgreSQL et des lectures synthétiques indexées par entreprise. La limite de 80 connexions est volontaire pour rester dans les ressources du runner. Il ne simule ni 500 utilisateurs HTTP ni le comportement de Render. Il constitue une première mesure reproductible, sans frais Render et sans risque pour les données réelles.
+Le workflow effectue deux mesures distinctes de 30 secondes chacune :
+- **Lecture paginée** : récupère 50 produits d'une entreprise en s'appuyant sur l'index (company_id, id), ce qui représente une lecture de liste.
+- **Agrégation complète** : calcule le nombre de produits et le stock total d'une entreprise, ce qui mesure une opération plus lourde sur tout son catalogue.
+
+Le fichier de résultat inclut aussi le volume par entreprise, la taille de la table et de ses index, le plan EXPLAIN de la lecture paginée, les transactions par seconde et les latences rapportées par pgbench, ainsi qu'un indicateur de cache PostgreSQL.
+
+La limite de 80 connexions est volontaire pour rester dans les ressources du runner. Ce test mesure uniquement PostgreSQL avec des données synthétiques ; il ne simule ni 500 utilisateurs HTTP ni le comportement de Render. Il constitue une première mesure reproductible, sans frais Render et sans risque pour les données réelles.
 
 ## Exécution k6
 Installer k6 sur une machine de test, puis :
