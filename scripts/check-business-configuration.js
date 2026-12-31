@@ -87,7 +87,7 @@ if(packagingStart>=0&&packagingEnd>packagingStart){
   },querySelectorAll:()=>boxes};
   try{
     const sandbox={form,result:null};
-    vm.runInNewContext(packagingSource+"\\nresult=readProductUnitConfig(form);",sandbox);
+    vm.runInNewContext(packagingSource+"\nresult=readProductUnitConfig(form);",sandbox);
     const carton=sandbox.result.additionalUnits.find(unit=>unit.label==="Carton");
     const sachet=sandbox.result.additionalUnits.find(unit=>unit.label==="Sachet");
     hierarchicalPackagingWorks=carton?.factor===2000&&carton?.quantityInParent===50&&carton?.parentLabel==="Sachet"&&sachet?.factor===40;
@@ -95,7 +95,7 @@ if(packagingStart>=0&&packagingEnd>packagingStart){
   form.elements["packagingParent-sachet"].value="carton";
   try{
     const sandbox={form,result:null};
-    vm.runInNewContext(packagingSource+"\\nresult=readProductUnitConfig(form);",sandbox);
+    vm.runInNewContext(packagingSource+"\nresult=readProductUnitConfig(form);",sandbox);
   }catch(error){packagingCycleRejected=String(error.message||error).includes("se renvoient");}
 }
 checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierarchicalPackagingWorks]);
