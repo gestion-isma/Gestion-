@@ -122,3 +122,33 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto;appearance:au
 :focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @supports(padding:max(0px)){.market-header{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}}
+
+/* Vitrines individuelles ISMAGLOBAL MARKET */
+.shop-icon{overflow:hidden;display:grid;place-items:center}
+.shop-icon img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.store-image-preview{display:block;max-width:100%;margin-top:8px}
+.store-image-preview img{display:block;width:100%;max-height:110px;object-fit:contain;border:1px solid #dce5ee;border-radius:10px;background:#f7fafc}
+.store-cover-preview img{max-height:85px;object-fit:cover}
+.public-storefront{padding:28px clamp(16px,5vw,70px) 10px;background:#f5f8fb}
+.storefront-cover{min-height:260px;display:flex;align-items:flex-end;padding:clamp(22px,4vw,44px);border-radius:20px;background-color:#173b5b;background-size:cover;background-position:center;box-shadow:0 14px 35px #10294318}
+.storefront-identity{display:flex;align-items:center;gap:20px;color:#fff}
+.storefront-identity .eyebrow{color:#ffd29a;font-size:10px;letter-spacing:.14em}
+.storefront-identity h1{font-size:clamp(28px,4vw,44px);margin:4px 0;color:#fff}
+.storefront-identity p{margin:5px 0;color:#e4edf5;font-size:13px}
+.storefront-logo{width:104px;height:104px;flex:0 0 104px;object-fit:cover;border-radius:20px;background:#fff;padding:5px;border:1px solid #ffffff88;box-shadow:0 8px 25px #071b2c55}
+.storefront-logo-fallback{display:grid;place-items:center;color:#245f88;font-size:48px}
+.storefront-details{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:25px;padding:22px 4px 15px;align-items:center}
+.storefront-details>div:first-child>p{margin:0;color:#53677b;line-height:1.7;font-size:14px;max-width:760px}
+.storefront-tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.storefront-tags span{padding:7px 10px;border-radius:30px;background:#e7eff6;color:#34536e;font-size:11px;font-weight:700}
+.storefront-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.storefront-actions a{padding:11px 14px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800}
+.storefront-contact{background:#173e60;color:#fff}
+.storefront-whatsapp{background:#e9f7ef;color:#167443}
+.storefront-address{font-size:11px;color:#63778b}
+.storefront-toolbar{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-top:1px solid #dce5ed;color:#36536c;font-size:12px;font-weight:750}
+.storefront-toolbar button{border:0;background:transparent;color:#c06e20;font-weight:800;cursor:pointer}
+.is-storefront #productsSection{padding-top:28px}
+.is-storefront .market-header .market-nav a[href="#categories"],.is-storefront .market-header .market-nav a[href="#shopSection"],.is-storefront .market-header .market-nav a[href="#servicesSection"]{display:none}
+.is-storefront #servicesSection{padding-top:15px}
+@media(max-width:650px){.public-storefront{padding:15px 12px 5px}.storefront-cover{min-height:210px;padding:18px;border-radius:15px}.storefront-identity{gap:12px;align-items:flex-end}.storefront-logo{width:72px;height:72px;flex-basis:72px;border-radius:14px}.storefront-identity h1{font-size:25px}.storefront-identity p{font-size:11px}.storefront-identity .eyebrow{font-size:8px}.storefront-details{grid-template-columns:1fr;gap:14px;padding:16px 2px}.storefront-details>div:first-child>p{font-size:12px}.storefront-actions a{flex:1;text-align:center}.storefront-toolbar{font-size:11px}}
