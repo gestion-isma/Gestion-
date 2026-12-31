@@ -108,3 +108,22 @@ try{const last=localStorage.getItem("ismaglobalMarketLastTracking");if(last)$("t
 
 // Affiche le raccourci privé uniquement au membre autorisé de la boutique consultée.
 (async()=>{try{const me=await fetch("/api/me",{credentials:"same-origin",headers:{Accept:"application/json"}});if(!me.ok)return;const session=await me.json();if(!session.user||!["Administrateur","Gérant"].includes(session.user.role))return;const access=await fetch("/api/market/manage",{credentials:"same-origin",headers:{Accept:"application/json"}});if(!access.ok)return;const data=await access.json();const currentSlug=currentShopSlug();if(currentSlug&&data.storefront?.slug!==currentSlug)return;const link=$("sellerManageLink");if(link){link.hidden=false;link.textContent="Gérer ma vitrine ↗";}}catch(_){}})();
+
+
+// Navigation latérale responsive du marché et compteur partagé du panier.
+(()=>{
+  const toggle=document.getElementById("marketMenuToggle");
+  const sidebar=document.getElementById("marketSidebar");
+  const backdrop=document.getElementById("marketSidebarBackdrop");
+  if(!toggle||!sidebar||!backdrop)return;
+  const close=()=>{document.body.classList.remove("market-menu-open");toggle.setAttribute("aria-expanded","false");backdrop.hidden=true;};
+  const open=()=>{document.body.classList.add("market-menu-open");toggle.setAttribute("aria-expanded","true");backdrop.hidden=false;};
+  toggle.addEventListener("click",()=>document.body.classList.contains("market-menu-open")?close():open());
+  backdrop.addEventListener("click",close);
+  sidebar.querySelectorAll("a").forEach(link=>link.addEventListener("click",()=>{if(window.matchMedia("(max-width: 760px)").matches)close();}));
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")close();});
+  const syncCount=()=>{const count=document.getElementById("cartCount")?.textContent||"0";const badge=document.getElementById("sidebarCartCount");if(badge)badge.textContent=count;};
+  const target=document.getElementById("cartCount");
+  if(target)new MutationObserver(syncCount).observe(target,{childList:true,characterData:true,subtree:true});
+  syncCount();
+})();
