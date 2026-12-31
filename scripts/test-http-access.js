@@ -330,6 +330,29 @@ async function main() {
   assert.equal(Number(finalStock.rows[0].stock), Number(stockBeforeReceipt.rows[0].stock) + 5);
   const lotCount = await pool.query("SELECT COUNT(*)::int n FROM stock_lots WHERE company_id=$1 AND purchase_id=$2", [companyA.id, purchaseA.rows[0].id]);
   assert.equal(lotCount.rows[0].n, 2, "Chaque réception partielle doit créer son propre lot.");
+  // Deux utilisateurs réceptionnent simultanément des quantités distinctes du même achat.
+  const concurrentReceiptPurchase=await pool.query(
+    "INSERT INTO purchases(company_id,supplier_id,reference,total,paid) VALUES($1,$2,$3,40,0) RETURNING id",
+    [companyA.id,supplierA.rows[0].id,base+"-PUR-CONCURRENT-RECEIPT"]
+  );
+  const concurrentReceiptItem=await pool.query(
+    "INSERT INTO purchase_items(company_id,purchase_id,product_id,product_name,quantity,unit_cost,line_total) VALUES($1,$2,$3,$4,8,5,40) RETURNING id",
+    [companyA.id,concurrentReceiptPurchase.rows[0].id,productC.rows[0].id,base+"-product-c"]
+  );
+  const concurrentReceiptStockBefore=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productC.rows[0].id,companyA.id]);
+  const concurrentReceipts=await Promise.all([
+    request("/api/purchases/"+concurrentReceiptPurchase.rows[0].id+"/receipts",{cookie:warehouseCookie,method:"POST",body:{requestKey:base+"-concurrent-receipt-a",reference:"BL-CONCURRENT-A",items:[{purchaseItemId:concurrentReceiptItem.rows[0].id,quantity:3}]}}),
+    request("/api/purchases/"+concurrentReceiptPurchase.rows[0].id+"/receipts",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-concurrent-receipt-b",reference:"BL-CONCURRENT-B",items:[{purchaseItemId:concurrentReceiptItem.rows[0].id,quantity:4}]}})
+  ]);
+  assert.equal(concurrentReceipts.filter(x=>x.status===201).length,2,"Les deux réceptions simultanées doivent être acceptées.");
+  const concurrentReceiptStockAfter=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productC.rows[0].id,companyA.id]);
+  assert.equal(Number(concurrentReceiptStockAfter.rows[0].stock),Number(concurrentReceiptStockBefore.rows[0].stock)+7,"Les deux réceptions doivent additionner exactement leurs quantités.");
+  const concurrentReceiptLine=await pool.query("SELECT quantity_received FROM purchase_items WHERE id=$1 AND company_id=$2",[concurrentReceiptItem.rows[0].id,companyA.id]);
+  assert.equal(Number(concurrentReceiptLine.rows[0].quantity_received),7,"La quantité reçue doit refléter les deux opérations concurrentes.");
+  const concurrentReceiptMovements=await pool.query("SELECT COUNT(*)::int n FROM stock_movements WHERE company_id=$1 AND product_id=$2 AND note LIKE $3",[companyA.id,productC.rows[0].id,"%PUR-CONCURRENT-RECEIPT%"]);
+  assert.equal(concurrentReceiptMovements.rows[0].n,2,"Chaque réception doit créer exactement son mouvement.");
+  console.log("OK — deux utilisateurs réceptionnent simultanément le même achat sans perte de quantité.");
+
   const directReceiptKey=base+"-direct-stock-receipt";
   const stockBeforeDirectReceipt=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const directReceiptBody={requestKey:directReceiptKey,productId:productA.rows[0].id,quantity:3,unitCost:5,reference:"TEST-RECEIPT"};
@@ -443,6 +466,27 @@ async function main() {
   for(const row of concurrentStock.rows){
     assert.equal(Number(row.stock),concurrentStockBaseline.get(Number(row.id))-2,"Chaque produit doit être décrémenté exactement deux fois.");
   }
+  // Deux vendeurs créent puis annulent simultanément des ventes sur le même produit.
+  const concurrentSaleStockBeforeCancel=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  const multiUserSales=await Promise.all([
+    request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-multiuser-sale-owner",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}}),
+    request("/api/quick-sales",{cookie:vendorCookie,method:"POST",body:{requestKey:base+"-multiuser-sale-vendor",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}})
+  ]);
+  assert.equal(multiUserSales.filter(x=>x.status===201).length,2,"Les deux utilisateurs doivent pouvoir créer leur vente simultanément.");
+  const multiUserSaleIds=multiUserSales.map(x=>x.data.sale.id);
+  const stockAfterMultiUserSales=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterMultiUserSales.rows[0].stock),Number(concurrentSaleStockBeforeCancel.rows[0].stock)-2,"Deux ventes simultanées doivent retirer exactement deux unités.");
+  const concurrentCancellations=await Promise.all([
+    request("/api/sales/quick-sale/"+multiUserSaleIds[0]+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation concurrente A",refundConfirmed:true}}),
+    request("/api/sales/quick-sale/"+multiUserSaleIds[1]+"/cancel",{cookie:vendorCookie,method:"POST",body:{reason:"Test annulation concurrente B",refundConfirmed:true}})
+  ]);
+  assert.equal(concurrentCancellations.filter(x=>x.status===200).length,2,"Les deux annulations distinctes doivent réussir.");
+  const stockAfterMultiUserCancellations=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
+  assert.equal(Number(stockAfterMultiUserCancellations.rows[0].stock),Number(concurrentSaleStockBeforeCancel.rows[0].stock),"Les deux annulations doivent restaurer exactement les deux unités.");
+  const cancellationRows=await pool.query("SELECT COUNT(*)::int n FROM sale_cancellations WHERE company_id=$1 AND sale_type='quick_sale' AND sale_id=ANY($2::int[])",[companyA.id,multiUserSaleIds]);
+  assert.equal(cancellationRows.rows[0].n,2,"Chaque vente doit avoir une seule trace d'annulation.");
+  console.log("OK — ventes et annulations simultanées par deux utilisateurs, stock réconcilié.");
+
   const stockBeforeQuickSale=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   const quickSale=await request("/api/quick-sales",{cookie:ownerCookie,method:"POST",body:{requestKey:base+"-cancel-quick",paymentMethod:"Orange Money",items:[{productId:productA.rows[0].id,quantity:1,unitPrice:10}]}});
   check("une vente rapide test est créée avant annulation",quickSale.status,201);
