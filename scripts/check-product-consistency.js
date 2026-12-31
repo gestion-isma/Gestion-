@@ -18,10 +18,14 @@ const forbidden = [
 ];
 
 const productLoadingChecks = [
-  ["les réponses produits obsolètes sont ignorées", app.includes("requestVersion!==productLoadVersion") && app.includes("companyKey!==currentProductCompanyKey()")],
-  ["une erreur réseau ne remplace pas le catalogue par une liste vide", app.includes("Les données déjà affichées sont conservées") && app.includes("products=rows;")],
-  ["le chargement du catalogue vérifie une réponse tableau", app.includes("if(!Array.isArray(rows))throw new Error")],
+  ["les réponses produits obsolètes sont ignorées", /requestVersion !== productLoadVersion/.test(fs.readFileSync("public/products-catalog.js", "utf8")) && /companyKey !== currentProductCompanyKey\(\)/.test(fs.readFileSync("public/products-catalog.js", "utf8"))],
+  ["une erreur réseau conserve les produits déjà chargés", /catch \(error\)[\s\S]*?return products;/.test(fs.readFileSync("public/products-catalog.js", "utf8")) && /products = rows;/.test(fs.readFileSync("public/products-catalog.js", "utf8"))],
+  ["le chargement du catalogue vérifie une réponse tableau", /if \(!Array\.isArray\(rows\)\) throw new Error/.test(fs.readFileSync("public/products-catalog.js", "utf8"))],
   ["le changement d’espace invalide les chargements précédents", app.includes("currentUser=d.user;invalidateProductLoads();products=[];renderProducts();")],
+  ["le stock réutilise le catalogue déjà chargé sans écraser une réponse plus récente", !app.includes("const [productRows,lots,movements,serials]") && !app.includes("products=Array.isArray(productRows)?productRows:[]")],
+  ["le catalogue expose un état de chargement accessible", html.includes('id="productsLoadStatus"') && html.includes('aria-live="polite"')],
+  ["le cache PWA est renouvelé pour la protection du catalogue", fs.readFileSync("public/sw.js","utf8").includes('const CACHE_PREFIX = "ismaglobal-shell-"') && /const CACHE_NAME = CACHE_PREFIX \+ "v\d+"/.test(fs.readFileSync("public/sw.js","utf8"))]
+]renderProducts();")],
   ["le stock réutilise le catalogue déjà chargé sans écraser une réponse plus récente", !app.includes("const [productRows,lots,movements,serials]") && !app.includes("products=Array.isArray(productRows)?productRows:[]")],
   ["le catalogue expose un état de chargement accessible", html.includes('id="productsLoadStatus"') && html.includes('aria-live="polite"')],
   ["le cache PWA est renouvelé pour la protection du catalogue", fs.readFileSync("public/sw.js","utf8").includes('const CACHE_PREFIX = "ismaglobal-shell-"') && /const CACHE_NAME = CACHE_PREFIX \+ "v\d+"/.test(fs.readFileSync("public/sw.js","utf8"))]
