@@ -583,7 +583,7 @@ function renderProductUnitConfig(form,config){
  const c=config||{},base=c.baseUnit||{label:'Pièce'},purchase=c.purchaseUnit||null,sale=c.saleUnit||null;
  form.elements.baseUnitLabel.value=base.label||'Pièce';form.elements.purchaseUnitLabel.value=purchase?.label||'';form.elements.purchaseUnitFactor.value=purchase?.factor||1;form.elements.saleUnitLabel.value=sale?.label||'';form.elements.saleUnitFactor.value=sale?.factor||1;const standardCodes=new Set([base.code,purchase?.code,sale?.code].filter(Boolean));form.elements.additionalUnits.value=(c.additionalUnits||[]).filter(x=>!standardCodes.has(x.code)).map(x=>x.label+'='+x.factor).join(', ');
 }
-const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:false,sectorAttributes:false,variants:false,photos:true};
+const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:false,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
  const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{})};
  const form=document.getElementById('productForm');if(!form)return;
