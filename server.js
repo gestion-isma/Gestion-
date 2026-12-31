@@ -1222,6 +1222,10 @@ app.put("/api/market/manage/storefront", requirePermission("market.manage"), asy
   const phone=String(body.contactPhone||"").trim().slice(0,40);
   const address=String(body.publicAddress||"").trim().slice(0,240);
   const city=String(body.city||"").trim().slice(0,100);
+  const logoUrl=String(body.logoUrl||"").trim().slice(0,1000);
+  const coverUrl=String(body.coverUrl||"").trim().slice(0,1000);
+  const validImageUrl=value=>{if(!value)return true;try{const u=new URL(value);return u.protocol==="https:";}catch(_){return false;}};
+  if(!validImageUrl(logoUrl)||!validImageUrl(coverUrl))return res.status(400).json({error:"Les images doivent utiliser une adresse HTTPS valide."});
   const enabled=body.publicEnabled===true;
   if(!/^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])$/.test(slug))return res.status(400).json({error:"Identifiant public invalide : utilisez 3 à 80 caractères, lettres sans accents, chiffres et tirets."});
   try {
