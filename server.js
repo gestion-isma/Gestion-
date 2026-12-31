@@ -3192,7 +3192,10 @@ app.get('/api/cash/summary',requirePermission('cash.view'),async(req,res)=>{
    +COALESCE((SELECT SUM(qs.paid) FROM quick_sales qs WHERE qs.cash_session_id=cs.id),0)
    AS expected_amount
    FROM cash_sessions cs WHERE cs.company_id=$1 ORDER BY cs.id DESC LIMIT 1`,[companyId(req)]);
- res.json(r.rows[0]||null);
+ if(!r.rowCount)return res.json(null);
+ const expected=Number(r.rows[0].expected_amount);
+ if(!Number.isSafeInteger(expected)||Math.abs(expected)>999999999999)return res.status(409).json({error:'Le solde théorique de cette caisse dépasse la limite financière autorisée. Vérifiez les mouvements et paiements avant de clôturer.'});
+ res.json(r.rows[0]);
 });
 app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{
  const counted=Number(req.body.closingAmount);
@@ -3210,8 +3213,10 @@ app.post('/api/cash/close',requirePermission('cash.manage'),async(req,res)=>{
      +COALESCE((SELECT SUM(amount) FROM invoice_payments WHERE cash_session_id=$1),0)
      +COALESCE((SELECT SUM(paid) FROM quick_sales WHERE cash_session_id=$1),0) AS expected`,
      [id,session.rows[0].opening_amount]);
+   const expected=Number(totals.rows[0].expected);
+   if(!Number.isSafeInteger(expected)||Math.abs(expected)>999999999999)throw new Error('Le solde théorique dépasse la limite financière autorisée. Vérifiez les mouvements et paiements avant de clôturer.');
    const result=await client.query('UPDATE cash_sessions SET closing_amount=$1,expected_amount=$2,note=$3,closed_at=NOW() WHERE id=$4 AND company_id=$5 AND closed_at IS NULL RETURNING *',
-     [counted,totals.rows[0].expected,String(req.body.note||'').slice(0,500),id,cid]);
+     [counted,expected,String(req.body.note||'').slice(0,500),id,cid]);
    await client.query('COMMIT');res.json(result.rows[0]);
  }catch(error){await client.query('ROLLBACK').catch(()=>{});res.status(409).json({error:error.message||'Impossible de clôturer la caisse.'});}
  finally{client.release();}
