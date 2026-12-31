@@ -1,14 +1,14 @@
 "use strict";
 const CACHE_PREFIX = "ismaglobal-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v74";
+const CACHE_NAME = CACHE_PREFIX + "v75";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/offline.html",
   "/style.css",
-  "/app.js",
+  "/app.js?v=75",
   "/product-sector.js",
-  "/products-catalog.js",
+  "/products-catalog.js?v=75",
   "/pwa.js",
   "/manifest.webmanifest",
   "/images/ismaglobal-mark.svg",
@@ -64,7 +64,7 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  const cacheable = new Set(CORE_ASSETS);
+  const cacheable = new Set(CORE_ASSETS.map(asset => new URL(asset, self.location.origin).pathname));
   if (!cacheable.has(url.pathname)) return;
 
   event.respondWith(
