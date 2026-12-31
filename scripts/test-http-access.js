@@ -88,6 +88,7 @@ async function main() {
   const cashierPayments = await createUser(companyA.id, "cashier-payments", "Caissier");
   const warehouse = await createUser(companyA.id, "warehouse", "Magasinier");
   const vendor = await createUser(companyA.id, "vendor", "Vendeur");
+  const manager = await createUser(companyA.id, "manager", "Gérant");
   const disabledUser = await createUser(companyA.id, "disabled", "Vendeur");
   const ownerB = await createUser(companyB.id, "owner-b", "Administrateur");
   const ownerC = await createUser(companyC.id, "owner-c", "Administrateur");
@@ -179,6 +180,7 @@ async function main() {
   const cashierPaymentsCookie = await login(cashierPayments.email);
   const warehouseCookie = await login(warehouse.email);
   const vendorCookie = await login(vendor.email);
+  const managerCookie = await login(manager.email);
   const disabledCookie = await login(disabledUser.email);
   const secondaryCookie = await login(secondary.email);
   const founderCookie = await login(founder.email);
@@ -476,11 +478,13 @@ async function main() {
   const multiUserSaleIds=multiUserSales.map(x=>x.data.sale.id);
   const stockAfterMultiUserSales=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterMultiUserSales.rows[0].stock),Number(concurrentSaleStockBeforeCancel.rows[0].stock)-2,"Deux ventes simultanées doivent retirer exactement deux unités.");
+  const vendorCancellationDenied=await request("/api/sales/quick-sale/"+multiUserSaleIds[1]+"/cancel",{cookie:vendorCookie,method:"POST",body:{reason:"Tentative vendeur",refundConfirmed:true}});
+  check("un vendeur ne peut pas annuler une vente",vendorCancellationDenied.status,403);
   const concurrentCancellations=await Promise.all([
     request("/api/sales/quick-sale/"+multiUserSaleIds[0]+"/cancel",{cookie:ownerCookie,method:"POST",body:{reason:"Test annulation concurrente A",refundConfirmed:true}}),
-    request("/api/sales/quick-sale/"+multiUserSaleIds[1]+"/cancel",{cookie:vendorCookie,method:"POST",body:{reason:"Test annulation concurrente B",refundConfirmed:true}})
+    request("/api/sales/quick-sale/"+multiUserSaleIds[1]+"/cancel",{cookie:managerCookie,method:"POST",body:{reason:"Test annulation concurrente B",refundConfirmed:true}})
   ]);
-  assert.equal(concurrentCancellations.filter(x=>x.status===200).length,2,"Les deux annulations distinctes doivent réussir.");
+  assert.equal(concurrentCancellations.filter(x=>x.status===200).length,2,"Les deux annulations distinctes par rôles autorisés doivent réussir.");
   const stockAfterMultiUserCancellations=await pool.query("SELECT stock FROM products WHERE id=$1 AND company_id=$2",[productA.rows[0].id,companyA.id]);
   assert.equal(Number(stockAfterMultiUserCancellations.rows[0].stock),Number(concurrentSaleStockBeforeCancel.rows[0].stock),"Les deux annulations doivent restaurer exactement les deux unités.");
   const cancellationRows=await pool.query("SELECT COUNT(*)::int n FROM sale_cancellations WHERE company_id=$1 AND sale_type='quick_sale' AND sale_id=ANY($2::int[])",[companyA.id,multiUserSaleIds]);
