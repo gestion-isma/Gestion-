@@ -2401,6 +2401,44 @@ app.patch('/api/platform/administrators/:id', requirePlatformOwner, async (req,r
   res.json(result.rows[0]);
 });
 
+
+/* Gestion des comptes des entreprises — réservée au propriétaire fondateur. */
+app.get('/api/platform/users', requirePlatformOwner, async (req,res) => {
+  try {
+    const result = await pool.query(`SELECT u.id,u.personal_account_id,u.full_name,u.email,u.role,u.active,c.id AS company_id,c.name AS company_name,COALESCE(a.active,FALSE) AS account_active FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN personal_accounts a ON a.id=u.personal_account_id WHERE u.is_platform_admin=FALSE AND c.plan<>'platform' ORDER BY c.name ASC,u.full_name ASC`);
+    res.set('Cache-Control','no-store'); res.json(result.rows);
+  } catch(error) { console.error('Liste des utilisateurs plateforme :',error); res.status(500).json({error:'Impossible de charger les utilisateurs.'}); }
+});
+app.post('/api/platform/users/:id/password-reset', requirePlatformOwner, async (req,res) => {
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({error:'Identifiant utilisateur invalide.'});
+  try {
+    const found=await pool.query(`SELECT u.id,a.email,a.active AS account_active FROM users u JOIN personal_accounts a ON a.id=u.personal_account_id JOIN companies c ON c.id=u.company_id WHERE u.id=$1 AND u.is_platform_admin=FALSE AND c.plan<>'platform'`,[id]);
+    if(!found.rowCount||!found.rows[0].account_active) return res.status(404).json({error:'Compte utilisateur actif introuvable.'});
+    const sent=await createAndSendOtp({email:found.rows[0].email,purpose:'reset',ip:req.ip});
+    if(sent.limited) return res.status(429).json({error:'Limite de demandes atteinte. Réessayez plus tard.'});
+    await pool.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'platform.user.password_reset_requested',$3)",[req.session.user.companyId,req.session.user.id,JSON.stringify({targetUserId:id,email:found.rows[0].email})]);
+    res.json({ok:true,message:'Code de réinitialisation envoyé à l’adresse e-mail du compte.'});
+  } catch(error) {
+    if(['BREVO_NOT_CONFIGURED','OTP_PEPPER_NOT_CONFIGURED','EMAIL_DELIVERY_FAILED'].includes(error.message)) return authDeliveryError(error,res);
+    console.error('Réinitialisation assistée du mot de passe :',error); res.status(500).json({error:'Impossible d’envoyer le code de réinitialisation.'});
+  }
+});
+app.patch('/api/platform/users/:id/status', requirePlatformOwner, async (req,res) => {
+  const id=Number(req.params.id),active=req.body?.active;
+  if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean') return res.status(400).json({error:'Demande de statut invalide.'});
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result=await client.query(`UPDATE users u SET active=$1 FROM companies c WHERE u.company_id=c.id AND u.id=$2 AND u.is_platform_admin=FALSE AND c.plan<>'platform' RETURNING u.id,u.full_name,u.email,u.active,u.company_id`,[active,id]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'Utilisateur introuvable.'});}
+    if(!active) await client.query("DELETE FROM user_sessions WHERE sess->'user'->>'id'=$1",[String(id)]);
+    await client.query('INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,$3,$4)',[req.session.user.companyId,req.session.user.id,active?'platform.user.reactivated':'platform.user.suspended',JSON.stringify({targetUserId:id,email:result.rows[0].email,companyId:result.rows[0].company_id})]);
+    await client.query('COMMIT'); res.json(result.rows[0]);
+  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); console.error('Modification du statut utilisateur :',error); res.status(500).json({error:'Impossible de modifier le statut de cet utilisateur.'}); }
+  finally {client.release();}
+});
+
 // Administration centrale : liste, activation, suspension et désactivation des espaces.
 app.get('/api/platform/companies', requirePlatformAdmin, async (req,res) => {
   const r = await pool.query(`SELECT c.id,c.name,c.owner_name,c.email,c.phone,c.status,c.plan,c.created_at,
