@@ -3051,6 +3051,7 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
  const purchaseId=Number(req.params.id),cid=companyId(req),items=req.body?.items,requestKey=String(req.body?.requestKey||'').trim(),reference=String(req.body?.reference||'').trim().slice(0,160);
  if(!Number.isInteger(purchaseId)||purchaseId<=0||!Array.isArray(items)||!items.length||items.length>100||requestKey.length<8||requestKey.length>120)
    return res.status(400).json({error:'Achat, articles et clé de réception invalides.'});
+ const requestFingerprint=createHash('sha256').update(JSON.stringify({purchaseId,reference,items:items.map(entry=>({purchaseItemId:Number(entry?.purchaseItemId),quantity:Number(entry?.quantity),expiryDate:entry?.expiryDate||null}))})).digest('hex');
  const c=await pool.connect();
  try{
    await c.query('BEGIN');
@@ -3059,8 +3060,11 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
      const prior=await c.query('SELECT purchase_id,result FROM purchase_receipt_requests WHERE company_id=$1 AND request_key=$2',[cid,requestKey]);
      if(!prior.rowCount||!prior.rows[0].result)throw new Error('Cette réception est déjà en cours. Actualisez la page avant de recommencer.');
      if(Number(prior.rows[0].purchase_id)!==purchaseId)throw new Error('Cette clé de réception a déjà été utilisée pour un autre achat.');
+     const saved=prior.rows[0].result;
+     if(saved._requestFingerprint&&saved._requestFingerprint!==requestFingerprint)throw Object.assign(new Error('Cette clé de réception a déjà servi à enregistrer un contenu différent. Actualisez la page avant de recommencer.'),{status:409});
+     const { _requestFingerprint, ...publicResult }=saved;
      await c.query('COMMIT');
-     return res.json(prior.rows[0].result);
+     return res.json(publicResult);
    }
    const purchase=await c.query('SELECT id,reference FROM purchases WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[purchaseId,cid]);
    if(!purchase.rowCount){await c.query('ROLLBACK');return res.status(404).json({error:'Achat introuvable dans votre entreprise.'});}
@@ -3086,7 +3090,7 @@ app.post('/api/purchases/:id/receipts',requirePermission('stock.manage'),async(r
    }
    const pending=await c.query('SELECT COALESCE(SUM(quantity-quantity_received),0)::int AS pending_quantity FROM purchase_items WHERE purchase_id=$1 AND company_id=$2',[purchaseId,cid]);
    const result={ok:true,purchaseId,receivedLines,totalReceived,pendingQuantity:pending.rows[0].pending_quantity,message:pending.rows[0].pending_quantity===0?'Achat entièrement réceptionné.':'Réception enregistrée. Il reste '+pending.rows[0].pending_quantity+' unité(s) à recevoir.'};
-   await c.query('UPDATE purchase_receipt_requests SET result=$1::jsonb WHERE id=$2',[JSON.stringify(result),claim.rows[0].id]);
+   await c.query('UPDATE purchase_receipt_requests SET result=$1::jsonb WHERE id=$2',[JSON.stringify({...result,_requestFingerprint:requestFingerprint}),claim.rows[0].id]);
    await c.query('COMMIT');
    await audit(req,'purchase.receive',{purchaseId,receivedLines,totalReceived,pendingQuantity:result.pendingQuantity});
    res.status(201).json(result);
