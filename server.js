@@ -87,6 +87,7 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
 });
 
 app.get("/market", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market.html")); });
+app.get("/market/boutique/:slug", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market.html")); });
 app.get("/market/manage", (req,res) => { res.set("Cache-Control","no-store"); res.sendFile(path.join(__dirname,"public","market-manage.html")); });
 
 app.use(express.static(path.join(__dirname, "public")));
