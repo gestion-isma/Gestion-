@@ -48,6 +48,7 @@ const checks = [  ["le serveur conserve le lien entre emballages pour la modific
   ["migration complémentaire pour les lots de variantes", variantStockMigration.includes("stock_lots ADD COLUMN IF NOT EXISTS variant_id")],
   ["variantes chargées avec les produits", server.includes("AS variants")],
   ["API variantes limitée à l’entreprise et au produit", server.includes("WHERE id=$1 AND company_id=$2 AND product_id=$3")],
+  ["la réception conserve l’unité de référence existante", app.includes("baseUnitLabel.readOnly=!!config.baseUnit") && server.includes("previousBase&&(String(previousBase.code)!==String(validatedUnitConfig.baseUnit.code)")],
   ["réception incrémente le stock de la variante", server.includes("UPDATE product_variants SET stock=stock+$1")],
   ["factures et ventes rapides utilisent les variantes et leurs quantités converties", server.includes("line.variant?.id||null") && server.includes("x.variant?.id||null") && server.includes("line.stockQty,line.variant.id") && server.includes("stockQty=qty*unit.factor")],
   ["annulation restaure le stock des variantes", server.includes("g.items.filter(x=>x.variant_id)")],
