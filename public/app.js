@@ -296,9 +296,57 @@ $("#productForm").addEventListener("submit",async e=>{
   if(submitButton){submitButton.disabled=false;submitButton.textContent=submitButton.dataset.previousText||"Enregistrer";delete submitButton.dataset.previousText;}
  }
 });
+function renderReceiptPackaging(form,product){
+ const host=$("#stockReceiptPackaging");if(!host)return;
+ const config=product?.attributes?.unitConfig||{},base=config.baseUnit||{label:"Pièce"};
+ const labels={carton:"Carton",sachet:"Sachet",paquet:"Paquet",boite:"Boîte",sac:"Sac",bouteille:"Bouteille",bidon:"Bidon",pack:"Pack",lot:"Lot",palette:"Palette"};
+ const known=Object.fromEntries(Object.entries(labels).map(([k,v])=>[v.toLowerCase(),k]));
+ host.innerHTML='<div class="unit-config-card receipt-unit-config"><h4>Composition des emballages pour cette réception</h4><p class="muted">Coche les emballages utilisés et indique combien d’unités inférieures ils contiennent. Tu peux modifier ces quantités selon la marchandise reçue.</p><label>Unité de base du stock<input name="baseUnitLabel" type="text" maxlength="40" required></label><div class="packaging-choice-list" id="receiptPackagingChoices"></div><p class="muted" id="receiptPackagingSummary">Les conversions seront calculées automatiquement.</p></div>';
+ form.elements.baseUnitLabel.value=base.label||"Pièce";
+ const receiptUnit=$("#stockReceiptUnit");if(receiptUnit)receiptUnit.value=base.code||"unit";
+ const list=$("#receiptPackagingChoices");
+ for(const [code,label] of [...Object.entries(labels),["custom","Autre emballage"]]){
+  const card=document.createElement("div");card.className="packaging-choice";
+  const checkLabel=document.createElement("label");checkLabel.className="packaging-check";
+  const check=document.createElement("input");check.type="checkbox";check.name="packagingEnabled";check.value=code;
+  const span=document.createElement("span");span.textContent=label;checkLabel.append(check,span);card.append(checkLabel);
+  if(code==="custom"){const custom=document.createElement("input");custom.type="text";custom.name="packagingCustomLabel";custom.placeholder="Nom de l’emballage";custom.maxLength=40;custom.className="receipt-custom-label";card.append(custom);}
+  const fields=document.createElement("div");fields.className="packaging-quantity hidden";
+  const parentLabel=document.createElement("label");parentLabel.textContent="Cet emballage contient combien de : ";
+  const parent=document.createElement("select");parent.name="packagingParent-"+code;parent.className="packaging-parent";parent.disabled=true;parentLabel.append(parent);fields.append(parentLabel);
+  const qtyLabel=document.createElement("label");qtyLabel.textContent="Quantité contenue";
+  const qty=document.createElement("input");qty.type="number";qty.name="packagingFactor-"+code;qty.min="1";qty.step="1";qty.inputMode="numeric";qty.placeholder="Saisir la quantité";qty.disabled=true;qtyLabel.append(qty);fields.append(qtyLabel);card.append(fields);list.append(card);
+  check.addEventListener("change",()=>{fields.classList.toggle("hidden",!check.checked);parent.disabled=!check.checked;qty.disabled=!check.checked;refreshPackagingParents(form);refreshReceiptUnitOptions(form,product);});
+  qty.addEventListener("input",()=>refreshReceiptUnitOptions(form,product));
+  parent.addEventListener("change",()=>refreshReceiptUnitOptions(form,product));
+ }
+ const prefill=[];
+ for(const unit of config.additionalUnits||[]){
+  const key=String(unit.label||"").toLowerCase(),code=known[key]||"custom",check=form.querySelector('input[name="packagingEnabled"][value="'+code+'"]');
+  if(!check)continue;
+  check.checked=true;const qty=form.elements["packagingFactor-"+code];if(qty)qty.value=unit.quantityInParent||unit.factor||"";
+  if(code==="custom"&&form.elements.packagingCustomLabel)form.elements.packagingCustomLabel.value=unit.label||"";
+  prefill.push({code,parentLabel:unit.parentLabel||base.label});
+ }
+ refreshPackagingParents(form);
+ for(const item of prefill){const select=form.elements["packagingParent-"+item.code];const option=[...select.options].find(o=>o.textContent.toLowerCase()===String(item.parentLabel).toLowerCase());if(option)select.value=option.value;}
+ host.querySelector('[name="packagingCustomLabel"]')?.addEventListener("input",()=>{refreshPackagingParents(form);refreshReceiptUnitOptions(form,product);});
+ form.elements.baseUnitLabel.addEventListener("input",()=>{refreshPackagingParents(form);refreshReceiptUnitOptions(form,product);});
+ refreshReceiptUnitOptions(form,product);
+}
+function refreshReceiptUnitOptions(form,product){
+ const select=$("#stockReceiptUnit");if(!select)return;
+ try{
+  const unitConfig=readProductUnitConfig(form),temp={...product,attributes:{...(product?.attributes||{}),unitConfig}};
+  const previous=select.value;fillProductUnitSelect(select,temp,previous);
+  if([...select.options].some(o=>o.value===previous))select.value=previous;
+  const summary=$("#receiptPackagingSummary");
+  if(summary)summary.textContent=[unitConfig.baseUnit,...unitConfig.additionalUnits].map(u=>u.label+" = "+u.factor+" "+unitConfig.baseUnit.label).join(" · ");
+ }catch(error){const summary=$("#receiptPackagingSummary");if(summary)summary.textContent=error.message;}
+}
 function syncStockReceiptFields(product){const attrs=product?.attributes||{};const batch=!!attrs.batch_tracking,expiry=!!attrs.expiry_tracking,serial=!!attrs.track_serials;$("#stockBatchField")?.classList.toggle("hidden",!batch);$("#stockManufactureField")?.classList.toggle("hidden",!expiry);$("#stockExpiryField")?.classList.toggle("hidden",!expiry);$("#stockSerialField")?.classList.toggle("hidden",!serial);const hint=$("#stockTrackingHint");if(hint)hint.textContent=[batch?"Numéro de lot obligatoire pour ce produit.": "Suivi par lot non activé : chaque réception restera tout de même historisée.",expiry?"Dates de fabrication et d’expiration requises.":"",serial?"Un numéro de série/IMEI sera demandé pour chaque appareil.":""].filter(Boolean).join(" ");}
 $("#showStockLotForm").onclick=async(event)=>{event.preventDefault();const form=$("#stockLotForm");if(!form)return;await loadProducts();const select=form.elements.productId;if(select)select.innerHTML='<option value="">Choisir un produit</option>'+products.map(p=>'<option value="'+p.id+'">'+esc(p.product_code||'')+' · '+esc(p.name)+' (stock '+wholeNumber(p.stock)+')</option>').join('');const variantSelect=form.elements.variantId;if(variantSelect)variantSelect.innerHTML='<option value="">Stock général du produit</option>';fillProductUnitSelect(form.elements.unitCode,null);syncStockReceiptFields(null);form.classList.remove("hidden");form.scrollIntoView({behavior:"smooth",block:"start"});if(select)select.focus();};
-$("#stockLotForm").elements.productId.addEventListener("change",e=>{const product=products.find(x=>Number(x.id)===Number(e.target.value)),v=$("#stockVariant");if(v)v.innerHTML='<option value="">Stock général du produit</option>'+(product?.variants||[]).map(x=>'<option value="'+x.id+'">'+esc(x.label)+' · '+esc(x.sku)+' (stock '+wholeNumber(x.stock)+')</option>').join('');fillProductUnitSelect($("#stockReceiptUnit"),product,product?.attributes?.unitConfig?.purchaseUnit?.code);syncStockReceiptFields(product);});$("#cancelStockLot").addEventListener("click",()=>$("#stockLotForm").classList.add("hidden"));$("#stockLotSearch").addEventListener("input",loadStockLots);let stockLotRequestKey=null;$("#stockLotForm").addEventListener("submit",async e=>{e.preventDefault();const d=formData(e.target);stockLotRequestKey=stockLotRequestKey||crypto.randomUUID();d.requestKey=stockLotRequestKey;try{await api("/api/stock/lots",{method:"POST",body:JSON.stringify(d)});stockLotRequestKey=null;e.target.reset();e.target.classList.add("hidden");await loadStockLots();await loadProducts();loadDashboard();toast("Réception enregistrée.");}catch(err){toast(err.message,true)}});
+$("#stockLotForm").elements.productId.addEventListener("change",e=>{const product=products.find(x=>Number(x.id)===Number(e.target.value)),v=$("#stockVariant");if(v)v.innerHTML='<option value="">Stock général du produit</option>'+(product?.variants||[]).map(x=>'<option value="'+x.id+'">'+esc(x.label)+' · '+esc(x.sku)+' (stock '+wholeNumber(x.stock)+')</option>').join('');renderReceiptPackaging($("#stockLotForm"),product);syncStockReceiptFields(product);});$("#cancelStockLot").addEventListener("click",()=>$("#stockLotForm").classList.add("hidden"));$("#stockLotSearch").addEventListener("input",loadStockLots);let stockLotRequestKey=null;$("#stockLotForm").addEventListener("submit",async e=>{e.preventDefault();const d=formData(e.target);d.unitConfig=readProductUnitConfig(e.target);stockLotRequestKey=stockLotRequestKey||crypto.randomUUID();d.requestKey=stockLotRequestKey;try{await api("/api/stock/lots",{method:"POST",body:JSON.stringify(d)});stockLotRequestKey=null;e.target.reset();e.target.classList.add("hidden");await loadStockLots();await loadProducts();loadDashboard();toast("Réception enregistrée.");}catch(err){toast(err.message,true)}});
 $("#productsBody").addEventListener("click",async e=>{const action=e.target.closest("[data-edit], [data-delete]");if(!action)return;const edit=action.dataset.edit,del=action.dataset.delete;if(edit){const p=products.find(x=>String(x.id)===String(edit)),f=$("#productForm");if(!p||!f){toast("Impossible d’ouvrir cette fiche produit.",true);return;}f.elements.id.value=p.id;f.elements.name.value=p.name;f.elements.productCode.value=p.product_code||"";f.elements.sku.value=p.sku||"";f.elements.category.value=p.category||"";f.elements.barcode.value=p.barcode||"";f.elements.minStock.value=p.min_stock??5;f.elements.purchasePrice.value=p.purchase_price??0;f.elements.suggestedPrice.value=p.suggested_price??0;const productInfo=p.attributes?.productInfo||{};f.elements.brand.value=productInfo.brand||"";f.elements.manufacturer.value=productInfo.manufacturer||"";f.elements.description.value=productInfo.description||"";f.elements.warranty.value=productInfo.warranty||"";window.renderProductAttributes?.($("#productAttributesFields"),currentUser?.businessType||"general",p.attributes||{},currentUser?.businessConfig?.activities||[]);renderProductUnitConfig(f,p.attributes?.unitConfig);window.renderProductUnitSuggestions?.($("#productUnitSuggestions"),currentUser?.businessType||"general",f);renderProductVariants(p.variants||[]);$("#productFormTitle").textContent="Modifier le produit";selectedProductImages=[];f.classList.remove("hidden");await loadProductImages(p.id);window.scrollTo({top:0,behavior:"smooth"})}if(del&&confirm("Placer ce produit dans la corbeille ?")){try{await api("/api/products/"+del,{method:"DELETE"});await loadProducts();loadDashboard();toast("Produit placé dans la corbeille.")}catch(err){toast(err.message,true)}}});
 $("#showInvoiceForm").addEventListener("click",async()=>{await loadProducts();if(!products.length){toast("Ajoutez d'abord des produits dans votre catalogue.",true);return}$("#invoiceForm").classList.remove("hidden");$("#invoiceForm").elements.paymentMethod.value=companyRuntimeSettings.default_invoice_payment_method||"Espèces";$("#invoiceLines").innerHTML="";addInvoiceLine();calcInvoice();window.scrollTo({top:0,behavior:"smooth"})});
 $("#cancelInvoice").addEventListener("click",()=>$("#invoiceForm").classList.add("hidden"));
