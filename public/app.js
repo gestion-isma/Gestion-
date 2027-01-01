@@ -302,7 +302,7 @@ function renderReceiptPackaging(form,product){
  const labels={carton:"Carton",sachet:"Sachet",paquet:"Paquet",boite:"Boîte",sac:"Sac",bouteille:"Bouteille",bidon:"Bidon",pack:"Pack",lot:"Lot",palette:"Palette"};
  const known=Object.fromEntries(Object.entries(labels).map(([k,v])=>[v.toLowerCase(),k]));
  host.innerHTML='<div class="unit-config-card receipt-unit-config"><h4>Composition des emballages pour cette réception</h4><p class="muted">Coche les emballages utilisés et indique combien d’unités inférieures ils contiennent. Tu peux modifier ces quantités selon la marchandise reçue.</p><label>Unité de base du stock<input name="baseUnitLabel" type="text" maxlength="40" required></label><div class="packaging-choice-list" id="receiptPackagingChoices"></div><p class="muted" id="receiptPackagingSummary">Les conversions seront calculées automatiquement.</p></div>';
- form.elements.baseUnitLabel.value=base.label||"Pièce";
+ form.elements.baseUnitLabel.value=base.label||"Pièce";form.elements.baseUnitLabel.readOnly=!!config.baseUnit;form.elements.baseUnitLabel.title=config.baseUnit?"L’unité de référence ne peut pas être modifiée après sa configuration.":"";
  const receiptUnit=$("#stockReceiptUnit");if(receiptUnit)receiptUnit.value=base.code||"unit";
  const list=$("#receiptPackagingChoices");
  for(const [code,label] of [...Object.entries(labels),["custom","Autre emballage"]]){
