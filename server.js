@@ -2867,6 +2867,8 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   let productAttributes=p.rows[0].attributes||{};
   if(req.body.unitConfig){
    const validatedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig});
+   const previousBase=productAttributes.unitConfig?.baseUnit;
+   if(previousBase&&(String(previousBase.code)!==String(validatedUnitConfig.baseUnit.code)||String(previousBase.label).toLowerCase()!==String(validatedUnitConfig.baseUnit.label).toLowerCase()))throw new Error("L’unité de référence de ce produit ne peut pas être modifiée pendant une réception. Conserve l’unité existante pour protéger l’historique du stock.");
    const units=validatedUnitConfig.additionalUnits||[],base=validatedUnitConfig.baseUnit;
    const byLabel=new Map([[base.label.toLowerCase(),{factor:1,label:base.label}]]);
    const pending=[...units];
