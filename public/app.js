@@ -324,7 +324,7 @@ function renderReceiptPackaging(form,product){
  for(const unit of config.additionalUnits||[]){
   const key=String(unit.label||"").toLowerCase(),code=known[key]||"custom",check=form.querySelector('input[name="packagingEnabled"][value="'+code+'"]');
   if(!check)continue;
-  check.checked=true;const qty=form.elements["packagingFactor-"+code];if(qty)qty.value=unit.quantityInParent||unit.factor||"";
+  check.checked=true;const fields=check.closest(".packaging-choice")?.querySelector(".packaging-quantity");if(fields)fields.classList.remove("hidden");const parentControl=form.elements["packagingParent-"+code];if(parentControl)parentControl.disabled=false;const qty=form.elements["packagingFactor-"+code];if(qty){qty.value=unit.quantityInParent||unit.factor||"";qty.disabled=false;}
   if(code==="custom"&&form.elements.packagingCustomLabel)form.elements.packagingCustomLabel.value=unit.label||"";
   prefill.push({code,parentLabel:unit.parentLabel||base.label});
  }
