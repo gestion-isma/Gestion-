@@ -637,10 +637,12 @@ function productUnitOptions(p){
  const list=[c.baseUnit,c.purchaseUnit,c.saleUnit,...(c.additionalUnits||[])].filter(Boolean);
  return list.filter((u,i)=>list.findIndex(x=>x.code===u.code)===i).map(u=>({code:String(u.code),label:String(u.label||u.code),factor:Number(u.factor)||1}));
 }
+function unitCountAbbreviation(label){const value=String(label||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const known={carton:'C',sachet:'Sts',piece:'Pce',pieces:'Pce',pce:'Pce',unité:'Pce',unite:'Pce',boîte:'Bte',boite:'Bte',paquet:'Pqt',bouteille:'Btl',bidon:'Bid',sac:'Sac',pack:'Pack',palette:'Pal',lot:'Lot'};return known[value]||String(label||'Unité').trim().slice(0,8);}
+function unitCountLabel(label){return 'Nombre '+unitCountAbbreviation(label);}
 function fillProductUnitSelect(select,p,preferred){
  if(!select)return;
  const units=productUnitOptions(p);
- select.innerHTML=units.map(u=>'<option value="'+esc(u.code)+'" data-factor="'+u.factor+'">'+esc(u.label)+' ('+u.factor+' '+esc(p?.attributes?.unitConfig?.baseUnit?.label||'unité')+')</option>').join('');
+ select.innerHTML=units.map(u=>'<option value="'+esc(u.code)+'" data-factor="'+u.factor+'">'+unitCountLabel(u.label)+' · '+esc(u.label)+' ('+u.factor+' '+esc(p?.attributes?.unitConfig?.baseUnit?.label||'unité')+')</option>').join('');
  const wanted=preferred||p?.attributes?.unitConfig?.saleUnit?.code||units[0]?.code;
  if(units.some(u=>u.code===wanted))select.value=wanted;
 }
