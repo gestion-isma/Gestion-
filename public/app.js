@@ -298,7 +298,7 @@ $("#productForm").addEventListener("submit",async e=>{
 });
 function renderReceiptPackaging(form,product){
  const host=$("#stockReceiptPackaging");if(!host)return;
- const config=product?.attributes?.unitConfig||{},base=config.baseUnit||{label:"Pièce"};
+ const config=product?.attributes?.unitConfig||{},base=config.baseUnit||{code:"unit",label:"Unité",factor:1};
  const labels={carton:"Carton",sachet:"Sachet",paquet:"Paquet",boite:"Boîte",sac:"Sac",bouteille:"Bouteille",bidon:"Bidon",pack:"Pack",lot:"Lot",palette:"Palette"};
  const known=Object.fromEntries(Object.entries(labels).map(([k,v])=>[v.toLowerCase(),k]));
  host.innerHTML='<div class="unit-config-card receipt-unit-config"><h4>Composition des emballages pour cette réception</h4><p class="muted">Coche les emballages utilisés et indique combien d’unités inférieures ils contiennent. Tu peux modifier ces quantités selon la marchandise reçue.</p><label>Unité de base du stock<input name="baseUnitLabel" type="text" maxlength="40" required></label><div class="packaging-choice-list" id="receiptPackagingChoices"></div><p class="muted" id="receiptPackagingSummary">Les conversions seront calculées automatiquement.</p></div>';
