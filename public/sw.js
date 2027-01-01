@@ -1,12 +1,12 @@
 "use strict";
 const CACHE_PREFIX = "ismaglobal-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v76";
+const CACHE_NAME = CACHE_PREFIX + "v77";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/offline.html",
   "/style.css",
-  "/app.js?v=75",
+  "/app.js?v=76",
   "/product-sector.js",
   "/products-catalog.js?v=76",
   "/pwa.js",
