@@ -76,6 +76,11 @@ const checks = [  ["le serveur conserve le lien entre emballages pour la modific
   ["annulation restitue les quantités converties et les lots", server.includes("COALESCE(stock_quantity,quantity) AS stock_quantity") && server.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity")]
 ];
 checks.push(
+  ["aperçu de réception affiche la conversion, le stock avant/après et le coût",app.includes("function updateStockReceiptPreview(form)")&&app.includes("stockReceiptPreview")&&app.includes("Coût d’achat total")&&app.includes("Stock après réception")],
+  ["aperçu de réception se recalcule lors des changements de quantité, prix, unité et variante",app.includes('["quantity","unitCost"].includes(e.target.name)')&&app.includes('elements.unitCode.addEventListener("change"')&&app.includes('elements.variantId.addEventListener("change"')],
+  ["aperçu de réception reste informatif et ne modifie pas le stock avant validation",app.includes("function updateStockReceiptPreview(form)")&&!app.slice(app.indexOf("function updateStockReceiptPreview(form)"),app.indexOf("function syncStockReceiptFields(product)")).includes("api(")]
+);
+checks.push(
   ["contrôle historique des ventes rapides joint la table parent pour isoler l’entreprise",server.includes("JOIN quick_sales s ON s.id=i.sale_id WHERE s.company_id=$1 AND i.product_id=$2")],
   ["contrôle historique des factures joint la table parent pour isoler l’entreprise",server.includes("JOIN invoices v ON v.id=i.invoice_id WHERE v.company_id=$1 AND i.product_id=$2")],
   ["contrôle historique des achats joint la table parent pour isoler l’entreprise",server.includes("JOIN purchases p ON p.id=i.purchase_id WHERE p.company_id=$1 AND i.product_id=$2")],
