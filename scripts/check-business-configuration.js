@@ -82,7 +82,7 @@ checks.push(
 );
 checks.push(
   ["catalogue produit affiche les correspondances Nombre C, Nombre Sts et Nombre Pce",app.includes("function unitCountAbbreviation")&&app.includes("carton:'C'")&&app.includes("sachet:'Sts'")&&app.includes("piece:'Pce'")],
-  ["catalogue de conditionnement affiche les quantités par emballage parent",app.includes("function renderPackagingCatalogPreview")&&app.includes("Nombre Sts par 1 C")===false&&app.includes("quantityInParent")&&html.includes('id="productPackagingCatalogPreview"')],
+  ["catalogue de conditionnement affiche les quantités par emballage parent",app.includes("function renderPackagingCatalogPreview")&&app.includes("unitCountLabel(parentLabel)+' par 1 '")&&app.includes("quantityInParent")&&html.includes('id="productPackagingCatalogPreview"')],
   ["achat affiche le catalogue du produit et adapte le nombre à acheter à l’unité choisie",app.includes("function purchasePackagingCatalog")&&app.includes("function syncPurchaseQuantityLabels")&&app.includes("purchase-packaging-catalog")&&app.includes("à acheter")],
   ["réception affiche le nombre de conditionnements à réceptionner",app.includes("function syncStockReceiptLabels")&&app.includes("à réceptionner")&&app.includes("unitCountLabel(x.unit_code||'unité')")],
   ["les mêmes abréviations sont affichées dans les unités de vente et d’achat",app.includes("unitCountLabel(u.label)+' · '")&&app.includes("function fillProductUnitSelect")]
