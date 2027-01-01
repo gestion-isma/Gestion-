@@ -2850,7 +2850,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
  let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,unitConfig:req.body.unitConfig||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
@@ -2864,7 +2864,27 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const p=await c.query('SELECT id,attributes FROM products WHERE '+(productCode?'product_code=$1':'id=$1')+' AND company_id=$2 AND deleted_at IS NULL FOR UPDATE',[productCode||productId,cid]);
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
-  const productAttributes=p.rows[0].attributes||{};
+  let productAttributes=p.rows[0].attributes||{};
+  if(req.body.unitConfig){
+   const validatedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig});
+   const units=validatedUnitConfig.additionalUnits||[],base=validatedUnitConfig.baseUnit;
+   const byLabel=new Map([[base.label.toLowerCase(),{factor:1,label:base.label}]]);
+   const pending=[...units];
+   while(pending.length){
+    let progress=false;
+    for(let i=pending.length-1;i>=0;i--){
+     const unit=pending[i],parent=byLabel.get(String(unit.parentLabel||"").toLowerCase());
+     if(!parent)continue;
+     const expected=Number(unit.quantityInParent)*parent.factor;
+     if(!Number.isSafeInteger(expected)||expected<1||expected>100000000||expected!==Number(unit.factor))throw new Error("La composition de l’emballage « "+unit.label+" » est incohérente.");
+     if(byLabel.has(unit.label.toLowerCase()))throw new Error("Deux emballages ne peuvent pas porter le même nom.");
+     byLabel.set(unit.label.toLowerCase(),{factor:expected,label:unit.label});pending.splice(i,1);progress=true;
+    }
+    if(!progress)throw new Error("Vérifie les emballages inférieurs : une composition est circulaire ou incomplète.");
+   }
+   productAttributes={...productAttributes,unitConfig:validatedUnitConfig};
+   await c.query("UPDATE products SET attributes=$1::jsonb WHERE id=$2 AND company_id=$3",[JSON.stringify(productAttributes),resolvedProductId,cid]);
+  }
   if(productAttributes.batch_tracking&&!batchNumber)throw new Error('Le numéro de lot est obligatoire pour ce produit.');
   if(productAttributes.expiry_tracking&&!expiry)throw new Error('La date d’expiration est obligatoire pour ce produit.');
   const unit=resolveProductUnit({attributes:productAttributes},req.body.unitCode);
