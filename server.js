@@ -2866,9 +2866,35 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   const resolvedProductId=p.rows[0].id;
   let productAttributes=p.rows[0].attributes||{};
   if(req.body.unitConfig){
-   const validatedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig});
-   const previousBase=productAttributes.unitConfig?.baseUnit;
-   if(previousBase&&(String(previousBase.code)!==String(validatedUnitConfig.baseUnit.code)||String(previousBase.label).toLowerCase()!==String(validatedUnitConfig.baseUnit.label).toLowerCase()))throw new Error("L’unité de référence de ce produit ne peut pas être modifiée pendant une réception. Conserve l’unité existante pour protéger l’historique du stock.");
+   const submittedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig});
+   const previousConfig=productAttributes.unitConfig||null,previousBase=previousConfig?.baseUnit||null;
+   const history=await c.query(`SELECT EXISTS(
+    SELECT 1 FROM stock_movements WHERE company_id=$1 AND product_id=$2
+    UNION ALL SELECT 1 FROM stock_lots WHERE company_id=$1 AND product_id=$2
+    UNION ALL SELECT 1 FROM quick_sale_items WHERE company_id=$1 AND product_id=$2
+    UNION ALL SELECT 1 FROM invoice_items WHERE company_id=$1 AND product_id=$2
+    UNION ALL SELECT 1 FROM purchase_items WHERE company_id=$1 AND product_id=$2
+   ) AS has_history`,[cid,resolvedProductId]);
+   let baseUnit=submittedUnitConfig.baseUnit;
+   if(previousBase){
+    if(String(previousBase.label).toLowerCase()!==String(baseUnit.label).toLowerCase())throw new Error("L’unité de référence de ce produit ne peut pas être modifiée pendant une réception. Conserve l’unité existante pour protéger l’historique du stock.");
+    baseUnit=previousBase;
+   }else if(history.rows[0]?.has_history){
+    if(String(baseUnit.label).trim().toLowerCase()!=="unité")throw new Error("Ce produit possède déjà un historique sans unité de référence enregistrée. Pour protéger les anciennes opérations, conserve « Unité » comme référence.");
+    baseUnit={code:"unit",label:"Unité",factor:1};
+   }
+   const additionalUnits=submittedUnitConfig.additionalUnits||[];
+   const preserveUnit=(oldUnit)=>{
+    if(!oldUnit)return oldUnit;
+    if(oldUnit.code===baseUnit.code)return baseUnit;
+    const updated=additionalUnits.find(unit=>unit.code===oldUnit.code);
+    return updated?{...oldUnit,label:updated.label,factor:updated.factor}:oldUnit;
+   };
+   const validatedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:{
+    ...submittedUnitConfig,baseUnit,
+    purchaseUnit:preserveUnit(previousConfig?.purchaseUnit)||submittedUnitConfig.purchaseUnit,
+    saleUnit:preserveUnit(previousConfig?.saleUnit)||submittedUnitConfig.saleUnit
+   }});
    const units=validatedUnitConfig.additionalUnits||[],base=validatedUnitConfig.baseUnit;
    const byLabel=new Map([[base.label.toLowerCase(),{factor:1,label:base.label}]]);
    const pending=[...units];
