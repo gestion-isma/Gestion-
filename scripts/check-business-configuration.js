@@ -75,6 +75,12 @@ const checks = [  ["le serveur conserve le lien entre emballages pour la modific
   ["factures et ventes rapides débitent les quantités converties", server.includes("stockQty=qty*unit.factor") && server.includes("line.stockQty, line.unit.label, line.unit.factor") && app.includes('unitCode:r.querySelector(".line-unit")')],
   ["annulation restitue les quantités converties et les lots", server.includes("COALESCE(stock_quantity,quantity) AS stock_quantity") && server.includes("UPDATE stock_lots sl SET quantity_remaining=sl.quantity_remaining+slc.quantity")]
 ];
+checks.push(
+  ["contrôle historique des ventes rapides joint la table parent pour isoler l’entreprise",server.includes("JOIN quick_sales s ON s.id=i.sale_id WHERE s.company_id=$1 AND i.product_id=$2")],
+  ["contrôle historique des factures joint la table parent pour isoler l’entreprise",server.includes("JOIN invoices v ON v.id=i.invoice_id WHERE v.company_id=$1 AND i.product_id=$2")],
+  ["contrôle historique des achats joint la table parent pour isoler l’entreprise",server.includes("JOIN purchases p ON p.id=i.purchase_id WHERE p.company_id=$1 AND i.product_id=$2")],
+  ["aucune table de lignes de vente ou facture n’est interrogée avec une colonne company_id inexistante",!server.includes("FROM quick_sale_items WHERE company_id=$1")&&!server.includes("FROM invoice_items WHERE company_id=$1")&&!server.includes("FROM purchase_items WHERE company_id=$1")]
+);
 const packagingStart=app.indexOf("function packagingUnitLabels(form){");
 const packagingEnd=app.indexOf("function renderProductUnitConfig(form,config){",packagingStart);
 let hierarchicalPackagingWorks=false,packagingCycleRejected=false;
