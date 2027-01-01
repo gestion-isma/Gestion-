@@ -1802,9 +1802,9 @@ app.post("/api/products/save", requirePermission("products.manage"), async (req,
         const history=await client.query(`SELECT EXISTS(
           SELECT 1 FROM stock_movements WHERE company_id=$1 AND product_id=$2
           UNION ALL SELECT 1 FROM stock_lots WHERE company_id=$1 AND product_id=$2
-          UNION ALL SELECT 1 FROM quick_sale_items WHERE company_id=$1 AND product_id=$2
-          UNION ALL SELECT 1 FROM invoice_items WHERE company_id=$1 AND product_id=$2
-          UNION ALL SELECT 1 FROM purchase_items WHERE company_id=$1 AND product_id=$2
+          UNION ALL SELECT 1 FROM quick_sale_items i JOIN quick_sales s ON s.id=i.sale_id WHERE s.company_id=$1 AND i.product_id=$2
+          UNION ALL SELECT 1 FROM invoice_items i JOIN invoices v ON v.id=i.invoice_id WHERE v.company_id=$1 AND i.product_id=$2
+          UNION ALL SELECT 1 FROM purchase_items i JOIN purchases p ON p.id=i.purchase_id WHERE p.company_id=$1 AND i.product_id=$2
         ) AS has_history`,[cid,productId]);
         if(history.rows[0]?.has_history)throw Object.assign(new Error("L’unité de référence ne peut plus être modifiée ou supprimée : ce produit possède déjà un historique de stock, d’achat ou de vente. Conservez son unité actuelle pour protéger les anciennes opérations."),{status:409});
       }
@@ -2871,9 +2871,9 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
    const history=await c.query(`SELECT EXISTS(
     SELECT 1 FROM stock_movements WHERE company_id=$1 AND product_id=$2
     UNION ALL SELECT 1 FROM stock_lots WHERE company_id=$1 AND product_id=$2
-    UNION ALL SELECT 1 FROM quick_sale_items WHERE company_id=$1 AND product_id=$2
-    UNION ALL SELECT 1 FROM invoice_items WHERE company_id=$1 AND product_id=$2
-    UNION ALL SELECT 1 FROM purchase_items WHERE company_id=$1 AND product_id=$2
+    UNION ALL SELECT 1 FROM quick_sale_items i JOIN quick_sales s ON s.id=i.sale_id WHERE s.company_id=$1 AND i.product_id=$2
+    UNION ALL SELECT 1 FROM invoice_items i JOIN invoices v ON v.id=i.invoice_id WHERE v.company_id=$1 AND i.product_id=$2
+    UNION ALL SELECT 1 FROM purchase_items i JOIN purchases p ON p.id=i.purchase_id WHERE p.company_id=$1 AND i.product_id=$2
    ) AS has_history`,[cid,resolvedProductId]);
    let baseUnit=submittedUnitConfig.baseUnit;
    if(previousBase){
