@@ -855,7 +855,8 @@ $('#quickSaleForm')?.addEventListener('submit',async e=>{
  if(submit){submit.disabled=true;submit.dataset.originalText=submit.textContent;submit.textContent='Enregistrement…'}
  try{
   const result=await api('/api/quick-sales',{method:'POST',body:JSON.stringify({requestKey:quickSaleRequestKey,items,paymentMethod})});
-  toast((result.duplicate?'Vente déjà enregistrée : ':'Vente enregistrée : ')+money(result.sale.total));\n  salePackagingRequestCache.clear();
+  toast((result.duplicate?'Vente déjà enregistrée : ':'Vente enregistrée : ')+money(result.sale.total));
+  salePackagingRequestCache.clear();
   quickSaleRequestKey=null;quickSaleRequestFingerprint=null;
   $('#quickQuantity').value='1';if($('#quickSerialNumbers'))$('#quickSerialNumbers').value='';await loadProducts();renderQuickProducts();await loadQuickSales();loadDashboard();
  }catch(err){toast(err.message,true)}
