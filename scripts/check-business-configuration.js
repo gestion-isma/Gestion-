@@ -159,6 +159,10 @@ checks.push(
 
 checks.push(\n  [\"API de vente : compositions disponibles isolées par entreprise, produit, variante et unité\",server.includes(\"/api/sales/packaging-options\")&&server.includes(\"variant_id IS NOT DISTINCT FROM $3\")&&server.includes(\"unit_code=$4\")],\n  [\"vente rapide : choix automatique des contenus réellement reçus\",app.includes(\"fillSalePackagingChoices\")&&app.includes(\"refreshQuickPackagingChoices\")&&html.includes(\"Composition disponible à vendre\")&&html.includes(\"<select id=\\\"quickUnitFactor\\\"\")],\n  [\"composition proposée uniquement parmi les lots encore disponibles et non expirés\",server.includes(\"quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)\")&&app.includes(\"stock disponible\")]\n);
 
+checks.push(
+  ["facture : compositions disponibles proposées par les lots reçus",app.includes("fillSalePackagingChoices(factorInput,p,v?.id,u")&&app.includes("factorInput=document.createElement(\"select\")")],
+  ["facture : le prix est recalculé selon la composition choisie",app.includes("factorInput.addEventListener(\"change\"")&&app.includes("Number(v.sale_price)*factor")],
+);
 let failed = false;
 for (const [label, ok] of checks) {
   console.log((ok ? "OK — " : "ÉCHEC — ") + label);
