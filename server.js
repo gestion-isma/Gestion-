@@ -1713,17 +1713,17 @@ app.put("/api/products/:id/variants",requirePermission("products.manage"),async(
   const seen=new Set(),saved=[];
   for(const item of items){
    const sku=String(item.sku||"").trim().slice(0,80),label=String(item.label||"").trim().slice(0,120);
-   const stock=Number(item.stock??0),minStock=Number(item.minStock??0),purchase=Number(item.purchasePrice??0),sale=Number(item.salePrice??0);
-   if(!label||!sku||seen.has(sku.toLowerCase())||![stock,minStock,purchase,sale].every(Number.isInteger)||![stock,minStock,purchase,sale].every(Number.isFinite)||stock<0||minStock<0||purchase<0||sale<0)throw new Error("Chaque variante doit avoir un libellé, une référence unique, des quantités et des prix entiers positifs ou nuls.");
+   const stock=Number(item.stock??0),minStock=Number(item.minStock??0);
+   if(!label||!sku||seen.has(sku.toLowerCase())||![stock,minStock].every(Number.isSafeInteger)||stock<0||minStock<0)throw new Error("Chaque variante doit avoir un libellé, une référence unique et des quantités entières positives ou nulles.");
    seen.add(sku.toLowerCase());
    const optionValues=item.optionValues&&typeof item.optionValues==="object"&&!Array.isArray(item.optionValues)?item.optionValues:{};
    let row;
    if(item.id){
-    row=await c.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6,active=true,updated_at=NOW() WHERE id=$7 AND company_id=$8 AND product_id=$9 RETURNING *",[sku,label,JSON.stringify(optionValues),minStock,purchase,sale,Number(item.id),cid,productId]);
+    row=await c.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,active=true,updated_at=NOW() WHERE id=$5 AND company_id=$6 AND product_id=$7 RETURNING *",[sku,label,JSON.stringify(optionValues),minStock,Number(item.id),cid,productId]);
     if(!row.rowCount)throw new Error("Une variante sélectionnée n’appartient pas à ce produit.");
     if(Number(row.rows[0].stock)!==stock)throw new Error("Le stock d’une variante existante se modifie uniquement depuis Gestion du stock, pas depuis le catalogue.");
    }else{
-    row=await c.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,$7,$8) RETURNING *",[cid,productId,sku,label,JSON.stringify(optionValues),minStock,purchase,sale]);
+    row=await c.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,0,0) RETURNING *",[cid,productId,sku,label,JSON.stringify(optionValues),minStock]);
    }
    saved.push(row.rows[0]);
   }
@@ -1835,17 +1835,17 @@ app.post("/api/products/save", requirePermission("products.manage"), async (req,
       const seen=new Set(),saved=[];
       for(const item of variants){
         const vSku=String(item.sku||"").trim().slice(0,80),label=String(item.label||"").trim().slice(0,120);
-        const stock=Number(item.stock??0),vMin=Number(item.minStock??0),vPurchase=Number(item.purchasePrice??0),vSale=Number(item.salePrice??0);
-        if(!label||!vSku||seen.has(vSku.toLowerCase())||![stock,vMin,vPurchase,vSale].every(Number.isSafeInteger)||[stock,vMin,vPurchase,vSale].some(v=>v<0))throw Object.assign(new Error("Chaque variante doit avoir un libellé, une référence unique, et des quantités/prix entiers positifs ou nuls."),{status:400});
+        const stock=Number(item.stock??0),vMin=Number(item.minStock??0);
+        if(!label||!vSku||seen.has(vSku.toLowerCase())||![stock,vMin].every(Number.isSafeInteger)||[stock,vMin].some(v=>v<0))throw Object.assign(new Error("Chaque variante doit avoir un libellé, une référence unique et des quantités entières positives ou nulles."),{status:400});
         seen.add(vSku.toLowerCase());
         const optionValues=item.optionValues&&typeof item.optionValues==="object"&&!Array.isArray(item.optionValues)?item.optionValues:{};
         let row;
         if(item.id){
-          row=await client.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6,active=true,updated_at=NOW() WHERE id=$7 AND company_id=$8 AND product_id=$9 RETURNING *",[vSku,label,JSON.stringify(optionValues),vMin,vPurchase,vSale,Number(item.id),cid,savedProduct.id]);
+          row=await client.query("UPDATE product_variants SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,active=true,updated_at=NOW() WHERE id=$5 AND company_id=$6 AND product_id=$7 RETURNING *",[vSku,label,JSON.stringify(optionValues),vMin,Number(item.id),cid,savedProduct.id]);
           if(!row.rowCount)throw Object.assign(new Error("Une variante sélectionnée n’appartient pas à ce produit."),{status:400});
           if(Number(row.rows[0].stock)!==stock)throw Object.assign(new Error("Le stock d’une variante existante se modifie uniquement depuis Gestion du stock."),{status:400});
         }else{
-          row=await client.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,$7,$8) RETURNING *",[cid,savedProduct.id,vSku,label,JSON.stringify(optionValues),vMin,vPurchase,vSale]);
+          row=await client.query("INSERT INTO product_variants(company_id,product_id,sku,label,option_values,stock,min_stock,purchase_price,sale_price) VALUES($1,$2,$3,$4,$5::jsonb,0,$6,0,0) RETURNING *",[cid,savedProduct.id,vSku,label,JSON.stringify(optionValues),vMin]);
         }
         saved.push(row.rows[0]);
       }
@@ -2850,7 +2850,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
  let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,unitConfig:req.body.unitConfig||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
@@ -2865,53 +2865,8 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   if(!p.rowCount)throw new Error('Aucun produit ne correspond à ce code dans votre catalogue.');
   const resolvedProductId=p.rows[0].id;
   let productAttributes=p.rows[0].attributes||{};
-  if(req.body.unitConfig){
-   const submittedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig});
-   const previousConfig=productAttributes.unitConfig||null,previousBase=previousConfig?.baseUnit||null;
-   const history=await c.query(`SELECT EXISTS(
-    SELECT 1 FROM stock_movements WHERE company_id=$1 AND product_id=$2
-    UNION ALL SELECT 1 FROM stock_lots WHERE company_id=$1 AND product_id=$2
-    UNION ALL SELECT 1 FROM quick_sale_items i JOIN quick_sales s ON s.id=i.sale_id WHERE s.company_id=$1 AND i.product_id=$2
-    UNION ALL SELECT 1 FROM invoice_items i JOIN invoices v ON v.id=i.invoice_id WHERE v.company_id=$1 AND i.product_id=$2
-    UNION ALL SELECT 1 FROM purchase_items i JOIN purchases p ON p.id=i.purchase_id WHERE p.company_id=$1 AND i.product_id=$2
-   ) AS has_history`,[cid,resolvedProductId]);
-   let baseUnit=submittedUnitConfig.baseUnit;
-   if(previousBase){
-    if(String(previousBase.label).toLowerCase()!==String(baseUnit.label).toLowerCase())throw new Error("L’unité de référence de ce produit ne peut pas être modifiée pendant une réception. Conserve l’unité existante pour protéger l’historique du stock.");
-    baseUnit=previousBase;
-   }else if(history.rows[0]?.has_history){
-    if(String(baseUnit.label).trim().toLowerCase()!=="unité")throw new Error("Ce produit possède déjà un historique sans unité de référence enregistrée. Pour protéger les anciennes opérations, conserve « Unité » comme référence.");
-    baseUnit={code:"unit",label:"Unité",factor:1};
-   }
-   const additionalUnits=submittedUnitConfig.additionalUnits||[];
-   const preserveUnit=(oldUnit)=>{
-    if(!oldUnit)return oldUnit;
-    if(oldUnit.code===baseUnit.code)return baseUnit;
-    const updated=additionalUnits.find(unit=>unit.code===oldUnit.code);
-    return updated?{...oldUnit,label:updated.label,factor:updated.factor}:oldUnit;
-   };
-   const validatedUnitConfig=getProductUnitConfig({...productAttributes,unitConfig:{
-    ...submittedUnitConfig,baseUnit,
-    purchaseUnit:preserveUnit(previousConfig?.purchaseUnit)||submittedUnitConfig.purchaseUnit,
-    saleUnit:preserveUnit(previousConfig?.saleUnit)||submittedUnitConfig.saleUnit
-   }});
-   const units=validatedUnitConfig.additionalUnits||[],base=validatedUnitConfig.baseUnit;
-   const byLabel=new Map([[base.label.toLowerCase(),{factor:1,label:base.label}]]);
-   const pending=[...units];
-   while(pending.length){
-    let progress=false;
-    for(let i=pending.length-1;i>=0;i--){
-     const unit=pending[i],parent=byLabel.get(String(unit.parentLabel||"").toLowerCase());
-     if(!parent)continue;
-     const expected=Number(unit.quantityInParent)*parent.factor;
-     if(!Number.isSafeInteger(expected)||expected<1||expected>100000000||expected!==Number(unit.factor))throw new Error("La composition de l’emballage « "+unit.label+" » est incohérente.");
-     if(byLabel.has(unit.label.toLowerCase()))throw new Error("Deux emballages ne peuvent pas porter le même nom.");
-     byLabel.set(unit.label.toLowerCase(),{factor:expected,label:unit.label});pending.splice(i,1);progress=true;
-    }
-    if(!progress)throw new Error("Vérifie les emballages inférieurs : une composition est circulaire ou incomplète.");
-   }
-   productAttributes={...productAttributes,unitConfig:validatedUnitConfig};
-   await c.query("UPDATE products SET attributes=$1::jsonb WHERE id=$2 AND company_id=$3",[JSON.stringify(productAttributes),resolvedProductId,cid]);
+  if(!productAttributes.unitConfig){
+   productAttributes={...productAttributes,unitConfig:{baseUnit:{code:"unit",label:"Unité",factor:1},purchaseUnit:{code:"unit",label:"Unité",factor:1},saleUnit:{code:"unit",label:"Unité",factor:1},additionalUnits:[]}};
   }
   if(productAttributes.batch_tracking&&!batchNumber)throw new Error('Le numéro de lot est obligatoire pour ce produit.');
   if(productAttributes.expiry_tracking&&!expiry)throw new Error('La date d’expiration est obligatoire pour ce produit.');
