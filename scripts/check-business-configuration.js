@@ -129,7 +129,7 @@ checks.push(["les emballages circulaires sont refusés",packagingCycleRejected])
 
 checks.push(
   ["création produit sans prix d’achat ni prix de vente",!html.includes('Prix de vente (GNF)<input name="suggestedPrice"')&&!html.includes('Prix d’achat unitaire de référence (GNF)<input name="purchasePrice"')&&html.includes('<input type="hidden" name="suggestedPrice" value="0">')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
-  ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes('unitCost:d.unitCost')]
+  ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes("Number(form.elements.unitCost?.value)")]
 );
 
 let failed = false;
