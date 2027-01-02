@@ -778,7 +778,7 @@ function readProductUnitConfig(form){
 }
 function renderProductUnitConfig(form,config){
  const c=config||{},base=c.baseUnit||{label:'Pièce'};form.elements.baseUnitLabel.value=base.label||'Pièce';
- const known={carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
+ const known={carton:'Carton',casier:'Casier',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
  const units=[...(c.additionalUnits||[]),c.purchaseUnit,c.saleUnit].filter(Boolean),byLabel=new Map();
  for(const unit of units){if(unit.label&&Number(unit.factor)>1)byLabel.set(String(unit.label).toLowerCase(),unit);}
  for(const check of form.querySelectorAll('input[name="packagingEnabled"]')){
@@ -814,9 +814,9 @@ document.addEventListener('change',event=>{
  if(event.target.matches('.packaging-parent'))refreshPackagingCountLabels(form);
 });
 document.addEventListener('input',event=>{const form=event.target.closest('#productForm');if(!form)return;if(event.target.matches('input[name^="packagingFactor-"],input[name="baseUnitLabel"],input[name="packagingCustomLabel"]'))refreshPackagingCountLabels(form);});
-const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:false,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:false,photos:true};
+const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:true,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:true,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
- const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{})};
+ const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{}),category:true,units:true,variants:true};
  const form=document.getElementById('productForm');if(!form)return;
  form.querySelectorAll('[data-feature]').forEach(node=>{node.hidden=prefs[node.dataset.feature]!==true;});
  form.querySelectorAll('[data-feature-group]').forEach(group=>{const visible=[...group.querySelectorAll('[data-feature]')].some(node=>prefs[node.dataset.feature]===true);group.hidden=!visible;});
