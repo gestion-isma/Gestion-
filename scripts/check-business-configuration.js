@@ -134,8 +134,12 @@ checks.push(
 
 checks.push(
   ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
-  ["nouveau produit : aucune conversion de conditionnement imposée dans la fiche",!html.includes('data-feature="units" open')&&html.includes('id="productUnitSuggestions"')],
-  ["réception : seuls Carton, Casier et Lot sont proposés comme emballages à configurer",app.includes('const labels={carton:"Carton",casier:"Casier",lot:"Lot"};')],
+  ["fiche produit : choix manuel des conditionnements Carton, Casier, Sachet et Lot",html.includes('id="productPackagingChoices"')&&["carton","casier","sachet","lot"].every(code=>html.includes('name="packagingEnabled" value="'+code+'"'))],
+  ["fiche produit : aucun conditionnement ni facteur précoché",!html.includes('name="packagingEnabled" value="carton" checked')&&html.includes('name="packagingFactor-carton"')],
+  ["fiche produit : aperçu des conversions du catalogue",html.includes('id="productPackagingCatalogPreview"')],
+  ["fiche produit : catégorie visible par défaut",html.includes('data-feature="category">Catégorie')&&app.includes("category:true")],
+  ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
+  ["réception : Carton, Casier, Sachet et Lot sont proposés comme emballages à configurer",app.includes('const labels={carton:"Carton",casier:"Casier",sachet:"Sachet",lot:"Lot"};')],
   ["réception : Unité est sélectionnée par défaut, sans raccourci vers le plus grand emballage",app.includes('const preferred=!form.dataset.receiptUnitTouched?(unitConfig.baseUnit?.code||"unit"):previous;')]
 );
 
