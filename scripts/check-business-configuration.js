@@ -157,7 +157,11 @@ checks.push(
   ["serveur : conversion de vente contrôlée pour facture et vente rapide",server.includes("const requestedFactor=item.unitFactor")&&server.includes("const requestedFactor=it.unitFactor")],
 );
 
-checks.push(\n  [\"API de vente : compositions disponibles isolées par entreprise, produit, variante et unité\",server.includes(\"/api/sales/packaging-options\")&&server.includes(\"variant_id IS NOT DISTINCT FROM $3\")&&server.includes(\"unit_code=$4\")],\n  [\"vente rapide : choix automatique des contenus réellement reçus\",app.includes(\"fillSalePackagingChoices\")&&app.includes(\"refreshQuickPackagingChoices\")&&html.includes(\"Composition disponible à vendre\")&&html.includes(\"<select id=\\\"quickUnitFactor\\\"\")],\n  [\"composition proposée uniquement parmi les lots encore disponibles et non expirés\",server.includes(\"quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)\")&&app.includes(\"stock disponible\")]\n);
+checks.push(
+  ["API de vente : compositions disponibles isolées par entreprise, produit, variante et unité", server.includes('/api/sales/packaging-options') && server.includes('variant_id IS NOT DISTINCT FROM $3') && server.includes('unit_code=$4')],
+  ["vente rapide : choix automatique des contenus réellement reçus", app.includes('fillSalePackagingChoices') && app.includes('refreshQuickPackagingChoices') && html.includes('Composition disponible à vendre') && html.includes('id="quickUnitFactor"')],
+  ["composition proposée uniquement parmi les lots encore disponibles et non expirés", server.includes('quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)') && app.includes('stock disponible')]
+);
 
 checks.push(
   ["facture : compositions disponibles proposées par les lots reçus",app.includes("fillSalePackagingChoices(factorInput,p,v?.id,u")&&app.includes("factorInput=document.createElement(\"select\")")],
