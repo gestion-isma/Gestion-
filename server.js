@@ -2140,7 +2140,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       await client.query(
         `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total, stock_quantity, unit_code, unit_factor)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, (actualUnitCostByBucket.get(Number(line.product.id)+":"+(line.variant?Number(line.variant.id):"general")) ?? line.variant?.purchase_price ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, (actualUnitCostByBucket.get(Number(line.product.id)+":"+(line.variant?Number(line.variant.id):"general")+":"+line.unit.label+":"+line.unit.factor) ?? line.variant?.purchase_price ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
       );
     }
 
@@ -2713,7 +2713,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    for(const x of lines){
      for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
      await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total,stock_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,(actualUnitCostByBucket.get(Number(x.p.id)+":"+(x.variant?Number(x.variant.id):"general"))??x.variant?.purchase_price??Number(x.p.purchase_price||0)),x.lineTotal,x.stockQty,x.unit.label,x.unit.factor]);
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,(actualUnitCostByBucket.get(Number(x.p.id)+":"+(x.variant?Number(x.variant.id):"general")+":"+x.unit.label+":"+x.unit.factor)??x.variant?.purchase_price??Number(x.p.purchase_price||0)),x.lineTotal,x.stockQty,x.unit.label,x.unit.factor]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
