@@ -1962,16 +1962,17 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
   }
 });
 
-async function consumeStockLots(client, companyIdValue, productId, quantity, productName, poolStock, fallbackUnitCost = 0, variantId = null) {
+async function consumeStockLots(client, companyIdValue, productId, quantity, productName, poolStock, fallbackUnitCost = 0, variantId = null, packaging = null) {
   // Chaque variante et le stock général possèdent leurs propres lots.
   // IS NOT DISTINCT FROM permet aussi de cibler explicitement les lots sans variante (NULL).
   const lots = await client.query(
     `SELECT id, quantity_remaining, unit_cost FROM stock_lots
      WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3
        AND quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
+       AND ($4::text IS NULL OR (unit_code=$4 AND unit_factor=$5))
      ORDER BY expires_at ASC NULLS LAST, received_at ASC, id ASC
      FOR UPDATE`,
-    [companyIdValue, productId, variantId]
+    [companyIdValue, productId, variantId, packaging?.unitCode || null, packaging?.unitFactor || null]
   );
   const lotBalance = await client.query(
     'SELECT COALESCE(SUM(quantity_remaining),0) AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3',
@@ -1988,6 +1989,7 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
+  if (packaging && Number(lotBalance.rows[0]?.quantity || 0) > 0 && remaining > 0.000001) throw new Error('Stock insuffisant dans les livraisons ayant le conditionnement « '+packaging.unitCode+' » avec un contenu de '+packaging.unitFactor+' unité(s) de référence pour '+productName+'. Choisissez le contenu correspondant à une livraison disponible.');
   if (remaining > untrackedPoolStock + 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et le stock général ou ceux de la variante.');
   if (remaining > 0.000001) totalCost += remaining * Number(fallbackUnitCost || 0);
   return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
@@ -2106,8 +2108,8 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const stockBuckets = new Map();
     for (const line of prepared) {
       const variantId = line.variant ? Number(line.variant.id) : null;
-      const key = Number(line.product.id)+":"+(variantId===null?"general":variantId);
-      const bucket = stockBuckets.get(key) || { product:line.product, variant:line.variant, variantId, quantity:0 };
+      const key = Number(line.product.id)+":"+(variantId===null?"general":variantId)+":"+line.unit.label+":"+line.unit.factor;
+      const bucket = stockBuckets.get(key) || { product:line.product, variant:line.variant, variantId, unitCode:line.unit.label, unitFactor:line.unit.factor, quantity:0 };
       bucket.quantity += Number(line.stockQty);
       stockBuckets.set(key,bucket);
     }
@@ -2123,7 +2125,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
         ? Number(bucket.variant.stock)
         : Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(productId)||0));
       const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
-      const consumption=await consumeStockLots(client,cid,productId,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
+      const consumption=await consumeStockLots(client,cid,productId,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId,{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor});
       actualUnitCostByBucket.set(key,consumption.averageUnitCost);
       for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
     }
@@ -2682,8 +2684,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const stockBuckets=new Map();
    for(const line of lines){
      const variantId=line.variant?Number(line.variant.id):null;
-     const key=Number(line.p.id)+":"+(variantId===null?"general":variantId);
-     const bucket=stockBuckets.get(key)||{product:line.p,variant:line.variant,variantId,quantity:0};
+     const key=Number(line.p.id)+":"+(variantId===null?"general":variantId)+":"+line.unit.label+":"+line.unit.factor;
+     const bucket=stockBuckets.get(key)||{product:line.p,variant:line.variant,variantId,unitCode:line.unit.label,unitFactor:line.unit.factor,quantity:0};
      bucket.quantity+=Number(line.stockQty);
      stockBuckets.set(key,bucket);
    }
@@ -2697,7 +2699,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const id=Number(bucket.product.id);
      const poolStock=bucket.variant?Number(bucket.variant.stock):Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(id)||0));
      const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
-     const consumption=await consumeStockLots(client,cid,id,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
+     const consumption=await consumeStockLots(client,cid,id,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId,{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor});
      actualUnitCostByBucket.set(key,consumption.averageUnitCost);
      for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
    }
