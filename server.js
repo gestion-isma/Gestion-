@@ -1745,12 +1745,12 @@ function resolveProductUnit(product, requestedCode) {
   if(!unit)throw new Error('Unité non autorisée pour ce produit. Actualisez la fiche produit.');
   const factor=Number(unit.factor);
   if(!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Coefficient de conversion invalide.');
-  const salePrice=unit.salePrice==null?null:Number(unit.salePrice);if(salePrice!==null&&(!Number.isSafeInteger(salePrice)||salePrice<0))throw new Error('Prix de vente du conditionnement invalide.');return {code:String(unit.code),label:String(unit.label||unit.code),factor,salePrice};
+  return {code:String(unit.code),label:String(unit.label||unit.code),factor,salePrice:Number(unit.salePrice)||0};
 }
 function getProductUnitConfig(attributes) {
   const cfg=attributes?.unitConfig;
   if(!cfg)return null;
-  const clean=(unit)=>{const result={code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor),salePrice:unit?.salePrice==null?null:Number(unit.salePrice)};if(result.salePrice!==null&&(!Number.isSafeInteger(result.salePrice)||result.salePrice<0))throw new Error('Le prix de vente de chaque conditionnement doit être un montant entier positif ou nul en GNF.');if(unit?.parentLabel!==undefined){result.parentLabel=String(unit.parentLabel||'').trim().slice(0,40);result.quantityInParent=Number(unit.quantityInParent);if(!result.parentLabel||!Number.isSafeInteger(result.quantityInParent)||result.quantityInParent<1||result.quantityInParent>100000000)throw new Error('Le contenu de cet emballage est invalide.');}return result;};
+  const clean=(unit)=>{const result={code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)};const salePrice=Number(unit?.salePrice);if(Number.isSafeInteger(salePrice)&&salePrice>0)result.salePrice=salePrice;if(unit?.parentLabel!==undefined){result.parentLabel=String(unit.parentLabel||'').trim().slice(0,40);result.quantityInParent=Number(unit.quantityInParent);if(!result.parentLabel||!Number.isSafeInteger(result.quantityInParent)||result.quantityInParent<1||result.quantityInParent>100000000)throw new Error('Le contenu de cet emballage est invalide.');}return result;};
   const base=clean({...cfg.baseUnit,factor:1}),purchase=clean(cfg.purchaseUnit),sale=clean(cfg.saleUnit);
   const additional=Array.isArray(cfg.additionalUnits)?cfg.additionalUnits.map(clean):[];
   if(additional.length>20)throw new Error('Vous pouvez définir au maximum 20 unités supplémentaires.');
@@ -1962,17 +1962,16 @@ app.get("/api/invoices", requirePermission("invoices.view"), async (req, res) =>
   }
 });
 
-async function consumeStockLots(client, companyIdValue, productId, quantity, productName, poolStock, fallbackUnitCost = 0, variantId = null, packaging = null) {
+async function consumeStockLots(client, companyIdValue, productId, quantity, productName, poolStock, fallbackUnitCost = 0, variantId = null) {
   // Chaque variante et le stock général possèdent leurs propres lots.
   // IS NOT DISTINCT FROM permet aussi de cibler explicitement les lots sans variante (NULL).
   const lots = await client.query(
     `SELECT id, quantity_remaining, unit_cost FROM stock_lots
      WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3
        AND quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)
-       AND ($4::text IS NULL OR (unit_code=$4 AND unit_factor=$5))
      ORDER BY expires_at ASC NULLS LAST, received_at ASC, id ASC
      FOR UPDATE`,
-    [companyIdValue, productId, variantId, packaging?.unitCode || null, packaging?.unitFactor || null]
+    [companyIdValue, productId, variantId]
   );
   const lotBalance = await client.query(
     'SELECT COALESCE(SUM(quantity_remaining),0) AS quantity FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3',
@@ -1989,7 +1988,6 @@ async function consumeStockLots(client, companyIdValue, productId, quantity, pro
     await client.query('UPDATE stock_lots SET quantity_remaining=quantity_remaining-$1 WHERE id=$2 AND company_id=$3',[used,lot.id,companyIdValue]);
     remaining -= used;
   }
-  if (packaging && Number(lotBalance.rows[0]?.quantity || 0) > 0 && remaining > 0.000001) throw new Error('Stock insuffisant dans les livraisons ayant le conditionnement « '+packaging.unitCode+' » avec un contenu de '+packaging.unitFactor+' unité(s) de référence pour '+productName+'. Choisissez le contenu correspondant à une livraison disponible.');
   if (remaining > untrackedPoolStock + 0.000001) throw new Error('Stock non expiré insuffisant pour '+productName+'. Vérifiez les lots et le stock général ou ceux de la variante.');
   if (remaining > 0.000001) totalCost += remaining * Number(fallbackUnitCost || 0);
   return { totalCost, averageUnitCost: totalCost / Number(quantity), allocations };
@@ -2027,10 +2025,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const productResult = await client.query("SELECT * FROM products WHERE id = $1 AND company_id = $2 FOR UPDATE", [productId, cid]);
       const product = productResult.rows[0];
       if (!product || product.deleted_at) throw new Error("Un produit sélectionné est introuvable.");
-      const configuredUnit=resolveProductUnit(product,item.unitCode);
-      const requestedFactor=item.unitFactor===undefined||item.unitFactor===null||item.unitFactor===""?configuredUnit.factor:Number(item.unitFactor);
-      if(!Number.isSafeInteger(requestedFactor)||requestedFactor<1||requestedFactor>100000000)throw new Error("Contenu du conditionnement vendu invalide.");
-      const unit={...configuredUnit,factor:requestedFactor};
+      const unit=resolveProductUnit(product,item.unitCode);
       const stockQty=qty*unit.factor;
       if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error("Quantité convertie invalide ou trop élevée.");
       const variantId=item.variantId?Number(item.variantId):null;
@@ -2054,7 +2049,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       if(product.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error("Saisissez un numéro de série/IMEI pour chaque unité de "+product.name+".");
       let serialRows=[];
       if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,productId,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error("Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de "+product.name+".");serialRows=sr.rows;}
-      const expectedPrice=(variant?Number(variant.sale_price):(unit.salePrice==null?Number(product.suggested_price||0)*unit.factor:unit.salePrice));
+      const expectedPrice=(!variant&&unit.salePrice>0?unit.salePrice:(variant?Number(variant.sale_price):Number(product.suggested_price||0))*unit.factor);
       if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
       const lineTotal = safeGnfProduct(price, qty, 'Montant de la ligne de facture');
       subtotal = safeGnfSum(subtotal, lineTotal, 'Sous-total de la facture');
@@ -2108,8 +2103,8 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
     const stockBuckets = new Map();
     for (const line of prepared) {
       const variantId = line.variant ? Number(line.variant.id) : null;
-      const key = Number(line.product.id)+":"+(variantId===null?"general":variantId)+":"+line.unit.label+":"+line.unit.factor;
-      const bucket = stockBuckets.get(key) || { product:line.product, variant:line.variant, variantId, unitCode:line.unit.label, unitFactor:line.unit.factor, quantity:0 };
+      const key = Number(line.product.id)+":"+(variantId===null?"general":variantId);
+      const bucket = stockBuckets.get(key) || { product:line.product, variant:line.variant, variantId, quantity:0 };
       bucket.quantity += Number(line.stockQty);
       stockBuckets.set(key,bucket);
     }
@@ -2125,7 +2120,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
         ? Number(bucket.variant.stock)
         : Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(productId)||0));
       const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
-      const consumption=await consumeStockLots(client,cid,productId,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId,{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor});
+      const consumption=await consumeStockLots(client,cid,productId,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
       actualUnitCostByBucket.set(key,consumption.averageUnitCost);
       for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'invoice',$2,$3,$4,$5,$6)`,[cid,invoiceId,productId,allocation.lotId,allocation.quantity,allocation.unitCost]);
     }
@@ -2140,7 +2135,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       await client.query(
         `INSERT INTO invoice_items (invoice_id, company_id, product_id, variant_id, product_name, quantity, unit_price, purchase_price, line_total, stock_quantity, unit_code, unit_factor)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, (actualUnitCostByBucket.get(Number(line.product.id)+":"+(line.variant?Number(line.variant.id):"general")+":"+line.unit.label+":"+line.unit.factor) ?? line.variant?.purchase_price ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
+        [invoiceId, cid, line.product.id, line.variant?.id||null, line.variant?line.product.name+" — "+line.variant.label:line.product.name, line.qty, line.price, (actualUnitCostByBucket.get(Number(line.product.id)+":"+(line.variant?Number(line.variant.id):"general")) ?? line.variant?.purchase_price ?? line.product.purchase_price), line.lineTotal, line.stockQty, line.unit.label, line.unit.factor]
       );
     }
 
@@ -2645,10 +2640,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        throw new Error('Produit, quantité ou prix invalide.');
      const p=productsById.get(id);
      if(!p)throw new Error('Produit introuvable.');
-     const configuredUnit=resolveProductUnit(p,it.unitCode);
-     const requestedFactor=it.unitFactor===undefined||it.unitFactor===null||it.unitFactor===""?configuredUnit.factor:Number(it.unitFactor);
-     if(!Number.isSafeInteger(requestedFactor)||requestedFactor<1||requestedFactor>100000000)throw new Error("Contenu du conditionnement vendu invalide.");
-     const unit={...configuredUnit,factor:requestedFactor};
+     const unit=resolveProductUnit(p,it.unitCode);
      const stockQty=qty*unit.factor;
      if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
@@ -2661,7 +2653,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      if(p.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error('Saisissez un numéro de série/IMEI pour chaque unité de '+p.name+'.');
      let serialRows=[];
      if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,id,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error('Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de '+p.name+'.');serialRows=sr.rows;}
-     const expected=(variant?Number(variant.sale_price):(unit.salePrice==null?Number(p.suggested_price||0)*unit.factor:unit.salePrice));
+     const expected=(!variant&&unit.salePrice>0?unit.salePrice:(variant?Number(variant.sale_price):Number(p.suggested_price||0))*unit.factor);
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      const lineTotal=safeGnfProduct(requestedPrice,qty,'Montant de la vente rapide');
      total=safeGnfSum(total,lineTotal,'Total de la vente rapide');
@@ -2684,8 +2676,8 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    const stockBuckets=new Map();
    for(const line of lines){
      const variantId=line.variant?Number(line.variant.id):null;
-     const key=Number(line.p.id)+":"+(variantId===null?"general":variantId)+":"+line.unit.label+":"+line.unit.factor;
-     const bucket=stockBuckets.get(key)||{product:line.p,variant:line.variant,variantId,unitCode:line.unit.label,unitFactor:line.unit.factor,quantity:0};
+     const key=Number(line.p.id)+":"+(variantId===null?"general":variantId);
+     const bucket=stockBuckets.get(key)||{product:line.p,variant:line.variant,variantId,quantity:0};
      bucket.quantity+=Number(line.stockQty);
      stockBuckets.set(key,bucket);
    }
@@ -2699,7 +2691,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      const id=Number(bucket.product.id);
      const poolStock=bucket.variant?Number(bucket.variant.stock):Math.max(0,Number(bucket.product.stock)-Number(variantStockTotals.get(id)||0));
      const fallbackCost=bucket.variant?.purchase_price??bucket.product.purchase_price;
-     const consumption=await consumeStockLots(client,cid,id,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId,{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor});
+     const consumption=await consumeStockLots(client,cid,id,bucket.quantity,bucket.product.name,poolStock,fallbackCost,bucket.variantId);
      actualUnitCostByBucket.set(key,consumption.averageUnitCost);
      for(const allocation of consumption.allocations)await client.query(`INSERT INTO sale_lot_consumptions(company_id,sale_type,sale_id,product_id,stock_lot_id,quantity,unit_cost) VALUES($1,'quick_sale',$2,$3,$4,$5,$6)`,[cid,sale.rows[0].id,id,allocation.lotId,allocation.quantity,allocation.unitCost]);
    }
@@ -2713,7 +2705,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
    for(const x of lines){
      for(const serial of x.serialRows||[]){await client.query("UPDATE product_serials SET status='sold',sold_at=NOW(),updated_at=NOW() WHERE id=$1 AND company_id=$2",[serial.id,cid]);await client.query("INSERT INTO sale_serials(company_id,sale_type,sale_id,product_id,serial_id) VALUES($1,'quick_sale',$2,$3,$4)",[cid,sale.rows[0].id,x.p.id,serial.id]);}
      await client.query('INSERT INTO quick_sale_items(sale_id,company_id,product_id,variant_id,product_name,quantity,unit_price,purchase_price,line_total,stock_quantity,unit_code,unit_factor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,(actualUnitCostByBucket.get(Number(x.p.id)+":"+(x.variant?Number(x.variant.id):"general")+":"+x.unit.label+":"+x.unit.factor)??x.variant?.purchase_price??Number(x.p.purchase_price||0)),x.lineTotal,x.stockQty,x.unit.label,x.unit.factor]);
+       [sale.rows[0].id,cid,x.p.id,x.variant?.id||null,x.variant?x.p.name+' — '+x.variant.label:x.p.name,x.qty,x.price,(actualUnitCostByBucket.get(Number(x.p.id)+":"+(x.variant?Number(x.variant.id):"general"))??x.variant?.purchase_price??Number(x.p.purchase_price||0)),x.lineTotal,x.stockQty,x.unit.label,x.unit.factor]);
    }
    await client.query("INSERT INTO audit_logs(company_id,user_id,action,details) VALUES($1,$2,'quick_sale.create',$3)",
      [cid,req.session.user.id,JSON.stringify({saleId:sale.rows[0].id,total,requestKey})]);
@@ -2849,7 +2841,6 @@ app.put('/api/team/permissions/:role',requireCompanyAdmin,async(req,res)=>{
 });
 
 app.get('/api/stock/serials',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query("SELECT s.id,s.product_id,s.variant_id,s.serial_number,s.status,s.received_at,s.sold_at,p.name product_name,v.label variant_label FROM product_serials s JOIN products p ON p.id=s.product_id LEFT JOIN product_variants v ON v.id=s.variant_id WHERE s.company_id=$1 AND p.deleted_at IS NULL ORDER BY s.received_at DESC,s.id DESC LIMIT 2000",[companyId(req)]);res.json(r.rows);});
-app.get('/api/sales/packaging-options',requirePermission('invoices.view'),async(req,res)=>{try{const productId=Number(req.query.productId),variantId=req.query.variantId&&req.query.variantId!=='0'?Number(req.query.variantId):null,unitCode=String(req.query.unitCode||'').trim();if(!Number.isInteger(productId)||productId<=0||!unitCode)return res.status(400).json({error:'Produit et conditionnement requis.'});const r=await pool.query(`SELECT unit_code,unit_factor,SUM(quantity_remaining)::bigint AS quantity_remaining FROM stock_lots WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND unit_code=$4 AND quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE) GROUP BY unit_code,unit_factor ORDER BY unit_factor`,[companyId(req),productId,variantId,unitCode]);res.json(r.rows)}catch(error){console.error('Erreur des conditionnements disponibles à la vente :',error);res.status(500).json({error:'Impossible de charger les conditionnements disponibles.'})}});
 app.get('/api/stock/lots',requirePermission('stock.view'),async(req,res)=>{const r=await pool.query(`SELECT l.*,p.name product_name,p.product_code FROM stock_lots l JOIN products p ON p.id=l.product_id WHERE l.company_id=$1 AND p.deleted_at IS NULL ORDER BY l.expires_at ASC NULLS LAST,l.received_at DESC`,[companyId(req)]);res.json(r.rows)});
 app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  const productCode=String(req.body.productCode||'').trim(),productId=Number(req.body.productId),variantId=Number(req.body.variantId)||null;
