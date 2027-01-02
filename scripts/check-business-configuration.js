@@ -15,8 +15,8 @@ const sectorKeys = Object.keys(sectorLogos);
 const active = ["general","food_retail","fashion","electronics","cosmetics","automotive","construction","furniture"];
 const checks = [  ["le serveur conserve le lien entre emballages pour la modification d’un produit", server.includes("result.parentLabel=String(unit.parentLabel") && server.includes("result.quantityInParent=Number(unit.quantityInParent)")],
 
-  ["emballages du produit activables par cases à cocher", html.includes('name="packagingEnabled"') && html.includes('value="carton"') && html.includes('value="sachet"') && html.includes('value="custom"')],
-  ["contenu d’un emballage défini par rapport à l’emballage inférieur", html.includes('name="packagingParent-carton"') && html.includes('name="packagingParent-sachet"') && app.includes("quantityInParent") && app.includes("parentLabel")],
+  ["fiche produit sans configuration de conditionnement imposée", !html.includes('name="packagingEnabled"') && html.includes('name="baseUnitLabel" value="Unité"')],
+  ["composition des emballages configurée manuellement à la réception", app.includes('const labels={carton:"Carton",casier:"Casier",lot:"Lot"};') && app.includes("quantityInParent") && app.includes("parentLabel")],
   ["conversion hiérarchique calcule les pièces par carton", app.includes("function factorFor(code)") && app.includes("const total=node.quantity*parentFactor")],
   ["les cycles de conditionnement sont refusés", app.includes("visiting.has(code)") && app.includes("Les emballages se renvoient les uns aux autres")],
   ["les champs de quantité apparaissent au cochage", app.includes("input[name=\"packagingEnabled\"]") && app.includes("wrap.classList.toggle('hidden',!check.checked)")],
@@ -64,7 +64,7 @@ const checks = [  ["le serveur conserve le lien entre emballages pour la modific
   ["lots activables par secteur pour alimentation, mode, cosmétique, construction, maison, automobile et commerce général", ["food_retail","fashion","cosmetics","construction","furniture","automotive","general"].every(key => { const i=fields.indexOf(key + ":["); return i>=0 && fields.slice(i, fields.indexOf("\n",i)<0?fields.length:fields.indexOf("\n",i)).includes("batch_tracking"); })],
   ["réception affiche uniquement les champs de suivi utiles au produit", app.includes("function syncStockReceiptFields(product)") && app.includes("attrs.batch_tracking") && app.includes("attrs.expiry_tracking") && app.includes("attrs.track_serials") && html.includes('id="stockBatchField"') && html.includes('id="stockExpiryField"') && html.includes('id="stockSerialField"')],
   ["serveur exige le numéro de lot et la péremption lorsqu’ils sont activés", server.includes("if(productAttributes.batch_tracking&&!batchNumber)") && server.includes("if(productAttributes.expiry_tracking&&!expiry)")],
-  ["unités de référence, achat et vente configurables", server.includes("function resolveProductUnit") && server.includes("function getProductUnitConfig") && server.includes("additionalUnits") && html.includes('name="purchaseUnitFactor"') && html.includes('name="saleUnitFactor"') && html.includes('name="additionalUnits"')],
+  ["unité de référence et conversions persistées côté serveur", server.includes("function resolveProductUnit") && server.includes("function getProductUnitConfig") && server.includes("additionalUnits") && app.includes("function readProductUnitConfig")],
   ["modèles de conditionnement adaptés aux huit secteurs", ["food_retail","fashion","electronics","cosmetics","construction","furniture","automotive","general"].every(key => fields.includes(key + ":[") && fields.includes('label:"')) && ["Carton de 24 bouteilles","Sac de 50 kg","Ballot de 50 pièces","Carton de 10 pièces","Palette de 40 sacs","Carton de 4 pièces","Boîte de 4 bougies","Paquet de 10 pièces"].every(label => fields.includes(label))],
   ["suivi des lots et de péremption activé par défaut pour alimentation, cosmétique et supermarché", fields.includes('["food_retail","cosmetics","supermarket"].includes(sector)?{batch_tracking:true,expiry_tracking:true}') && app.includes("defaultProductSectorAttributes")],
   ["formulaire produit affiche et applique les modèles de conditionnement", html.includes('id="productUnitSuggestions"') && app.includes('renderProductUnitSuggestions?.($("#productUnitSuggestions")')],
@@ -82,7 +82,7 @@ checks.push(
 );
 checks.push(
   ["catalogue produit affiche les correspondances Nombre C, Nombre Sts et Nombre Pce",app.includes("function unitCountAbbreviation")&&app.includes("carton:'C'")&&app.includes("sachet:'Sts'")&&app.includes("piece:'Pce'")],
-  ["catalogue de conditionnement affiche les quantités par emballage parent",app.includes("function renderPackagingCatalogPreview")&&app.includes("unitCountLabel(parentLabel)+' par 1 '")&&app.includes("quantityInParent")&&html.includes('id="productPackagingCatalogPreview"')],
+  ["aperçu de conditionnement disponible pendant la réception",app.includes("function renderPackagingCatalogPreview")&&app.includes("quantityInParent")&&html.includes('id="stockReceiptPackaging"')],
   ["achat affiche le catalogue du produit et adapte le nombre à acheter à l’unité choisie",app.includes("function purchasePackagingCatalog")&&app.includes("function syncPurchaseQuantityLabels")&&app.includes("purchase-packaging-catalog")&&app.includes("à acheter")],
   ["réception affiche le nombre de conditionnements à réceptionner",app.includes("function syncStockReceiptLabels")&&app.includes("à réceptionner")&&app.includes("unitCountLabel(x.unit_code||'unité')")],
   ["les mêmes abréviations sont affichées dans les unités de vente et d’achat",app.includes("unitCountLabel(u.label)+' · '")&&app.includes("function fillProductUnitSelect")]
