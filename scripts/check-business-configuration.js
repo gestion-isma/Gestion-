@@ -137,6 +137,8 @@ checks.push(
 );
 
 checks.push(
+  ["sorties de stock isolées par code et contenu réel du lot reçu",server.includes("unit_code=$4 AND unit_factor=$5")&&server.includes("{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor}")&&server.includes("conditionnement « '+packaging.unitCode+' »")],
+  ["ventes et factures regroupent séparément les conditionnements de contenus différents",server.includes("line.unit.label+\":\"+line.unit.factor")],
   ["prix de vente distinct enregistré pour chaque conditionnement",app.includes("packagingSalePrice-")&&app.includes("salePrice:n.salePrice")&&server.includes("salePrice:unit?.salePrice==null?null:Number(unit.salePrice)")],
   ["vente et facture utilisent le prix propre au conditionnement",app.includes("unit.salePrice==null?Number(p?.suggested_price||0)*Number(unit.factor||1):Number(unit.salePrice)")&&server.includes("unit.salePrice==null?Number(product.suggested_price||0)*unit.factor:unit.salePrice")],
   ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
