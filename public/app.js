@@ -696,7 +696,20 @@ function selectedUnit(select,p){
  const code=select?.value,unit=productUnitOptions(p).find(u=>u.code===code);
  return unit||productUnitOptions(p)[0];
 }
-let salePackagingRequestCache=new Map();\nasync function fillSalePackagingChoices(select,p,variantId,unit,preferredFactor){if(!select||!p||!unit)return Number(preferredFactor||unit?.factor||1);const key=[p.id,variantId||0,unit.label].join(':');let rows=salePackagingRequestCache.get(key);if(!rows){const params=new URLSearchParams({productId:String(p.id),variantId:String(variantId||0),unitCode:String(unit.label)});rows=await api('/api/sales/packaging-options?'+params.toString());salePackagingRequestCache.set(key,rows);}const choices=rows.filter(x=>Number(x.unit_factor)>0&&Number(x.quantity_remaining)>0);const options=choices.length?choices:[{unit_factor:Number(unit.factor||1),quantity_remaining:0}];const wanted=Number(preferredFactor||unit.factor||1);select.innerHTML=options.map(x=>'<option value=\"'+Number(x.unit_factor)+'\">'+esc(unit.label)+' — contenu '+wholeNumber(x.unit_factor)+' '+esc(p?.attributes?.unitConfig?.baseUnit?.label||'unité')+(Number(x.quantity_remaining)>0?' · stock disponible '+wholeNumber(x.quantity_remaining):' · contenu configuré')+'</option>').join('');select.value=String(options.some(x=>Number(x.unit_factor)===wanted)?wanted:Number(options[0].unit_factor));select.disabled=options.length<=1;return Number(select.value||1);}\n
+let salePackagingRequestCache=new Map();
+async function fillSalePackagingChoices(select,p,variantId,unit,preferredFactor){
+ if(!select||!p||!unit)return Number(preferredFactor||unit?.factor||1);
+ const key=[p.id,variantId||0,unit.label].join(':');
+ let rows=salePackagingRequestCache.get(key);
+ if(!rows){const params=new URLSearchParams({productId:String(p.id),variantId:String(variantId||0),unitCode:String(unit.label)});rows=await api('/api/sales/packaging-options?'+params.toString());salePackagingRequestCache.set(key,rows);}
+ const choices=rows.filter(x=>Number(x.unit_factor)>0&&Number(x.quantity_remaining)>0);
+ const options=choices.length?choices:[{unit_factor:Number(unit.factor||1),quantity_remaining:0}];
+ const wanted=Number(preferredFactor||unit.factor||1);
+ select.innerHTML=options.map(x=>'<option value="'+Number(x.unit_factor)+'">'+esc(unit.label)+' — contenu '+wholeNumber(x.unit_factor)+' '+esc(p?.attributes?.unitConfig?.baseUnit?.label||'unité')+(Number(x.quantity_remaining)>0?' · stock disponible '+wholeNumber(x.quantity_remaining):' · contenu configuré')+'</option>').join('');
+ select.value=String(options.some(x=>Number(x.unit_factor)===wanted)?wanted:Number(options[0].unit_factor));
+ select.disabled=options.length<=1;
+ return Number(select.value||1);
+}
 function packagingUnitLabels(form){
  const labels={carton:'Carton',casier:'Casier',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
  const result={};
