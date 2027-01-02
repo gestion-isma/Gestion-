@@ -141,6 +141,8 @@ checks.push(
   ["fiche produit : choix manuel des conditionnements Carton, Casier, Sachet et Lot",html.includes('id="productPackagingChoices"')&&["carton","casier","sachet","lot"].every(code=>html.includes('name="packagingEnabled" value="'+code+'"'))],
   ["fiche produit : aucun conditionnement ni facteur précoché",!html.includes('name="packagingEnabled" value="carton" checked')&&html.includes('name="packagingFactor-carton"')],
   ["fiche produit : aperçu des conversions du catalogue",html.includes('id="productPackagingCatalogPreview"')],
+  ["fiche produit : informations complémentaires ouvertes et visibles",html.includes('data-feature-group="productExtras" open')&&["productCode","sku","barcode","brand","manufacturer","warranty","description","minStock"].every(name=>html.includes('name="'+name+'"'))],
+  ["fiche produit : caractéristiques du secteur ouvertes et visibles",html.includes('data-feature="sectorAttributes" open')&&html.includes('id="productAttributesFields"')],
   ["fiche produit : catégorie visible par défaut",html.includes('data-feature="category">Catégorie')&&app.includes("category:true")],
   ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
   ["réception : les conversions sont affichées en lecture seule depuis la fiche produit",app.includes("Conditionnements enregistrés dans la fiche produit")&&app.includes("fillProductUnitSelect(receiptUnit,product")],
