@@ -777,7 +777,7 @@ function readProductUnitConfig(form){
  return {baseUnit:{code:baseCode,label:baseLabel,factor:1},purchaseUnit:{code:baseCode,label:baseLabel,factor:1},saleUnit:{code:baseCode,label:baseLabel,factor:1},additionalUnits};
 }
 function renderProductUnitConfig(form,config){
- const c=config||{},base=c.baseUnit||{label:'Pièce'};form.elements.baseUnitLabel.value=base.label||'Pièce';
+ const c=config||{},base=c.baseUnit||{label:'Unité'};form.elements.baseUnitLabel.value=base.label||'Unité';
  const known={carton:'Carton',casier:'Casier',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
  const units=[...(c.additionalUnits||[]),c.purchaseUnit,c.saleUnit].filter(Boolean),byLabel=new Map();
  for(const unit of units){if(unit.label&&Number(unit.factor)>1)byLabel.set(String(unit.label).toLowerCase(),unit);}
