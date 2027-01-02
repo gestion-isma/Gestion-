@@ -2850,7 +2850,7 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
  if(requestKey.length<8||requestKey.length>120)return res.status(400).json({error:'Clé de réception invalide. Actualisez le formulaire et réessayez.'});
  if((!productCode&&(!Number.isInteger(productId)||productId<=0))||!Number.isInteger(quantity)||quantity<=0||!Number.isInteger(unitCost)||unitCost<0)return res.status(400).json({error:'Code produit, quantité et prix invalides.'});
  let expiry=null,manufactured=null;try{expiry=normalizeExpiryDate(req.body.expiryDate);manufactured=normalizeManufactureDate(req.body.manufactureDate);}catch(e){return res.status(400).json({error:e.message});}if(expiry&&manufactured&&expiry<manufactured)return res.status(400).json({error:'La date d’expiration doit être postérieure à la date de fabrication.'});
- const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
+ const cid=companyId(req),fingerprint=createHash('sha256').update(JSON.stringify({productCode,productId:productCode?null:productId,variantId,quantity,unitCost,expiry,manufactured,batchNumber,reference,unitCode:req.body.unitCode||null,unitFactor:req.body.unitFactor??null,serialNumbers:req.body.serialNumbers||[]})).digest('hex');
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
@@ -2870,7 +2870,10 @@ app.post('/api/stock/lots',requirePermission('stock.manage'),async(req,res)=>{
   }
   if(productAttributes.batch_tracking&&!batchNumber)throw new Error('Le numéro de lot est obligatoire pour ce produit.');
   if(productAttributes.expiry_tracking&&!expiry)throw new Error('La date d’expiration est obligatoire pour ce produit.');
-  const unit=resolveProductUnit({attributes:productAttributes},req.body.unitCode);
+  const configuredUnit=resolveProductUnit({attributes:productAttributes},req.body.unitCode);
+  const requestedFactor=req.body.unitFactor===undefined||req.body.unitFactor===null||req.body.unitFactor===''?configuredUnit.factor:Number(req.body.unitFactor);
+  if(!Number.isSafeInteger(requestedFactor)||requestedFactor<1||requestedFactor>100000000)throw new Error('Le contenu du conditionnement reçu doit être un nombre entier supérieur à zéro.');
+  const unit={...configuredUnit,factor:requestedFactor};
   const stockQuantity=quantity*unit.factor;
   if(!Number.isSafeInteger(stockQuantity)||stockQuantity<=0||stockQuantity>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
   const baseUnitCost=Math.round(unitCost/unit.factor);
