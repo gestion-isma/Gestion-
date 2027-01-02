@@ -132,7 +132,7 @@ checks.push(
   ["modification d’une variante conserve ses prix existants",server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,active=true")&&!server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6")],
   ["nouvelle variante sans prix saisis dans la fiche produit",server.includes("VALUES($1,$2,$3,$4,$5::jsonb,0,$6,0,0)")],
   ["réception serveur utilise la configuration déjà enregistrée",server.includes("if(!productAttributes.unitConfig)")&&!server.includes("getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig})")],
-  ["création produit sans prix d’achat ni prix de vente",!html.includes('Prix de vente (GNF)<input name="suggestedPrice"')&&!html.includes('Prix d’achat unitaire de référence (GNF)<input name="purchasePrice"')&&html.includes('<input type="hidden" name="suggestedPrice" value="0">')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
+  ["fiche produit : prix de vente de l’unité de base visible et prix d’achat défini à la réception",html.includes('Prix de vente pour 1 unité de base (GNF)<input name="suggestedPrice" type="number"')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
   ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes("Number(form.elements.unitCost?.value)")]
 );
 
