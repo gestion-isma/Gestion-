@@ -16,7 +16,7 @@ const active = ["general","food_retail","fashion","electronics","cosmetics","aut
 const checks = [  ["le serveur conserve le lien entre emballages pour la modification d’un produit", server.includes("result.parentLabel=String(unit.parentLabel") && server.includes("result.quantityInParent=Number(unit.quantityInParent)")],
 
   ["fiche produit : conditionnements configurables manuellement sans facteur prérempli", html.includes('name="packagingEnabled" value="carton"') && html.includes('name="packagingEnabled" value="sachet"') && !html.includes('name="packagingFactor-carton" value="') && html.includes('name="baseUnitLabel" value="Unité"')],
-  ["composition des emballages configurable aussi à la réception", app.includes('const labels={carton:"Carton",casier:"Casier",sachet:"Sachet",lot:"Lot"};') && app.includes("quantityInParent") && app.includes("parentLabel")],
+  ["réception reprend les conversions du catalogue sans reconfigurer les emballages", app.includes("Conditionnements enregistrés dans la fiche produit") && !app.includes("Composition des emballages pour cette réception") && !app.includes("d.unitConfig=readProductUnitConfig(e.target)")],
   ["conversion hiérarchique calcule les pièces par carton", app.includes("function factorFor(code)") && app.includes("const total=node.quantity*parentFactor")],
   ["les cycles de conditionnement sont refusés", app.includes("visiting.has(code)") && app.includes("Les emballages se renvoient les uns aux autres")],
   ["les champs de quantité apparaissent au cochage", app.includes("input[name=\"packagingEnabled\"]") && app.includes("wrap.classList.toggle('hidden',!check.checked)")],
@@ -128,6 +128,10 @@ checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierar
 checks.push(["les emballages circulaires sont refusés",packagingCycleRejected]);
 
 checks.push(
+  ["fiche variante sans champs de prix d’achat ou de vente",!app.includes('class="variant-purchase"')&&!app.includes('class="variant-sale"')&&!app.includes('row.querySelector(".variant-purchase")')],
+  ["modification d’une variante conserve ses prix existants",server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,active=true")&&!server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6")],
+  ["nouvelle variante sans prix saisis dans la fiche produit",server.includes("VALUES($1,$2,$3,$4,$5::jsonb,0,$6,0,0)")],
+  ["réception serveur utilise la configuration déjà enregistrée",server.includes("if(!productAttributes.unitConfig)")&&!server.includes("getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig})")],
   ["création produit sans prix d’achat ni prix de vente",!html.includes('Prix de vente (GNF)<input name="suggestedPrice"')&&!html.includes('Prix d’achat unitaire de référence (GNF)<input name="purchasePrice"')&&html.includes('<input type="hidden" name="suggestedPrice" value="0">')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
   ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes("Number(form.elements.unitCost?.value)")]
 );
@@ -139,8 +143,8 @@ checks.push(
   ["fiche produit : aperçu des conversions du catalogue",html.includes('id="productPackagingCatalogPreview"')],
   ["fiche produit : catégorie visible par défaut",html.includes('data-feature="category">Catégorie')&&app.includes("category:true")],
   ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
-  ["réception : Carton, Casier, Sachet et Lot sont proposés comme emballages à configurer",app.includes('const labels={carton:"Carton",casier:"Casier",sachet:"Sachet",lot:"Lot"};')],
-  ["réception : Unité est sélectionnée par défaut, sans raccourci vers le plus grand emballage",app.includes('const preferred=!form.dataset.receiptUnitTouched?(unitConfig.baseUnit?.code||"unit"):previous;')]
+  ["réception : les conversions sont affichées en lecture seule depuis la fiche produit",app.includes("Conditionnements enregistrés dans la fiche produit")&&app.includes("fillProductUnitSelect(receiptUnit,product")],
+  ["réception : le conditionnement d’achat configuré est présélectionné",app.includes("unitConfig.purchaseUnit?.code||unitConfig.baseUnit?.code")],
 );
 
 let failed = false;
