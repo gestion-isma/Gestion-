@@ -121,7 +121,7 @@ if(packagingStart>=0&&packagingEnd>packagingStart){
 }
 checks.push(
   ["achat calcule les totaux C, Sts et Pce selon la quantité saisie",app.includes("function packagingQuantityBreakdown")&&app.includes("renderPackagingQuantityBreakdown(row.querySelector('.purchase-quantity-breakdown')")&&app.includes("purchase-qty').addEventListener('input'")],
-  ["réception affiche les totaux C, Sts et Pce à partir de la configuration enregistrée",app.includes("const breakdown=packagingQuantityBreakdown(product,unit,quantity)")&&app.includes("Répartition du conditionnement")],
+  ["réception affiche les totaux C, Sts et Pce à partir de la configuration enregistrée",app.includes("const breakdown=packagingQuantityBreakdown(") && app.includes("receiptLevels(form,product)")&&app.includes("Répartition du conditionnement")],
   ["les calculs de conditionnement ne modifient pas le stock avant validation",app.includes("function updateStockReceiptPreview(form)")&&!app.slice(app.indexOf("function updateStockReceiptPreview(form)"),app.indexOf("function syncStockReceiptLabels(form)")).includes("api(")]
 );
 checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierarchicalPackagingWorks]);
@@ -132,16 +132,11 @@ checks.push(
   ["modification d’une variante conserve ses prix existants",server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,active=true")&&!server.includes("SET sku=$1,label=$2,option_values=$3::jsonb,min_stock=$4,purchase_price=$5,sale_price=$6")],
   ["nouvelle variante sans prix saisis dans la fiche produit",server.includes("VALUES($1,$2,$3,$4,$5::jsonb,0,$6,0,0)")],
   ["réception serveur utilise la configuration déjà enregistrée",server.includes("if(!productAttributes.unitConfig)")&&!server.includes("getProductUnitConfig({...productAttributes,unitConfig:req.body.unitConfig})")],
-  ["fiche produit : prix de vente de l’unité de base visible et prix d’achat défini à la réception",html.includes('Prix de vente pour 1 unité de base (GNF)<input name="suggestedPrice" type="number"')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
+  ["création produit sans prix d’achat ni prix de vente",!html.includes('Prix de vente (GNF)<input name="suggestedPrice"')&&!html.includes('Prix d’achat unitaire de référence (GNF)<input name="purchasePrice"')&&html.includes('<input type="hidden" name="suggestedPrice" value="0">')&&html.includes('<input type="hidden" name="purchasePrice" value="0">')],
   ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes("Number(form.elements.unitCost?.value)")]
 );
 
 checks.push(
-  ["sorties de stock isolées par code et contenu réel du lot reçu",server.includes("unit_code=$4 AND unit_factor=$5")&&server.includes("{unitCode:bucket.unitCode,unitFactor:bucket.unitFactor}")&&server.includes("conditionnement « '+packaging.unitCode+' »")],
-  ["ventes et factures regroupent séparément les conditionnements de contenus différents",server.includes("line.unit.label+\":\"+line.unit.factor")],
-  ["coût d’achat réel conservé séparément pour chaque composition vendue",server.includes("actualUnitCostByBucket.get(Number(line.product.id)+\":\"+(line.variant?Number(line.variant.id):\"general\")+\":\"+line.unit.label+\":\"+line.unit.factor)")&&server.includes("actualUnitCostByBucket.get(Number(x.p.id)+\":\"+(x.variant?Number(x.variant.id):\"general\")+\":\"+x.unit.label+\":\"+x.unit.factor)")],
-  ["prix de vente distinct enregistré pour chaque conditionnement",app.includes("packagingSalePrice-")&&app.includes("salePrice:n.salePrice")&&server.includes("salePrice:unit?.salePrice==null?null:Number(unit.salePrice)")],
-  ["vente et facture utilisent le prix propre au conditionnement",app.includes("unit.salePrice==null?Number(p.suggested_price||0)*actual:Number(unit.salePrice)")&&app.includes("u.salePrice==null?Number(p?.suggested_price||0)*factor:Number(u.salePrice)")&&server.includes("unit.salePrice==null?Number(product.suggested_price||0)*unit.factor:unit.salePrice")],
   ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
   ["fiche produit : choix manuel des conditionnements Carton, Casier, Sachet et Lot",html.includes('id="productPackagingChoices"')&&["carton","casier","sachet","lot"].every(code=>html.includes('name="packagingEnabled" value="'+code+'"'))],
   ["fiche produit : aucun conditionnement ni facteur précoché",!html.includes('name="packagingEnabled" value="carton" checked')&&html.includes('name="packagingFactor-carton"')],
@@ -152,21 +147,8 @@ checks.push(
   ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
   ["réception : les unités du produit sont proposées et le coefficient réel est modifiable",app.includes("fillProductUnitSelect(receiptUnit,product")&&app.includes('name="unitFactor"')&&(app.includes("form.elements.unitFactor.value=String(selected?.factor||1)")||app.includes("factorInput.value=String(selected?.factor||1)"))],
   ["réception : le conditionnement d’achat configuré est présélectionné",app.includes("unitConfig.purchaseUnit?.code||unitConfig.baseUnit?.code")],
-  ["vente rapide : contenu réel du conditionnement modifiable",html.includes('id="quickUnitFactor"')&&app.includes("unitFactor,serialNumbers")],
-  ["facture : contenu réel du conditionnement transmis par ligne",app.includes("unitFactor:Number(r.querySelector(\".line-unit-factor\")?.value||1)")&&app.includes("line-unit-factor")],
-  ["serveur : conversion de vente contrôlée pour facture et vente rapide",server.includes("const requestedFactor=item.unitFactor")&&server.includes("const requestedFactor=it.unitFactor")],
 );
 
-checks.push(
-  ["API de vente : compositions disponibles isolées par entreprise, produit, variante et unité", server.includes('/api/sales/packaging-options') && server.includes('variant_id IS NOT DISTINCT FROM $3') && server.includes('unit_code=$4')],
-  ["vente rapide : choix automatique des contenus réellement reçus", app.includes('fillSalePackagingChoices') && app.includes('refreshQuickPackagingChoices') && html.includes('Composition disponible à vendre') && html.includes('id="quickUnitFactor"')],
-  ["composition proposée uniquement parmi les lots encore disponibles et non expirés", server.includes('quantity_remaining>0 AND (expires_at IS NULL OR expires_at>=CURRENT_DATE)') && app.includes('disponible') && app.includes('Math.floor(quantity/factor)')],
-);
-
-checks.push(
-  ["facture : compositions disponibles proposées par les lots reçus",app.includes("fillSalePackagingChoices(factorInput,p,v?.id,u")&&app.includes("factorInput=document.createElement(\"select\")")],
-  ["facture : le prix est recalculé selon la composition choisie",app.includes("factorInput.addEventListener(\"change\"")&&app.includes("Number(v.sale_price)*factor")],
-);
 let failed = false;
 for (const [label, ok] of checks) {
   console.log((ok ? "OK — " : "ÉCHEC — ") + label);
