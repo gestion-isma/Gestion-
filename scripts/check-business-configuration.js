@@ -137,6 +137,8 @@ checks.push(
 );
 
 checks.push(
+  ["prix de vente distinct enregistré pour chaque conditionnement",app.includes("packagingSalePrice-")&&app.includes("salePrice:n.salePrice")&&server.includes("salePrice:unit?.salePrice==null?null:Number(unit.salePrice)")],
+  ["vente et facture utilisent le prix propre au conditionnement",app.includes("unit.salePrice==null?Number(p?.suggested_price||0)*Number(unit.factor||1):Number(unit.salePrice)")&&server.includes("unit.salePrice==null?Number(product.suggested_price||0)*unit.factor:unit.salePrice")],
   ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
   ["fiche produit : choix manuel des conditionnements Carton, Casier, Sachet et Lot",html.includes('id="productPackagingChoices"')&&["carton","casier","sachet","lot"].every(code=>html.includes('name="packagingEnabled" value="'+code+'"'))],
   ["fiche produit : aucun conditionnement ni facteur précoché",!html.includes('name="packagingEnabled" value="carton" checked')&&html.includes('name="packagingFactor-carton"')],
