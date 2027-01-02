@@ -2025,7 +2025,10 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       const productResult = await client.query("SELECT * FROM products WHERE id = $1 AND company_id = $2 FOR UPDATE", [productId, cid]);
       const product = productResult.rows[0];
       if (!product || product.deleted_at) throw new Error("Un produit sélectionné est introuvable.");
-      const unit=resolveProductUnit(product,item.unitCode);
+      const configuredUnit=resolveProductUnit(product,item.unitCode);
+      const requestedFactor=item.unitFactor===undefined||item.unitFactor===null||item.unitFactor===""?configuredUnit.factor:Number(item.unitFactor);
+      if(!Number.isSafeInteger(requestedFactor)||requestedFactor<1||requestedFactor>100000000)throw new Error("Contenu du conditionnement vendu invalide.");
+      const unit={...configuredUnit,factor:requestedFactor};
       const stockQty=qty*unit.factor;
       if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error("Quantité convertie invalide ou trop élevée.");
       const variantId=item.variantId?Number(item.variantId):null;
@@ -2640,7 +2643,10 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
        throw new Error('Produit, quantité ou prix invalide.');
      const p=productsById.get(id);
      if(!p)throw new Error('Produit introuvable.');
-     const unit=resolveProductUnit(p,it.unitCode);
+     const configuredUnit=resolveProductUnit(p,it.unitCode);
+     const requestedFactor=it.unitFactor===undefined||it.unitFactor===null||it.unitFactor===""?configuredUnit.factor:Number(it.unitFactor);
+     if(!Number.isSafeInteger(requestedFactor)||requestedFactor<1||requestedFactor>100000000)throw new Error("Contenu du conditionnement vendu invalide.");
+     const unit={...configuredUnit,factor:requestedFactor};
      const stockQty=qty*unit.factor;
      if(!Number.isSafeInteger(stockQty)||stockQty<=0||stockQty>2147483647)throw new Error('Quantité convertie invalide ou trop élevée.');
      const variantId=it.variantId?Number(it.variantId):null;let variant=null;
