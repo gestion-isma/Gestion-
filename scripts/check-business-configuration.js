@@ -119,6 +119,11 @@ if(packagingStart>=0&&packagingEnd>packagingStart){
     vm.runInNewContext(packagingSource+"\nresult=readProductUnitConfig(form);",sandbox);
   }catch(error){packagingCycleRejected=String(error.message||error).includes("se renvoient");if(!packagingCycleRejected)console.error('Diagnostic cycle emballages :',error.stack||error);}
 }
+checks.push(
+  ["achat calcule les totaux C, Sts et Pce selon la quantité saisie",app.includes("function packagingQuantityBreakdown")&&app.includes("renderPackagingQuantityBreakdown(row.querySelector('.purchase-quantity-breakdown')")&&app.includes("purchase-qty').addEventListener('input'")],
+  ["réception affiche les totaux calculés C, Sts et Pce avant validation",app.includes("const breakdown=packagingQuantityBreakdown(temp,unit,quantity)")&&app.includes("Répartition du conditionnement")],
+  ["les calculs de conditionnement ne modifient pas le stock avant validation",app.includes("function updateStockReceiptPreview(form)")&&!app.slice(app.indexOf("function updateStockReceiptPreview(form)"),app.indexOf("function syncStockReceiptLabels(form)")).includes("api(")]
+);
 checks.push(["conversion réelle : 1 carton = 50 sachets = 2 000 pièces",hierarchicalPackagingWorks]);
 checks.push(["les emballages circulaires sont refusés",packagingCycleRejected]);
 let failed = false;
