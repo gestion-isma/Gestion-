@@ -132,6 +132,13 @@ checks.push(
   ["prix d’achat saisi à la réception de marchandise",html.includes('Prix d’achat pour cette unité (GNF)<input name="unitCost"')&&app.includes("Number(form.elements.unitCost?.value)")]
 );
 
+checks.push(
+  ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
+  ["nouveau produit : aucune conversion de conditionnement imposée dans la fiche",!html.includes('data-feature="units" open')&&html.includes('id="productUnitSuggestions"')],
+  ["réception : seuls Carton, Casier et Lot sont proposés comme emballages à configurer",app.includes('const labels={carton:"Carton",casier:"Casier",lot:"Lot"};')],
+  ["réception : Unité est sélectionnée par défaut, sans raccourci vers le plus grand emballage",app.includes('const preferred=!form.dataset.receiptUnitTouched?(unitConfig.baseUnit?.code||"unit"):previous;')]
+);
+
 let failed = false;
 for (const [label, ok] of checks) {
   console.log((ok ? "OK — " : "ÉCHEC — ") + label);
@@ -140,9 +147,3 @@ for (const [label, ok] of checks) {
 if (failed) process.exit(1);
 console.log("Configuration multi-activités et variantes : contrôles statiques validés.");
 
-checks.push(
-  ["nouveau produit : unité de référence par défaut Unité",html.includes('name="baseUnitLabel" value="Unité"')],
-  ["nouveau produit : aucune conversion de conditionnement imposée dans la fiche",!html.includes('data-feature="units" open')&&html.includes('id="productUnitSuggestions"')],
-  ["réception : seuls Carton, Casier et Lot sont proposés comme emballages à configurer",app.includes('const labels={carton:"Carton",casier:"Casier",lot:"Lot"};')],
-  ["réception : Unité est sélectionnée par défaut, sans raccourci vers le plus grand emballage",app.includes('const preferred=!form.dataset.receiptUnitTouched?(unitConfig.baseUnit?.code||"unit"):previous;')]
-);
