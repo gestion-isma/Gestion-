@@ -782,9 +782,11 @@ document.addEventListener('change',event=>{
  if(event.target.matches('.packaging-parent'))refreshPackagingCountLabels(form);
 });
 document.addEventListener('input',event=>{const form=event.target.closest('#productForm');if(!form)return;if(event.target.matches('input[name^="packagingFactor-"],input[name="baseUnitLabel"],input[name="packagingCustomLabel"]'))refreshPackagingCountLabels(form);});
-const PRODUCT_FEATURE_DEFAULTS={productCode:false,sku:false,category:true,barcode:false,brand:false,manufacturer:false,warranty:false,description:false,minStock:false,purchasePrice:false,units:true,sectorAttributes:false,variants:true,photos:true};
+const PRODUCT_FEATURE_DEFAULTS={productCode:true,sku:true,category:true,barcode:true,brand:true,manufacturer:true,warranty:true,description:true,minStock:true,purchasePrice:false,units:true,sectorAttributes:true,variants:true,photos:true};
 function applyProductFeaturePreferences(preferences=companyRuntimeSettings.feature_preferences||companyRuntimeSettings.featurePreferences||{}){
- const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{}),category:true,units:true,variants:true};
+ // La fiche produit conserve visibles toutes ses rubriques métier : les anciennes préférences
+ // d’affichage ne doivent plus masquer les champs du catalogue.
+ const prefs={...PRODUCT_FEATURE_DEFAULTS,...(preferences||{}),productCode:true,sku:true,category:true,barcode:true,brand:true,manufacturer:true,warranty:true,description:true,minStock:true,units:true,sectorAttributes:true,variants:true,photos:true,purchasePrice:false};
  const form=document.getElementById('productForm');if(!form)return;
  form.querySelectorAll('[data-feature]').forEach(node=>{node.hidden=prefs[node.dataset.feature]!==true;});
  form.querySelectorAll('[data-feature-group]').forEach(group=>{const visible=[...group.querySelectorAll('[data-feature]')].some(node=>prefs[node.dataset.feature]===true);group.hidden=!visible;});
