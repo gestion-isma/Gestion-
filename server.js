@@ -1745,12 +1745,12 @@ function resolveProductUnit(product, requestedCode) {
   if(!unit)throw new Error('Unité non autorisée pour ce produit. Actualisez la fiche produit.');
   const factor=Number(unit.factor);
   if(!Number.isSafeInteger(factor)||factor<1||factor>100000000)throw new Error('Coefficient de conversion invalide.');
-  return {code:String(unit.code),label:String(unit.label||unit.code),factor};
+  const salePrice=unit.salePrice==null?null:Number(unit.salePrice);if(salePrice!==null&&(!Number.isSafeInteger(salePrice)||salePrice<0))throw new Error('Prix de vente du conditionnement invalide.');return {code:String(unit.code),label:String(unit.label||unit.code),factor,salePrice};
 }
 function getProductUnitConfig(attributes) {
   const cfg=attributes?.unitConfig;
   if(!cfg)return null;
-  const clean=(unit)=>{const result={code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor)};if(unit?.parentLabel!==undefined){result.parentLabel=String(unit.parentLabel||'').trim().slice(0,40);result.quantityInParent=Number(unit.quantityInParent);if(!result.parentLabel||!Number.isSafeInteger(result.quantityInParent)||result.quantityInParent<1||result.quantityInParent>100000000)throw new Error('Le contenu de cet emballage est invalide.');}return result;};
+  const clean=(unit)=>{const result={code:String(unit?.code||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,30),label:String(unit?.label||'').trim().slice(0,40),factor:Number(unit?.factor),salePrice:unit?.salePrice==null?null:Number(unit.salePrice)};if(result.salePrice!==null&&(!Number.isSafeInteger(result.salePrice)||result.salePrice<0))throw new Error('Le prix de vente de chaque conditionnement doit être un montant entier positif ou nul en GNF.');if(unit?.parentLabel!==undefined){result.parentLabel=String(unit.parentLabel||'').trim().slice(0,40);result.quantityInParent=Number(unit.quantityInParent);if(!result.parentLabel||!Number.isSafeInteger(result.quantityInParent)||result.quantityInParent<1||result.quantityInParent>100000000)throw new Error('Le contenu de cet emballage est invalide.');}return result;};
   const base=clean({...cfg.baseUnit,factor:1}),purchase=clean(cfg.purchaseUnit),sale=clean(cfg.saleUnit);
   const additional=Array.isArray(cfg.additionalUnits)?cfg.additionalUnits.map(clean):[];
   if(additional.length>20)throw new Error('Vous pouvez définir au maximum 20 unités supplémentaires.');
@@ -2052,7 +2052,7 @@ app.post("/api/invoices", requirePermission("invoices.create"), async (req, res)
       if(product.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error("Saisissez un numéro de série/IMEI pour chaque unité de "+product.name+".");
       let serialRows=[];
       if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,productId,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error("Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de "+product.name+".");serialRows=sr.rows;}
-      const expectedPrice=(variant?Number(variant.sale_price):Number(product.suggested_price||0))*unit.factor;
+      const expectedPrice=(variant?Number(variant.sale_price):(unit.salePrice==null?Number(product.suggested_price||0)*unit.factor:unit.salePrice));
       if (Math.abs(price - expectedPrice) > 0.0001 && !(await hasPermission(req, "invoices.price_override"))) throw new Error("Votre rôle ne peut pas modifier le prix de vente conseillé.");
       const lineTotal = safeGnfProduct(price, qty, 'Montant de la ligne de facture');
       subtotal = safeGnfSum(subtotal, lineTotal, 'Sous-total de la facture');
@@ -2659,7 +2659,7 @@ app.post('/api/quick-sales',requirePermission('invoices.create'),async(req,res)=
      if(p.attributes?.track_serials&&serialNumbers.length!==stockQty)throw new Error('Saisissez un numéro de série/IMEI pour chaque unité de '+p.name+'.');
      let serialRows=[];
      if(serialNumbers.length){const sr=await client.query("SELECT id,serial_number FROM product_serials WHERE company_id=$1 AND product_id=$2 AND variant_id IS NOT DISTINCT FROM $3 AND normalized_serial=ANY($4::text[]) AND status='available' FOR UPDATE",[cid,id,variantId,serialNumbers.map(x=>x.toUpperCase().replace(/[^A-Z0-9]/g,''))]);if(sr.rowCount!==serialNumbers.length)throw new Error('Un ou plusieurs numéros de série/IMEI sont inconnus, déjà vendus ou associés à une autre variante de '+p.name+'.');serialRows=sr.rows;}
-     const expected=(variant?Number(variant.sale_price):Number(p.suggested_price||0))*unit.factor;
+     const expected=(variant?Number(variant.sale_price):(unit.salePrice==null?Number(p.suggested_price||0)*unit.factor:unit.salePrice));
      if(Math.abs(requestedPrice-expected)>0.0001&&!(await hasPermission(req,'invoices.price_override')))throw new Error('Votre rôle ne peut pas modifier le prix de vente conseillé.');
      const lineTotal=safeGnfProduct(requestedPrice,qty,'Montant de la vente rapide');
      total=safeGnfSum(total,lineTotal,'Total de la vente rapide');
