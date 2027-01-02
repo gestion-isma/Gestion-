@@ -16,7 +16,7 @@ const active = ["general","food_retail","fashion","electronics","cosmetics","aut
 const checks = [  ["le serveur conserve le lien entre emballages pour la modification d’un produit", server.includes("result.parentLabel=String(unit.parentLabel") && server.includes("result.quantityInParent=Number(unit.quantityInParent)")],
 
   ["fiche produit : conditionnements configurables manuellement sans facteur prérempli", html.includes('name="packagingEnabled" value="carton"') && html.includes('name="packagingEnabled" value="sachet"') && !html.includes('name="packagingFactor-carton" value="') && html.includes('name="baseUnitLabel" value="Unité"')],
-  ["réception reprend les conversions du catalogue sans reconfigurer les emballages", app.includes("Conditionnements enregistrés dans la fiche produit") && !app.includes("Composition des emballages pour cette réception") && !app.includes("d.unitConfig=readProductUnitConfig(e.target)")],
+  ["réception permet de remplacer le coefficient pour cette livraison uniquement", app.includes('name="unitFactor"') && app.includes("Cette conversion sera enregistrée avec cette réception") && server.includes("requestedFactor") && server.includes("unitFactor:req.body.unitFactor??null")],
   ["conversion hiérarchique calcule les pièces par carton", app.includes("function factorFor(code)") && app.includes("const total=node.quantity*parentFactor")],
   ["les cycles de conditionnement sont refusés", app.includes("visiting.has(code)") && app.includes("Les emballages se renvoient les uns aux autres")],
   ["les champs de quantité apparaissent au cochage", app.includes("input[name=\"packagingEnabled\"]") && app.includes("wrap.classList.toggle('hidden',!check.checked)")],
@@ -145,7 +145,7 @@ checks.push(
   ["fiche produit : caractéristiques du secteur ouvertes et visibles",html.includes('data-feature="sectorAttributes" open')&&html.includes('id="productAttributesFields"')],
   ["fiche produit : catégorie visible par défaut",html.includes('data-feature="category">Catégorie')&&app.includes("category:true")],
   ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
-  ["réception : les conversions sont affichées en lecture seule depuis la fiche produit",app.includes("Conditionnements enregistrés dans la fiche produit")&&app.includes("fillProductUnitSelect(receiptUnit,product")],
+  ["réception : les unités du produit sont proposées et le coefficient réel est modifiable",app.includes("fillProductUnitSelect(receiptUnit,product")&&app.includes('name="unitFactor"')&&app.includes("form.elements.unitFactor.value=String(selected?.factor||1)")],
   ["réception : le conditionnement d’achat configuré est présélectionné",app.includes("unitConfig.purchaseUnit?.code||unitConfig.baseUnit?.code")],
 );
 
