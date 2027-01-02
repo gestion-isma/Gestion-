@@ -728,7 +728,7 @@ function selectedUnit(select,p){
  return unit||productUnitOptions(p)[0];
 }
 function packagingUnitLabels(form){
- const labels={carton:'Carton',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
+ const labels={carton:'Carton',casier:'Casier',sachet:'Sachet',paquet:'Paquet',boite:'Boîte',sac:'Sac',bouteille:'Bouteille',bidon:'Bidon',pack:'Pack',lot:'Lot',palette:'Palette'};
  const result={};
  for(const check of form.querySelectorAll('input[name="packagingEnabled"]:checked')){
   result[check.value]=check.value==='custom'?String(form.elements.packagingCustomLabel?.value||'').trim():labels[check.value]||check.value;
