@@ -145,7 +145,7 @@ checks.push(
   ["fiche produit : caractéristiques du secteur ouvertes et visibles",html.includes('data-feature="sectorAttributes" open')&&html.includes('id="productAttributesFields"')],
   ["fiche produit : catégorie visible par défaut",html.includes('data-feature="category">Catégorie')&&app.includes("category:true")],
   ["fiche produit : variantes visibles et ajoutables",html.includes('data-feature="variants"><h4>Variantes et déclinaisons</h4>')&&html.includes('id="addProductVariant"')&&app.includes("variants:true")],
-  ["réception : les unités du produit sont proposées et le coefficient réel est modifiable",app.includes("fillProductUnitSelect(receiptUnit,product")&&app.includes('name="unitFactor"')&&app.includes("form.elements.unitFactor.value=String(selected?.factor||1)")],
+  ["réception : les unités du produit sont proposées et le coefficient réel est modifiable",app.includes("fillProductUnitSelect(receiptUnit,product")&&app.includes('name="unitFactor"')&&(app.includes("form.elements.unitFactor.value=String(selected?.factor||1)")||app.includes("factorInput.value=String(selected?.factor||1)"))],
   ["réception : le conditionnement d’achat configuré est présélectionné",app.includes("unitConfig.purchaseUnit?.code||unitConfig.baseUnit?.code")],
 );
 
